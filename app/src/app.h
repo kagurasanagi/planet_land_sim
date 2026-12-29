@@ -1,0 +1,125 @@
+// アプリの状態と動き。画面の部品は ui.cpp、起動とウィンドウは main.cpp
+#pragma once
+#include <functional>
+#include "engine.h"
+#include "movie.h"
+#include "render.h"
+struct ImDrawList;
+struct ImFont;
+
+Birth birthAt(float t);                                      // 誕生の場面の、進み具合 t（0〜1）のようす
+const char* birthText(float t);
+
+struct Camera { float lon = 0, lat = 18, dist = 2.7f, pitch = 0, heading = 0; };      // 度。dist は惑星の半径を1とする
+struct Look {                                                // 見え方
+    bool map = false, star = false, lockSun = true;          // 平面図、恒星の光で照らす、恒星を画面に対して止める
+    bool border = true, rivers = true, grid = false, shadow = true, plateLine = false, drain = false, names = true, cities = true, axis = true, marks = true, path = false;
+    float exag = 32, detail = 1, contrast = 1, clear = 0.7f, sea = 0;
+    float air = 0.7f, thick = 2.2f;
+    float exposure = 1, bloom = 0.08f, stars = 1, lights = 1;
+    float hour = 9, sunLon = 0, season = 0, spinSec = 60, kelvin = 5800, starSize = 4, glare = 1;
+};
+struct Shot { int ch = CH_NOW; float pos = 0; int layer = LIVING; Camera cam; Look look; float time = 0; };
+
+struct Label { V3 d; std::string text; int kind; float size, pri; float bp = 0; std::vector<std::pair<float, std::string>> was; int cell = -1; };     // kind 0: 地形、1: 水、2: 国、3: 都、4: 民族。size: 広がり（ラジアン）。was: 名前の移り変わり（年前、名前）
+struct EventStyle { const char* icon; uint32_t color; int rank; };
+const EventStyle* eventStyle(const std::string& kind);
+
+struct NewPlanet {
+    char name[64] = "", seed[64] = "";
+    float total = 1000, continents = 0.40f, water = 1, erosion = 1, stiff = 30, star = 1, tilt = 23.44f;
+    int plates = 14, hotspots = 36, quality = 1;
+    std::string json() const;
+    float minutes() const;                                   // 所要時間の目安
+};
+struct MoviePart { int ch; bool on; float sec; };
+struct MoviePlan {
+    MoviePart part[6] = {{CH_BIRTH, true, 40}, {CH_EARTH, true, 90}, {CH_ICE, true, 12}, {CH_PEOPLE, true, 15}, {CH_NATION, true, 40}, {CH_NOW, true, 15}};
+    int w = 1920, h = 1080, fps = 30, quality = 1;
+    float turn = 4;                                          // 1秒に回す角度
+    bool text = false, names = true;
+    std::wstring path;
+};
+
+extern const char *CHAPTER_NAME[CH_COUNT], *LAYER_NAME[LAYER_COUNT], *BIOME_NAME[19];
+extern const int CHAPTER_ORDER[CH_COUNT];
+
+class App {
+public:
+    Renderer R; Planet P; Engine E; Movie M;
+    std::wstring root, outDir;
+    Story S;
+    int sel = 0; bool showState = false;                     // 選んだ国、その詳細を開く合図
+    int tab = -1;                                            // 試験用: 開く欄
+    Look look;
+    Camera cam, goal;
+    int ch = CH_BIRTH, layerOf[CH_COUNT] = {LIVING, LIVING, ARRIVE, COUNTRY, LIVING, LIVING};
+    float pos[CH_COUNT] = {}, speed = 1, time = 0;
+    bool playing = false, follow = false, chain = true;      // follow: 計算の最後を追いかける、chain: 章の終わりで次の章へ進む
+    bool turning = false, tour = true;                       // tour: 再生中、大きな出来事の場所へ視点を動かす
+    double touched = -100, toured = -100;                    // 最後に人が視点を動かした時刻、見どころへ動かした時刻
+    std::string message; float messageUntil = 0;
+    std::vector<Label> labels;
+    std::vector<float> frameT;                               // 大地の歴史の各コマの時刻
+    ImFont *font = nullptr, *bold = nullptr;
+    float scale = 1;
+
+    bool open(const std::wstring& path);
+    void closePlanet();
+    bool create(const NewPlanet& n);
+    void update(float dt);                                   // 読み取り、再生、カメラ
+    bool have(int chapter);
+    int last(int chapter);                                   // その章の最後の位置
+    float span(int chapter);                                 // ふつうの速さで通して見たときの秒数
+    float frameAt(float t);                                  // 時刻 → コマの番号（小数）
+    float timeAt(float index);
+    float total() { return P.meta["total"].f(1000); }
+    std::string title();
+    Shot now();
+    void regions(const Shot& s);
+    bool compose(const Shot& s, View& v, int w, int h, bool wait);           // 図の用意をして、描き方を決める
+    void overlay(ImDrawList* d, const Shot& s, const View& v, int w, int h, float k, bool movie);     // 地名や文字
+    void date(ImDrawList* d, const Shot& s, float x, float y, float k);                              // 動画に入れる年代
+    float nationYear(float pos);                             // 国家変遷の年代（年前）
+    std::string iceLabel(int i);
+    std::string when(const Shot& s);                         // 年代
+    std::string status();                                    // いま計算しているもの（計算していないときは空）
+    float ground(V3 d, const Shot& s);                       // その場所の高さ（強調ずみ、惑星の半径を1とする）
+    bool pick(float x, float y, int w, int h, const View& v, const Shot& s, V3& d);
+    std::vector<std::pair<std::string, std::string>> place(V3 d, const Shot& s);     // その場所の説明
+    void say(const std::string& t, float sec = 4) { message = t; messageUntil = time + sec; }
+
+    bool startMovie(const MoviePlan& p, std::string& err);
+    void stepMovie(float ms);                                // 与えた時間ぶん、動画のコマを描く
+    void endMovie(bool cancel);
+    bool filming = false; int filmAt = 0, filmCount = 0; double filmFrom = 0;
+    MoviePlan plan;
+
+    int year(const Shot& s) { return s.ch == CH_NATION ? std::min((int)s.pos, S.end) : S.end; }      // 国の歴史の年（始まりからの年数）
+    int stateAt(V3 d, const Shot& s);                        // その場所の国の番号（0=なし）
+    void select(int u, bool fly);                            // 国を選ぶ
+    uint32_t tint(int u) const { return u < (int)R.rl.rgb.size() ? R.rl.rgb[u] : u < 1000 && 512 + u < (int)R.palette.size() ? R.palette[512 + u] : 0x888888; }      // 国の色
+    void seek(int y);                                        // 国家変遷の、その年へ移る
+    void statePanel(); void chronicle(); void worldPanel();  // 国の詳細、年表、世界のようす（ui_story.cpp）
+    std::vector<std::pair<int, int>> familyNow;              // その年に広がっている語族か宗教（番号、マスの数）
+
+    void ui();                                               // 画面の部品（ui.cpp）
+    std::function<void(ImDrawList*, Canvas&)> paint;         // 文字を描き先へ重ねる（main.cpp が入れる）
+    bool panels = true, wantNew = false, wantMovie = false, quit = false;
+    View view;                                               // いま画面に出ているもの
+    std::string lastError;
+
+private:
+    void buildLabels(); void dateLabels();
+    std::vector<Label> live; int liveYear = -1, liveLayer = -1; std::map<int, V3> livePos;      // 年ごとに変わる札（国、民族、都）
+    void grab(bool flush);
+    bool labelsReady = false, dated = false;
+    Birth birth;
+    Shot base;
+    Com<ID3D11Texture2D> ring[3]; int ringAt = 0, ringOut = 0;
+};
+std::string fmt(const char* f, ...);
+const int PEOPLE_FROM = 62000;                               // 人類拡散の章の始まり（年前）
+std::string agoText(float my);                               // 百万年 → 「3億4200万年前」
+std::string manText(double v);                               // 大きな数 → 「4億7062万」
+double nowSec();

@@ -1,0 +1,76 @@
+# 手書きの単語表。元データにない言語と、漢字で書く言語。
+# [言語|語族|枝] のあとに 概念=語。漢字で書く言語は 概念=漢字:よみ（概念と同じ字なら漢字は省く）。
+[日本語|日本|本土|漢字]
+山=yama 川=kawa 海=umi 国=kuni 都=miyako 村=mura 野=no 森=mori 砂=suna 氷=ko'ori 湖=mizu'umi 島=shima 岸=kishi 谷=tani 大=o'o 新=nii 古=furu 黒=kuro 白=shira 赤=aka 青=ao
+日=hi 月=tsuki 星=hoshi 神=kami 王=kimi 民=tami 人=hito 水=mizu 石=ishi 風=kaze 北=kita 南=minami 東=higashi 西=nishi 金=kane 塩=shio 馬=uma 狼=o'okami 鷲=washi 熊=kuma 魚=uo 木=ki 麦=mugi
+橋=hashi 門=kado 聖=hijiri 高=taka 低=hiku 長=naga 深=fuka 火=ho 雪=yuki 沼=numa 平=hira 母=haha 父=chichi 狭=sa 甘=ama 苦=niga 遠=to'o 静=shizu 炎=homura 鉄=kurogane 銀=shirogane 花=hana 草=kusa
+鹿=shika 蛇=hebi 霧=kiri 雷=ikazuchi 天=ama 良=yoshi 強=tsuyo 鳥=tori 牛=ushi 犬=inu 三=mi 七=nana 道=michi 家=ie 根=ne 剣=tsurugi
+[琉球語|日本|琉球|漢字]
+山=yama 川=kaa 海=umi 国=kuni 都=miyaku 村=shima 野=moo 森=mui 砂=shina 氷=ku'uri 湖=kumui 島=shima 岸=hama 谷=sakuta 大=ufu 新=mii 古=furu 黒=kuru 白=shiru 赤=aka 青=oo
+日=tiida 月=chichi 星=fushi 神=kami 王=ushu 民=tami 人=chu 水=miji 石=ishi 風=kaji 北=nishi 南=fee 東=agari 西=iri 金=kugani 塩=maasu 馬=uma 狼=ookami 鷲=washi 熊=kuma 魚=iyu 木=kii 麦=muji
+橋=hashi 門=joo 聖=shiji 高=taka 低=hiku 長=naga 深=fuka 火=fii 雪=yuchi 沼=numa 平=hira 母=anmaa 父=taarii 狭=iba 甘=ama 苦=nja 遠=tuu 静=shiji 炎=umuchi 鉄=titsu 銀=nanja 花=hana 草=kusa
+鹿=koonushishi 蛇=habu 霧=chiri 雷=kannai 天=tin 良=yuta 強=chuu 鳥=tui 牛=ushi 犬=in 三=mii 七=nana 道=michi 家=yaa 根=nii 剣=chirugi
+[中国語|シナ・チベット|漢|漢字]
+山=shan 川=河:hoo 海=hai 国=guo 都=duu 村=tsun 野=yee 森=林:lin 砂=沙:shaa 氷=bin 湖=fuu 島=dao 岸=an 谷=guu 大=daa 新=shin 古=guu 黒=hei 白=bai 赤=chii 青=ching
+日=rii 月=yue 星=shing 神=shen 王=wang 民=min 人=ren 水=shui 石=shii 風=feng 北=bei 南=nan 東=dong 西=shii 金=jin 塩=yen 馬=maa 狼=lang 鷲=鷹:ing 熊=shun 魚=yuu 木=muu 麦=mai
+橋=chao 門=men 聖=sheng 高=gao 低=di 長=chang 深=shen 火=huo 雪=shue 沼=沢:zoo 平=ping 母=muu 父=fuu 狭=shaa 甘=gan 苦=kuu 遠=yuan 静=jing 炎=yen 鉄=tie 銀=in 花=hoa 草=tsao
+鹿=luu 蛇=shoo 霧=uu 雷=lei 天=tien 良=liang 強=chang 鳥=niao 牛=niu 犬=chuan 三=san 七=chii 道=dao 家=jaa 根=gen 剣=jen
+[広東語|シナ・チベット|漢|漢字]
+山=saan 川=河:ho 海=hoi 国=gwok 都=dou 村=chyun 野=ye 森=林:lam 砂=沙:saa 氷=bing 湖=wu 島=dou 岸=ngon 谷=guk 大=daai 新=san 古=gu 黒=haak 白=baak 赤=chek 青=ching
+日=yat 月=yut 星=sing 神=san 王=wong 民=man 人=yan 水=soi 石=sek 風=fung 北=bak 南=naam 東=dung 西=sai 金=gam 塩=yim 馬=maa 狼=long 鷲=鷹:ing 熊=hung 魚=yu 木=muk 麦=mak
+橋=kiu 門=mun 聖=sing 高=gou 低=dai 長=chong 深=sam 火=fo 雪=syut 沼=沢:jaak 平=ping 母=mou 父=fu 狭=haap 甘=gam 苦=fu 遠=yun 静=jing 炎=yim 鉄=tit 銀=ngan 花=faa 草=chou
+鹿=luk 蛇=se 霧=mou 雷=loi 天=tin 良=long 強=kong 鳥=niu 牛=ngau 犬=hyun 三=saam 七=chat 道=dou 家=gaa 根=gan 剣=gim
+[韓国語|朝鮮||漢字カナ]
+山=san 川=江:gang 海=he 国=guk 都=do 村=chon 野=坪:pyong 森=林:rim 砂=sa 氷=bing 湖=ho 島=do 岸=an 谷=gok 大=te 新=shin 古=go 黒=huk 白=pek 赤=jok 青=chong
+日=il 月=wol 星=song 神=shin 王=wang 民=min 人=in 水=su 石=sok 風=pung 北=puk 南=nam 東=tong 西=so 金=kum 塩=yom 馬=ma 狼=rang 鷲=chwi 熊=ung 魚=o 木=mok 麦=mek
+橋=gyo 門=mun 聖=song 高=go 低=jo 長=chang 深=shim 火=hwa 雪=sol 沼=so 平=pyong 母=mo 父=bu 狭=hyop 甘=kam 苦=ko 遠=won 静=chong 炎=yom 鉄=chol 銀=un 花=hwa 草=cho
+鹿=nok 蛇=sa 霧=mu 雷=roe 天=chon 良=ryang 強=kang 鳥=jo 牛=u 犬=kyon 三=sam 七=chil 道=do 家=ga 根=gun 剣=kom
+[タミル語|ドラヴィダ|南]
+山=malai 川=aaru 海=kadal 国=naadu 都=nagar 村=uur 野=veli 森=kaadu 砂=manal 氷=pani 湖=eeri 島=tiivu 岸=karai 谷=pallam 大=peru 新=pudu 古=pala 黒=karu 白=ven 赤=sen 青=niila
+日=kadir 月=nilaa 星=vinmiin 神=kadavul 王=koo 民=makkal 人=aal 水=niir 石=kal 風=kaatru 北=vada 南=ten 東=kiila 西=meel 金=pon 塩=uppu 馬=kudirai 狼=oonaai 鷲=kalugu 熊=karadi 魚=miin 木=maram 麦=goodumai
+橋=paalam 門=vaasal 聖=tiru 高=uyar 低=taal 長=nedu 深=aala 火=tii 雪=venpani 沼=sadupu 平=samam 母=taai 父=tandai 狭=kuru 甘=ini 苦=kasa 遠=tolai 静=amaidi 炎=sudar 鉄=irumbu 銀=velli 花=puu 草=pul
+鹿=maan 蛇=paambu 霧=muudu 雷=idi 天=vaan 良=nalla 強=vali 鳥=paravai 牛=maadu 犬=naai 三=muu 七=eelu 道=vali 家=viidu 根=veer 剣=vaal
+[チベット語|シナ・チベット|チベット]
+山=ri 川=tsangpo 海=gyatso 国=yul 都=drongkher 村=drong 野=tang 森=nak 砂=jema 氷=kyak 湖=tso 島=ling 岸=ngok 谷=lung 大=chen 新=sar 古=nying 黒=nak 白=kar 赤=mar 青=ngon
+日=nyi 月=dawa 星=karma 神=lha 王=gyal 民=mi 人=mi 水=chu 石=do 風=lung 北=jang 南=lho 東=shar 西=nup 金=ser 塩=tsa 馬=ta 狼=changku 鷲=lak 熊=dom 魚=nya 木=shing 麦=ne
+橋=zampa 門=go 聖=dam 高=to 低=ma 長=ring 深=zap 火=me 雪=kang 沼=dam 平=nyam 母=ama 父=pa 狭=dok 甘=ngar 苦=ka 遠=ring 静=shi 炎=melche 鉄=chak 銀=ngul 花=metok 草=tsa
+鹿=shawa 蛇=drul 霧=muk 雷=druk 天=nam 良=zang 強=shuk 鳥=cha 牛=yak 犬=kyi 三=sum 七=dun 道=lam 家=kang 根=tsawa 剣=reldri
+[ビルマ語|シナ・チベット|ビルマ]
+山=taung 川=myit 海=pinle 国=pyi 都=myo 村=ywa 野=lwin 森=to 砂=the 氷=yege 湖=ain 島=kyun 岸=kan 谷=kyo 大=ji 新=thit 古=haung 黒=me 白=pyu 赤=ni 青=pya
+日=ne 月=la 星=kye 神=nat 王=min 民=pyidu 人=lu 水=ye 石=kyauk 風=le 北=myauk 南=taung 東=ashe 西=anauk 金=shwe 塩=hsa 馬=myin 鷲=linyon 熊=wun 魚=nga 木=pin 麦=jon
+橋=tada 門=taga 聖=myat 高=myin 低=nein 長=she 深=net 火=mi 雪=hnin 沼=nwan 平=pya 母=me 父=pa 狭=kyin 甘=cho 苦=ka 遠=we 静=nyein 鉄=than 銀=ngwe 花=pan 草=myet
+鹿=thamin 蛇=mwe 霧=myu 雷=mojo 天=mo 良=kaung 強=kaing 鳥=hnget 牛=nwa 犬=kwe 三=thon 七=kunni 道=lan 家=ein 根=amyit 剣=da
+[タガログ語|オーストロネシア|フィリピン]
+山=bundok 川=ilog 海=dagat 国=bansa 都=lungsod 村=nayon 野=parang 森=gubat 砂=buhangin 氷=yelo 湖=lawa 島=pulo 岸=baibai 谷=lambak 大=laki 新=bago 古=luma 黒=itim 白=puti 赤=pula 青=bugau
+日=araw 月=buwan 星=bituin 神=bathala 王=hari 民=lahi 人=tao 水=tubig 石=bato 風=hangin 北=hilaga 南=timog 東=silangan 西=kanluran 金=ginto 塩=asin 馬=kabayo 鷲=agila 魚=isda 木=puno
+橋=tulai 門=pinto 聖=banal 高=taas 低=baba 長=haba 深=lalim 火=apoi 沼=latian 平=patag 母=ina 父=ama 狭=kitid 甘=tamis 苦=pait 遠=layo 静=tahimik 炎=ningas 鉄=bakal 銀=pilak 花=bulaklak 草=damo
+鹿=usa 蛇=ahas 霧=ulap 雷=kulog 天=langit 良=buti 強=lakas 鳥=ibon 牛=baka 犬=aso 三=tatlo 七=pito 道=daan 家=bahai 根=ugat 剣=kampilan
+[ジャワ語|オーストロネシア|ジャワ]
+山=gunung 川=kali 海=segara 国=praja 都=kuta 村=desa 野=ara 森=wana 砂=pasir 湖=tlaga 島=nusa 岸=pesisir 谷=jurang 大=agung 新=anyar 古=lawas 黒=ireng 白=seta 赤=abang 青=biru
+日=surya 月=wulan 星=kartika 神=dewa 王=ratu 民=kawula 人=wong 水=banyu 石=watu 風=angin 北=lor 南=kidul 東=wetan 西=kulon 金=kencana 塩=uyah 馬=jaran 鷲=garuda 熊=bruwang 魚=iwak 木=kayu
+橋=kreteg 門=gapura 聖=suchi 高=duwur 低=endek 長=dawa 深=jero 火=geni 沼=rawa 平=rata 母=ibu 父=bapa 甘=manis 苦=pait 遠=adoh 静=sepi 鉄=wesi 銀=salaka 花=sekar 草=suket
+鹿=kidang 蛇=ula 霧=pedut 雷=gludug 天=langit 良=bechik 強=kuwat 鳥=manuk 牛=sapi 犬=asu 三=telu 七=pitu 道=dalan 家=omah 根=oyod 剣=pedang
+[ズールー語|ニジェール・コンゴ|バントゥー]
+山=ntaba 川=mfula 海=lwandle 国=zwe 都=dolobha 村=muzi 野=thafa 森=hlathi 砂=hlabathi 氷=kwa 湖=chibi 島=kingi 岸=gu 谷=godi 大=khulu 新=sha 古=dala 黒=mnyama 白=mhlophe 赤=bomvu 青=luhlaza
+日=langa 月=nyanga 星=kanyezi 神=nkulu 王=nkosi 民=bantu 人=muntu 水=manzi 石=tsheni 風=moya 北=nyakatho 南=ningizimu 東=mpumalanga 西=shonalanga 塩=sawoti 馬=hashi 狼=mpisi 鷲=khozi 魚=hlanzi 木=muthi
+橋=bhuloho 門=sango 聖=ngwele 高=phakeme 低=phansi 長=de 深=julile 火=mlilo 沼=kapozi 平=sikaba 母=mama 父=baba 狭=ncane 甘=mnandi 苦=baba 遠=kude 静=thula 炎=langabi 鉄=simbi 花=mbali 草=tshani
+鹿=nyamazane 蛇=nyoka 霧=nkungu 雷=dumo 天=zulu 良=hle 強=mandla 鳥=nyoni 牛=nkomo 犬=nja 三=thathu 七=khombisa 道=ndlela 家=ndlu 根=mpande 剣=nkemba
+[ヨルバ語|ニジェール・コンゴ|ヨルバ]
+山=oke 川=odo 海=okun 国=ile 都=ilu 村=abule 野=papa 森=igbo 砂=iyanrin 湖=adagun 島=erekusu 岸=eti 谷=afoni 大=nla 新=tuntun 古=atijo 黒=dudu 白=funfun 赤=pupa 青=bulu
+日=oorun 月=oshupa 星=irawo 神=orisha 王=oba 民=eniyan 人=eniyan 水=omi 石=okuta 風=afefe 北=ariwa 南=guusu 東=ilaorun 西=iwoorun 金=wura 塩=iyo 馬=eshin 狼=ikooko 鷲=idi 魚=eja 木=igi 麦=alikama
+橋=afara 門=enu 聖=mimo 高=giga 低=isale 長=gun 深=jin 火=ina 沼=ira 平=pelebe 母=iya 父=baba 甘=dun 苦=koro 遠=jinna 静=dake 鉄=irin 銀=fadaka 花=ododo 草=koriko
+鹿=agbonrin 蛇=ejo 霧=kuruku 雷=ara 天=orun 良=dara 強=lagbara 鳥=eye 牛=maluu 犬=aja 三=eta 七=eje 道=ona 家=ile 根=gbongbo 剣=ida
+[アムハラ語|アフロ・アジア|エチオピア]
+山=terara 川=wenz 海=bahir 国=ager 都=ketema 村=mender 野=meda 森=chaka 砂=ashewa 氷=berado 湖=haik 島=deset 岸=dar 谷=sheleko 大=tillik 新=addis 古=aroge 黒=tikur 白=nech 赤=kei 青=semayawi
+日=tsehai 月=chereka 星=kokeb 神=amlak 王=nigus 民=hizb 人=sew 水=wuha 石=dingai 風=nefas 北=semen 南=debub 東=misrak 西=mirab 金=werk 塩=chew 馬=feres 狼=tekula 鷲=nisir 熊=dib 魚=asa 木=zaf 麦=sinde
+橋=dildi 門=ber 聖=kidus 高=kef 低=zik 長=rejim 深=tilk 火=isat 沼=regreg 平=tefefa 母=inat 父=abat 狭=tebab 甘=tafach 苦=merara 遠=ruk 静=tset 鉄=biret 銀=bir 花=abeba 草=sar
+鹿=agazen 蛇=ibab 霧=chigag 雷=negodgad 天=semai 良=tiru 強=birtu 鳥=wef 牛=lam 犬=wisha 三=sost 七=sebat 道=menged 家=bet 根=sir 剣=seif
+[ナバホ語|ナ・デネ|アサバスカ]
+山=dzil 川=tooh 海=tonteel 国=keyah 都=kintah 野=halgai 森=tsintah 砂=sei 氷=tin 湖=beekid 大=tsoh 新=aniid 黒=zhin 白=gai 赤=chii 青=dootlizh
+日=shaa 月=tlee 星=so 神=yei 王=naataanii 民=dine 人=dine 水=to 石=tse 風=nichi 北=nahookos 南=shaadiaa 東=haaa 西=eeaa 金=oola 塩=aashii 馬=lii 狼=maii 鷲=atsa 熊=shash 魚=loo 木=tsin
+橋=naanizhoozh 長=neez 火=ko 雪=yas 母=ma 父=zhee 甘=likan 遠=nizaad 鉄=beesh 草=tloh 鹿=bii 蛇=tliish 霧=ahbi 雷=iini 天=ya 良=yateeh 鳥=tsidii 牛=beegashii 犬=leechaai 三=taa 道=atiin 家=kin 根=ketlool
+[シュメール語|シュメール|]
+山=kur 川=idigna 海=abba 国=kalam 都=uru 村=eduru 野=edin 森=tir 砂=sahar 湖=ambar 岸=gu 大=gal 新=gibil 古=sumun 黒=gig 白=babbar 赤=sua 青=zagin
+日=utu 月=nanna 星=mul 神=dingir 王=lugal 民=unga 人=lu 水=ama 石=zana 風=lil 北=mir 南=ulu 東=kura 西=martu 金=gushkin 塩=mun 狼=urbarra 鷲=hurin 熊=az 魚=kua 木=gish 麦=she
+橋=duru 門=abul 聖=kug 高=nim 長=gid 深=engur 火=izi 沼=ambar 母=ama 父=ada 甘=dug 苦=ses 鉄=anbar 銀=kubabbar 花=girin 草=ukul 鹿=lulim 蛇=mush 霧=muru 雷=ishkur 天=ana 良=dug 強=kala
+鳥=mushen 牛=gud 犬=urgi 三=esh 七=imin 道=kaskal 家=egal 根=arina 剣=giri

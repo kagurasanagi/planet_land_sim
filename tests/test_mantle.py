@@ -1,0 +1,122 @@
+import numpy as np
+import pytest
+
+from planet.mantle import A, BULGE, C, MASS, MantleParams, Mantle, advance, excitation, rotation, tensor
+
+
+def test_excitation_matches_theory():
+    """地表と核の境では打ち消される。粘性がそろっていれば重い物は必ず極へ、下部マントルが硬いと、浅い所だけ赤道へ動かされる
+    （Ricard et al. 1993: 入れ替わりは粘性の比が約30、深さ670km付近）。"""
+    d = np.array([0, 300, 670, 1500, 2400, (A - C) / 1e3])
+    for low in (1, 10, 30, 100):
+        k = excitation(d, 1, low)
+        assert abs(k[0]) < 1e-6 and abs(k[-1]) < 1e-6
+        assert (np.abs(k) < 1.2).all()
+    assert (excitation(d[1:-1], 1, 1) < 0).all() and (excitation(d[1:-1], 1, 10) < 0).all()
+    k = excitation(d, 1, 100)
+    assert k[1] > 0.2 and k[2] > 0.4 and k[4] < 0
+
+
+def test_axis_follows_max_inertia():
+    """赤道から45度の重い物は、自転軸から遠ざかる。速さは小さい角度の理論の指数と合う。"""
+    x = np.array([[np.sqrt(.5), 0, np.sqrt(.5)]])
+    I = tensor(x, np.array([1e-5 * MASS]))
+    n = np.array([0, 0, 1.0])
+    for _ in range(400):
+        n = advance(n, I, 0.1, 0.03)
+    assert abs(n @ x[0]) < 1e-3
+    # 最大の向きのまわりの戻る速さ = (C3 - C1) / (ふくらみ × 時間)（Cambiotti 2011 式10）
+    w, V = np.linalg.eigh(I)
+    n = V[:, 2] + 1e-3 * V[:, 0]
+    a = advance(n / np.linalg.norm(n), I, 1.0, 0.03) @ V[:, 0]
+    assert a == pytest.approx(1e-3 * np.exp(-(w[2] - w[0]) / (BULGE * 0.03)), rel=1e-3)
+
+
+def test_wander_turns_everything_together():
+    """重い板を1か所に沈めると極が動く。R は回転のままで、マントルから見た軸と、いまの座標の z が対応する。"""
+    P = Mantle(MantleParams(eta_low=1.0))             # 粘性がそろったマントルでは、板は極へ近づく
+    q = np.array([[np.cos(0.6), 0, np.sin(0.6)]])
+    lat = []
+    for t in range(60):
+        P.step(float(t), 1.0, (P.R @ np.tile(q, (4, 1)).T).T, np.full(4, 2e18))
+        lat.append(np.degrees(np.arcsin((P.R @ q[0])[2])))
+        assert np.allclose(P.R @ P.R.T, np.eye(3), atol=1e-9)
+        assert np.allclose(P.R @ P.axis, [0, 0, 1], atol=1e-9)
+    assert lat[-1] > lat[0] + 5
+    assert P.moved(0, 60) >= P.shift(0, 60) - 1e-6
+    still = Mantle(MantleParams(on=False))
+    for t in range(5):
+        assert np.allclose(still.step(float(t), 1.0, q, np.array([1e19])), np.eye(3))
+
+
+def test_heat_builds_under_still_continents():
+    """大陸の下の熱は、大きな大陸が長くとどまるほどたまる。マントルの場所にたまるので、大陸が去った所に残る。"""
+    P = Mantle()
+    big, small = ((P.x[:, 2] > np.cos(r / 6371)).astype(float) for r in (6000, 1200))
+    pole = P.x[:, 2].argmax()
+    for _ in range(200):
+        P.insulate(1.0, big)
+    hot = P.warm[pole]
+    assert hot > 0.7 and P.warm[P.x[:, 2].argmin()] < 0.01
+    P.insulate(50.0, np.zeros(P.m.n))                       # 大陸が去る
+    assert 0.6 * hot < P.warm[pole] < hot
+    Q = Mantle()
+    for _ in range(200):
+        Q.insulate(1.0, small)
+    assert Q.warm[pole] < 0.5 * hot
+
+
+def test_run_in_leaves_no_events():
+    """慣らし期間の出来事は数えない。海の側が割れたり沈み込みが始まったりしても、大陸の割れやすさの時計は戻らない。"""
+    from planet.tectonics import Tectonics, TectParams
+    T = Tectonics(TectParams(f=32, seed=1, t_start=-20.0))
+    T.note("lip", "慣らし中")
+    assert not T.events and (T.born == -20).all()
+    T.t = 100.0
+    plate = T.plate.numpy()
+    p = int(np.bincount(plate).argmax())
+    side = np.zeros(T.m.n, bool)
+    side[np.flatnonzero(plate == p)[::2]] = True
+    q = T._split(plate, p, side)
+    assert T.born[p] == T.born[q] == -20
+
+
+def test_sea_shift_sign():
+    """極から離れていく土地では海面が上がる（古い極の側は半径が小さいため）。平均は0。"""
+    P = Mantle()
+    P.step(0.0, 1.0, np.zeros((0, 3)), np.zeros(0))
+    S = rotation([0, np.radians(20), 0])                   # 古い極を x の側へ倒す
+    P.fossil = np.outer([0, 0, 1.0], [0, 0, 1.0])
+    P.lag, P.R = P.fossil.copy(), S
+    P.par.remnant = 1.0
+    Q = P.sea_shift()
+    f = lambda v: v @ Q @ v / (v @ v)
+    old = S @ [0, 0, 1.0]
+    assert abs(np.trace(Q)) < 1e-6
+    assert f(old) > 0 and f(np.array([0, 0, 1.0])) < 0
+
+
+def test_plates_do_not_notice_wander():
+    """プレートとマントルを一緒に回しても、プレートどうしの動きと大陸の広さは変わらない。
+
+    正二十面体の頂点のまわりに72度回すと、格子は自分自身に重なる。格子の目の影響が入らないので、回転の扱いの誤りだけを厳しく見られる。"""
+    from planet.mesh import get_mesh
+    from planet.tectonics import Tectonics, TectParams
+    m = get_mesh(64)
+    S = rotation(m.pos_np[np.flatnonzero((m.nb_np < 0).any(1))[3]] * np.deg2rad(72))
+    a, b = (Tectonics(TectParams(f=64, seed=3)) for _ in range(2))
+    a.mantle.par.on = b.mantle.par.on = False
+    real = b.mantle.step
+
+    def turned(*x):
+        real(*x)
+        b.mantle.R = S @ b.mantle.R
+        return S
+
+    for k in range(8):
+        a.step()
+        b.mantle.step = turned if k == 4 else real       # マントルの流れを写し直す回に合わせて回す
+        b.step()
+    sa, sb = a.stats(), b.stats()
+    for name in ("vrms", "cont", "vol"):
+        assert sb[name] == pytest.approx(sa[name], rel=1e-3), name

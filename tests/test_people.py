@@ -1,0 +1,206 @@
+import re
+import types
+
+import numpy as np
+import pytest
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
+
+from planet.mesh import get_mesh
+from planet.nations import KINDS, Nations
+from planet.people import partition, spread
+
+
+def toy(f=32, seed=0, edge=0.2):
+    m = get_mesh(f)
+    rng = np.random.default_rng(seed)
+    land = m.pos_np[:, 0] > edge
+    n = m.n
+    return types.SimpleNamespace(m=m, f=f, land=land, walk=np.ones(n), crop=np.where(land, .6, 0), relief=np.zeros(n), elev=np.zeros(n), wet=np.zeros(n), lake=np.zeros(n), ice=np.zeros(n),
+                                 q=np.zeros(n), bio=np.zeros((10, n)), biome=np.where(land, 5, 0), dens=np.where(land, 5.0, 0), area=m.area_np * 6371 ** 2, landf=land.astype(float),
+                                 sea_near=land & (~land[np.maximum(m.nb_np, 0)]).any(1)), rng
+
+
+def world(seed=1, mountains=False, tongues=40, **par):
+    """平らな丸い大陸に、語族8つ・言語40の人々が住んでいる世界。"""
+    L, rng = toy(32, seed, 0.45)
+    x = L.m.pos_np
+    if mountains:
+        L.relief = np.where(L.land & (x[:, 2] > 0), 900.0, 0)
+        L.walk = np.where(L.relief > 0, 4.0, 1.0)
+    c = x[rng.choice(np.flatnonzero(L.land), tongues, replace=False)]
+    E, X = np.full((L.m.n, 4), -1), np.zeros((L.m.n, 4))
+    E[L.land, 0], X[L.land, 0] = (x[L.land] @ c.T).argmax(1), 1
+    par_, age = np.r_[np.full(8, -1), np.arange(tongues - 8) % 8], np.r_[np.full(8, 7000.0), np.linspace(5200, 6800, tongues - 8)]
+    return Nations(L, np.where(L.land, 9000.0, -1), E, X, (par_, age, np.arange(tongues)), seed, None, start=1500, **par), L
+
+
+@pytest.fixture(scope="module")
+def history():
+    W, L = world()
+    for y in range(1501):
+        W.step(y)
+        if y % 50 == 0:
+            W.check()
+    W.close()
+    return W
+
+
+def test_language_regions_cover_land_and_are_connected():
+    L, rng = toy()
+    cells = np.flatnonzero(L.land)
+    order = np.arccos(np.clip(L.m.pos_np[:, 0], -1, 1))
+    lab, parent, _ = partition(cells, order, np.ones(L.m.n), lambda: rng.lognormal(3, .5), L, rng)
+    assert (lab[cells] >= 0).all() and (lab[~L.land] < 0).all()
+    assert parent[0] == -1 and (parent[1:] < np.arange(1, len(parent))).all() and (parent[1:] >= 0).all()
+    i, j = np.repeat(np.arange(L.m.n), 6), L.m.nb_np.ravel()
+    k = (j >= 0) & (lab[i] >= 0) & (lab[i] == lab[np.maximum(j, 0)])
+    n, comp = connected_components(coo_matrix((np.ones(k.sum()), (i[k], j[k])), shape=(L.m.n,) * 2), directed=False)
+    assert len(np.unique(comp[cells])) == lab.max() + 1
+
+
+def test_history_is_whole(history):
+    """国・君主・戦争の記録に、食い違いがない。"""
+    W = history
+    assert (W.alive & (W.n >= 5)).sum() > 5 and W.n.max() > 12
+    s = W.states
+    for u, (a, b, up, folk, by, top) in s.items():
+        assert b < 0 or a <= b
+        assert up < 0 or (up in s and s[up][0] <= a)
+        assert by < 0 or by in s
+    R = np.array([r[:4] for r in W.rulers.reign])
+    assert (R[:, 3] >= 0).sum() > 500 and (R[R[:, 3] >= 0, 3] >= R[R[:, 3] >= 0, 2]).all()
+    for u in np.unique(R[:, 0])[:200]:                                    # 1つの国に、同時に2人の君主はいない
+        r = R[R[:, 0] == u]
+        assert (r[1:, 2] >= r[:-1, 3]).all() and s[u][0] <= r[0, 2]
+    assert all(w[2] <= w[3] and w[0] in s and w[1] in s and w[0] != w[1] for w in W.wars.wlog)
+    y = [e[0] for e in W.events]
+    assert y == sorted(y)
+
+
+def test_reigns_and_wars_have_sensible_length(history):
+    R = np.array([[r[2], r[3], r[13]] for r in history.rulers.reign])
+    k = (R[:, 1] >= 0) & (R[:, 2] != 5)
+    assert 9 < (R[k, 1] - R[k, 0]).mean() < 20
+    w = np.array([(w[2], w[3]) for w in history.wars.wlog])
+    assert 1.5 < (w[:, 1] - w[:, 0]).mean() < 7
+
+
+def test_new_dynasty_can_take_a_new_name(history):
+    """国号が替わるとき、前の国は滅び、新しい国が同じ年に続く。"""
+    e = [e for e in history.events if KINDS[e[1]] == "革命"]
+    assert e
+    for y, _, new, old, *_ in e:
+        a, b = history.states[new], history.states[old]
+        assert a[0] == y == b[1] and a[2] == old and b[4] == new
+
+
+def test_same_seed_same_history():
+    out = []
+    for _ in range(2):
+        W, _ = world(3)
+        W.run(lambda *a: None, 300)
+        out.append((np.concatenate([o for _, o in W.log]) if isinstance(W.log, list) else W.log_own, W.events, W.rulers.reign))
+    assert np.array_equal(out[0][0], out[1][0]) and out[0][1] == out[1][1] and out[0][2] == out[1][2]
+
+
+def test_mountains_keep_small_states():
+    W, L = world(2, mountains=True)
+    W.run(lambda *a: None, 1200)
+    high = L.relief[W.cell] > 0
+    n = np.where(W.own < W.S, W.n[np.minimum(W.own, W.S - 1)], 1)
+    k = W.own >= 0
+    assert n[k & ~high].mean() > 1.3 * n[k & high].mean()
+
+
+def test_names_follow_the_people(history):
+    """国・君主・町に名が付き、話す言葉が替わった土地では名も移る。"""
+    from planet.chronicle import Chronicle
+    from planet.names import AVOID, FAMOUS
+    C = Chronicle(history, 1, lambda *a: None)
+    for y in (1500, 3000, 4500):                                              # 同じ時代に同じ名の国はない
+        n = [C.name_at(u, y).text for u, r in history.states.items() if r[0] <= y and (r[1] < 0 or r[1] > y)]
+        assert len(n) == len(set(n))
+    ok = re.compile("[ァ-ヴー一-鿿々〇ぁ-ん・ （）]+")
+    names = [n.text for h in C.sname.values() for _, n in h]
+    assert all(ok.fullmatch(n) for n in names) and not set(names) & set(AVOID)
+    kings = [n for n, _ in C.rname]
+    assert all(kings) and all(ok.fullmatch(n) for n in kings) and not set(kings) & set(FAMOUS)
+    moved = 0
+    for k in range(0, history.K, 3):
+        h = C.town(k)
+        assert h[0][2] == 0 and all(a[0] <= b[0] for a, b in zip(h, h[1:])) and all(ok.fullmatch(n.text) for _, n, _ in h)
+        moved += len(h) > 1
+    assert moved > 0
+    order = np.array(sorted(C.sname))
+    meta, A = C.pack(order)
+    text = bytes(A["text"]).decode("utf8").split("\n")
+    assert len(text) == meta["strings"]
+    for t in ("st", "nm", "fm", "cp", "tw", "rg", "sr", "ev", "wr", "pc", "fk"):
+        assert len({len(v) for k, v in A.items() if k.startswith(t + "_") and not k.endswith("_rgb")}) == 1, t
+    for t in ("nm", "fm", "cp", "rg", "sr"):
+        assert (np.diff(A[t + "_state"]) >= 0).all() and A[t + "_state"].min() >= 1 and A[t + "_state"].max() <= len(order)
+    assert (np.diff(A["ev_y"]) >= 0).all() and A["ev_kind"].max() < len(meta["says"]) and A["nm_text"].max() < len(text)
+    assert {x["family"] for x in meta["tongues"]} <= set(range(len(meta["families"])))
+    want = {"日本語族", "シナ・チベット語族", "朝鮮語族", "ドラヴィダ語族"}               # 地球の言語も、この惑星で話される
+    assert want <= set(meta["families"])
+
+
+def test_faiths_spread_and_are_recorded(history):
+    """宗教の記録をたどると、最後の分布になる。国教と分派の番号にも食い違いがない。"""
+    from planet.chronicle import Chronicle
+    from planet.names import FAMOUS, SECTS
+    W, R = history, history.faith
+    assert R.count > 2 and (R.f > 0).mean() > 0.1
+    f = np.zeros(W.K, int)
+    for y, c, v in R.log:
+        assert y % 5 == 0
+        f[W.back[c]] = v
+    assert np.array_equal(f, R.f)
+    k = np.arange(1, R.count)
+    assert (R.up[k] < k).all() and (R.born[R.up[k][R.up[k] > 0]] <= R.born[k][R.up[k] > 0]).all()
+    now = {}
+    for u, y, v in R.slog:
+        assert W.states[u][0] <= y and 0 <= v < R.count
+        now[u] = v
+    assert all(now.get(int(W.uid[s]), 0) == R.sf[s] for s in np.flatnonzero(W.alive))
+    assert R.near(1, 1) == 1 and R.near(0, 0) == 0 and R.clash(1, 1) == 0 and R.clash(0, 1) == 0
+    C = Chronicle(W, 1, lambda *a: None)
+    names = [a for a, _ in C.creed[1:]]
+    assert len(set(names)) == len(names) and not {n[:-1] for n in names} & (SECTS | FAMOUS)
+    meta, A = C.pack(np.array(sorted(C.sname)))
+    assert len(A["ft_rgb"]) == len(A["ft_y"]) == R.count and A["fh_at"][-1] == len(A["fh_cell"]) == len(A["fh_faith"])
+    assert (np.diff(A["sf_state"]) >= 0).all() and A["sf_state"].min() >= 1
+
+
+def test_neighbours_get_different_colours(history):
+    """国の番号と色: 記録をたどると最後の領土になり、境を接した国どうしは色が違う。"""
+    from planet.realms import history as realms
+    W = history
+    keep = W.uid[np.flatnonzero(W.alive & (W.n >= 5))].astype(np.int64)
+    r = realms(W, keep, np.where(W.L.land, np.arange(W.L.m.n), -1), np.array(sorted(W.states)), 32)
+    now = np.zeros(W.L.m.n, int)
+    now[r["cell"]] = r["own"]                                             # 年の順に並んでいるので、後の値が残る
+    at = {int(u): i + 1 for i, u in enumerate(r["order"])}
+    for s in np.flatnonzero(W.alive & (W.n >= 5)):
+        c = W.cell[W.cells_of(s)]
+        assert (now[c] == at[int(W.uid[s])]).mean() > 0.95
+    assert len(r["contact"]) > 20
+    for a, b in r["contact"].items():
+        for c in b:
+            assert np.abs(r["rgb"][a].astype(int) - r["rgb"][c]).sum() > 0
+
+
+def test_borders_follow_rivers():
+    """2つの国の間に大河があれば、国境は川の線にそろう。"""
+    m = get_mesh(64)
+    x = m.pos_np
+    w = dict(f=64, z=np.full(m.n, 100, np.float32))
+    a, b = np.argmax(x @ [np.cos(.30), np.sin(.30), 0]), np.argmax(x @ [np.cos(-.20), np.sin(-.20), 0])
+    river = np.abs(x[:, 1] - 0.10) < m.dx * 0.6                          # 真ん中（0.05）からずれた所に川
+    cost = np.where(river, 60.0, 1.0)
+    l, d = spread(w, np.array([a, b]), np.array([0, 1]), cost, iters=80)
+    near = (x[:, 0] > 0.9) & (np.abs(x[:, 2]) < 0.1) & (np.abs(x[:, 1]) < 0.3)
+    side = np.where(x[:, 1] > 0.10, 0, 1)
+    ok = near & ~river
+    assert (l[ok] == side[ok]).mean() > 0.97

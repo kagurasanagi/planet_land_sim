@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><title>惑星シミュレーション</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0e14;--panel:#131824;--line:#38435a;--ink:#dfe5ee;--sub:#93a1b8;--on:#3a5f9c;--mark:#3987e5}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;height:100vh;display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:var(--bg);color:var(--ink);font:14px/1.5 "Yu Gothic UI","Meiryo",sans-serif}
+header{display:flex;gap:8px;align-items:center;padding:8px 14px;background:var(--panel);flex-wrap:wrap}
+button,input{font:inherit;color:inherit;background:#222a3a;border:1px solid var(--line);border-radius:6px;padding:4px 10px}
+button{cursor:pointer}button:hover{background:#2d3850}button[aria-pressed=true]{background:var(--on)}
+:focus-visible{outline:2px solid #7fb0f5;outline-offset:1px}
+[hidden]{display:none!important}
+#layers{display:flex;gap:4px;flex-wrap:wrap}
+#view{position:relative;overflow:hidden}
+canvas{display:block}#c,#o{position:absolute;inset:0;width:100%;height:100%}#o{cursor:grab;touch-action:none}#o:active{cursor:grabbing}
+.box{position:absolute;background:#0b0e14cc;border-radius:8px;padding:10px 14px}
+#stat{left:14px;top:12px;pointer-events:none}
+#stat b{font-size:22px;font-weight:600}
+#stat table{border-spacing:10px 0;margin-left:-10px;font-variant-numeric:tabular-nums}
+#stat td:first-child{color:var(--sub)}
+#evs{right:14px;top:12px;width:290px;max-height:calc(100% - 90px);overflow:auto}
+#evs h2{font-size:13px;margin:0 0 4px;color:var(--sub);font-weight:600}
+#evs button{display:grid;grid-template-columns:20px 52px 1fr;gap:4px;width:100%;text-align:left;border:0;background:none;padding:3px 4px;font-size:13px;line-height:1.35}
+#evs button:hover{background:#2d385088}#evs time{color:var(--sub);font-variant-numeric:tabular-nums}
+#evs button.old{opacity:.5}
+#key{left:14px;bottom:12px;max-width:min(430px,60%);font-size:13px;pointer-events:none}
+#key i{display:inline-block;width:12px;height:12px;border-radius:2px;margin:0 5px 0 0;vertical-align:-1px}#key span{margin-right:12px;white-space:nowrap}
+#key .bar{height:9px;border-radius:3px;margin:4px 0 1px}#key .ends{display:flex;justify-content:space-between;color:var(--sub)}
+#say{left:50%;bottom:26px;transform:translateX(-50%);font-size:17px;font-weight:600;pointer-events:none;transition:opacity .4s;opacity:0}
+footer{background:var(--panel);padding:6px 14px 10px}
+#bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:4px}
+#when{font-variant-numeric:tabular-nums;min-width:15em}
+#msg{color:#ffb46b}
+#time{position:relative;display:grid;grid-template-columns:104px minmax(0,1fr) 92px;align-items:center;column-gap:10px}
+#time>span{font-size:12.5px;color:var(--sub);white-space:nowrap}#time>output{font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#time canvas{width:100%;height:26px}#marks{height:20px!important;cursor:pointer}
+input[type=range]{width:100%;padding:0;margin:0;border:0;background:none}
+#tip{position:fixed;z-index:3;background:#222a3a;border:1px solid var(--line);border-radius:6px;padding:3px 9px;font-size:12.5px;pointer-events:none;max-width:280px}
+</style></head><body>
+<header>
+ <button id="run">計算を一時停止</button>
+ <span id="layers" role="group" aria-label="地図の種類"></span>
+ <button id="proj">平面図にする</button>
+ <button id="mk" aria-pressed="true">出来事の印</button>
+ <a id="atlas" hidden href="/atlas" target="_blank"><button>地図帳を開く</button></a>
+ <span style="margin-left:auto"></span>
+ <label>種 <input id="seed" type="number" value="1" style="width:80px"></label>
+ <button id="new">この種で最初から</button>
+</header>
+<div id="view"><canvas id="c"></canvas><canvas id="o"></canvas>
+ <div id="stat" class="box" hidden></div>
+ <div id="evs" class="box" hidden><h2>これまでの出来事</h2><div id="evl"></div></div>
+ <div id="key" class="box"></div><div id="say" class="box"></div></div>
+<footer>
+ <div id="bar"><span id="chs" role="group" aria-label="章"></span><button id="play">▶ 再生</button><button id="tour" aria-pressed="true">見どころを追う</button><button id="now">最新へ</button><button id="gr" aria-pressed="true">グラフ</button><span id="when"></span><span id="msg"></span></div>
+ <div id="time"></div>
+</footer>
+<div id="tip" hidden></div>
+<script>{
+const $=i=>document.getElementById(i),gl=$('c').getContext('webgl'),cx=$('o').getContext('2d'),PI=Math.PI,R=PI/180;
+const LAY={living:'生きた地表',relief:'標高',plate:'プレート',age:'海底の年齢',crust:'地殻の厚さ',prov:'大陸の出身',mantle:'マントルの中',
+ country:'国',people:'人の広がり'};
+const CH={1:'大地の歴史',2:'氷期',3:'人と国'};
+/* 出来事の種類: [印, 色, 地図で追うか] */
+const EV={super:['●','#e5b13c',1],rift:['↔','#e5b13c',1],merge:['▲','#e5b13c',1],trench:['▼','#e5b13c',0],crack:['·','#e5b13c',0],lip:['✹','#f07f5e',1],
+ death:['✕','#f07f5e',1],tpw:['↻','#b3a8f5',1],snow:['❄','#8fc1ff',1],ice:['❄','#8fc1ff',0]};
+const ROW=[['temp','気温',v=>v.toFixed(1)+' ℃'],['co2','二酸化炭素',v=>(+v.toPrecision(3)).toLocaleString('ja-JP')+' ppm',1],['land','陸の割合',v=>(v*100).toFixed(0)+' %'],
+ ['share','最大の大陸',v=>'大陸の '+(v*100).toFixed(0)+' %'],['life','動物の多様さ',v=>v?v.toFixed(2):'まだいない']];
+let layer='living',flat=false,follow=true,frame=-1,st={stats:[],events:[]},ch=1,lon=0,lat=.35,zoom=1,shown='',playing=false,aim=null,hold=0,last=-99,charts=true;
+const cur=()=>st.stats[frame],range=()=>{let a=st.stats.findIndex(s=>s.ch==ch);if(a<0)return[0,0];let b=a;while(b+1<st.stats.length&&st.stats[b+1].ch==ch)b++;return[a,b]};
+/* ---- 地図（WebGL） ---- */
+const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw gl.getShaderInfoLog(o);return o};
+const pr=gl.createProgram();
+gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec2 p;varying vec2 v;void main(){v=p;gl_Position=vec4(p,0,1);}'));
+gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,`precision highp float;varying vec2 v;uniform sampler2D t;uniform vec2 a;uniform vec3 r;uniform float flat_,px;
+const float PI=3.14159265;
+void main(){vec2 q=v*a/r.z;
+ if(flat_>.5){vec2 u=vec2(q.x/2.+r.x/(2.*PI)+.5,.5-q.y-r.y/PI);if(u.y<0.||u.y>1.||abs(q.x)>1.){gl_FragColor=vec4(.043,.055,.078,1);return;}gl_FragColor=vec4(texture2D(t,vec2(fract(u.x),u.y)).rgb,1);return;}
+ q*=1.4;float d=dot(q,q),c=cos(r.y),s=sin(r.y),e=1.4/r.z*px;float w=.011,ax=0.;
+ for(int i=0;i<2;i++){float k=i==0?1.:-1.,t=q.y*k;
+  if(s*k>0.||d>1.)ax=max(ax,(1.-smoothstep(w-e,w+e,abs(q.x)))*smoothstep(c-e,c+e,t)*(1.-smoothstep(1.22*c-e,1.22*c+e,t)));}
+ vec3 ac=vec3(.96,.86,.5);
+ if(d>1.){float g=exp(-(sqrt(d)-1.)*18.)*.35;gl_FragColor=vec4(mix(vec3(.043,.055,.078)+g*vec3(.3,.5,.9),ac,ax),1);return;}
+ vec3 n=vec3(q,sqrt(1.-d));vec3 m=vec3(n.x,n.y*c+n.z*s,n.z*c-n.y*s);
+ float lo=atan(m.x,m.z)+r.x,la=asin(clamp(m.y,-1.,1.));
+ vec3 k=texture2D(t,vec2(fract(lo/(2.*PI)+.5),.5-la/PI)).rgb;gl_FragColor=vec4(mix(k*(.45+.6*max(dot(n,normalize(vec3(-.4,.5,.9))),0.)),ac,ax),1);}`));
+gl.linkProgram(pr);gl.useProgram(pr);
+gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+const pa=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(pa);gl.vertexAttribPointer(pa,2,gl.FLOAT,false,0,0);
+gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,1,1,0,gl.RGB,gl.UNSIGNED_BYTE,new Uint8Array([20,30,50]));
+for(const k of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,k,gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+const U=n=>gl.getUniformLocation(pr,n);
+const size=()=>{const c=$('c'),w=c.clientWidth,h=c.clientHeight;if(flat){const k=Math.max(2*h/w,1);return[w,h,k*w/h/2,k/2]}const m=Math.min(w,h);return[w,h,w/m,h/m]};
+function draw(){const D=devicePixelRatio,[W,H,ax,ay]=size();for(const c of [$('c'),$('o')]){const w=W*D|0,h=H*D|0;if(c.width!=w||c.height!=h){c.width=w;c.height=h}}
+ gl.viewport(0,0,$('c').width,$('c').height);gl.uniform2f(U('a'),ax,ay);gl.uniform3f(U('r'),lon,flat&&zoom<=1?0:lat,zoom);gl.uniform1f(U('flat_'),flat?1:0);gl.uniform1f(U('px'),2*ay/H/D);gl.drawArrays(gl.TRIANGLES,0,3);over()}
+/* 経度・緯度（度）→ 画面の位置。3つ目が負なら地球の向こう側 */
+function where(lo,la){const[W,H,ax,ay]=size(),y0=flat&&zoom<=1?0:lat;lo=lo*R-lon;la*=R;
+ if(flat){lo=((lo+PI)%(2*PI)+2*PI)%(2*PI)-PI;return[W/2*(1+lo/PI*zoom/ax),H/2*(1-(la-y0)/PI*zoom/ay),1]}
+ const x=Math.cos(la)*Math.sin(lo),y=Math.sin(la),z=Math.cos(la)*Math.cos(lo),c=Math.cos(lat),s=Math.sin(lat);
+ return[W/2*(1+x/1.4*zoom/ax),H/2*(1-(y*c-z*s)/1.4*zoom/ay),z*c+y*s]}
+let dots=[];
+function over(){const D=devicePixelRatio,[W,H,,ay]=size(),s=cur();cx.setTransform(D,0,0,D,0,0);cx.clearRect(0,0,W,H);cx.textAlign='center';cx.textBaseline='middle';cx.lineJoin='round';dots=[];
+ const text=(t,x,y,c,f)=>{cx.font=f;cx.lineWidth=3.5;cx.strokeStyle='#0b0e14d0';cx.strokeText(t,x,y);cx.fillStyle=c;cx.fillText(t,x,y)};
+ if(!flat){const c=Math.cos(lat),n=Math.sin(lat);for(const[t,k]of[['北',1],['南',-1]]){const y=k*c*1.29;if(n*k>0||Math.abs(y)>1.03)text(t,W/2,H/2*(1-y/1.4*zoom/ay),'#f5dc80','600 13px "Yu Gothic UI",Meiryo,sans-serif')}}
+ if(!s||$('mk').getAttribute('aria-pressed')!='true')return;
+ if(s.path&&s.path.length>1&&s.tpw>.25){cx.beginPath();let on=false;for(const[a,b]of s.path){const[x,y,z]=where(a,b);if(z<0||flat&&on&&Math.abs(x-on)>W/3){on=false;continue}on?cx.lineTo(x,y):cx.moveTo(x,y);on=x}cx.lineWidth=2.5;cx.setLineDash([5,4]);cx.strokeStyle='#b3a8f5';cx.stroke();cx.setLineDash([])}
+ for(const[i,a,b]of s.marks||[]){const e=st.events[i];if(!e||!EV[e.kind]||e.kind=='tpw')continue;const[x,y,z]=where(a,b);if(z<.05)continue;const[g,c]=EV[e.kind],old=s.t-e.t;
+  cx.globalAlpha=Math.max(.25,1-old/60);const r=e.kind=='crack'?3:old<8?11:8;cx.beginPath();cx.arc(x,y,r,0,7);cx.fillStyle='#0b0e14c0';cx.fill();cx.lineWidth=old<8?2:1.2;cx.strokeStyle=c;cx.stroke();
+  if(r>3)text(g,x,y,c,(r+3)+'px "Segoe UI Symbol","Yu Gothic UI",sans-serif');cx.globalAlpha=1;dots.push([x,y,e])}}
+/* ---- 絵の読み込み ---- */
+const key=f=>st.run+'/'+pick(f)+'/'+f,pick=f=>{const s=st.stats[f];return s&&s.layers.includes(layer)?layer:s&&s.layers[0]};
+const cache=new Map;
+function get(f){const k=key(f);if(!cache.has(k)){cache.set(k,fetch(`/frame?layer=${pick(f)}&i=${f}&run=${st.run}`).then(r=>r.ok?r.blob():Promise.reject()).then(createImageBitmap));cache.get(k).catch(()=>cache.delete(k));
+ if(cache.size>24){const o=cache.keys().next().value;cache.get(o).then(b=>b.close(),()=>0);cache.delete(o)}}return cache.get(k)}
+let busy=false,again=false;
+async function load(){if(!cur()){draw();return}const k=key(frame);if(k==shown){draw();return}if(busy){again=true;return}busy=true;
+ try{const b=await get(frame);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,b);shown=k}catch(e){}finally{busy=false}
+ draw();if(again){again=false;await load()}}
+/* ---- 文字の情報 ---- */
+const ago=t=>{const d=st.total-t;return d<=0?'いま':d>=100?(d/100).toFixed(1)+' 億年前':d.toFixed(0)+' 百万年前'};
+function info(){const s=cur();$('stat').hidden=!s;if(!s)return;
+ const age=s.frozen?'全球凍結':s.ice>.008?'氷河時代':'暖かい時代';
+ $('when').textContent=s.label||`${s.t.toFixed(0)} / ${st.total} 百万年`;
+ $('stat').innerHTML=`<b>${s.label||ago(s.t)}</b><table>`+(s.rows||[['気候',`${age}（${s.temp.toFixed(0)} ℃）`],s.drop>5?['氷期の海面','いまより '+s.drop.toFixed(0)+' m 低い']:null,['陸地',(s.land*100).toFixed(1)+' %'],['最高峰',Math.round(s.zmax).toLocaleString()+' m'],
+  ['プレート',s.plates+' 枚、'+(s.vrms/10).toFixed(1)+' cm/年'],['極の動き',s.tpw.toFixed(2)+' 度/百万年'],['海底の年齢','平均 '+s.ocean_age.toFixed(0)+' 百万年']]).filter(Boolean).map(r=>`<tr><td>${r[0]}<td>${r[1]}`).join('')+'</table>';
+ list();rows()}
+let listed='';
+function list(){const s=cur(),L=ch==1?st.events.filter(e=>EV[e.kind]&&e.kind!='crack'&&e.t<=s.t).slice(-60).reverse():[];$('evs').hidden=!L.length;const k=L.map(e=>e.id).join()+Math.floor(s.t/10);if(k==listed)return;listed=k;
+ $('evl').replaceChildren(...L.map(e=>{const b=document.createElement('button');b.className=s.t-e.t>60?'old':'';const g=document.createElement('span'),t=document.createElement('time'),x=document.createElement('span');
+  g.textContent=EV[e.kind][0];g.style.color=EV[e.kind][1];t.textContent=e.t.toFixed(0);x.textContent=e.text;b.append(g,t,x);b.onclick=()=>visit(e);return b}))}
+function visit(e){const i=st.stats.findIndex(s=>s.ch==1&&s.t>=e.t);if(i<0)return;stop();ch=1;follow=false;frame=i;const m=(cur().marks||[]).find(m=>m[0]==e.id);if(m)aim=[m[1]*R,m[2]*R];info();load();say(e.text)}
+let sayT=0;function say(t){const b=$('say');b.textContent=t;b.style.opacity=1;clearTimeout(sayT);sayT=setTimeout(()=>b.style.opacity=0,2600)}
+/* 凡例 */
+const bar=(c,a,b)=>`<div class="bar" style="background:linear-gradient(90deg,${c})"></div><div class="ends"><span>${a}</span><span>${b}</span></div>`,chip=(c,t)=>`<span><i style="background:${c}"></i>${t}</span>`;
+const KEY={living:chip('#227c3a','植物')+chip('#ceac7a','乾いた岩と砂')+chip('#76685c','ぬれた岩')+chip('#f4f8fc','雪と氷')+'<br>植物が陸に広がる年代（4.7億年前から）は、地球の歴史から借りています。',
+ relief:bar('#080c30,#12306e,#46a,#bee1eb 47%,#5a9155 47%,#96b469,#d7c882,#b48755,#825f50,#f5f5f5','深い海','高い山'),plate:'色はプレートの区別。黒い線が境目です。',
+ age:bar('#ffd678,#f08c46,#c4465a,#6e3278,#28245a','できたて（海嶺）','1.8億年')+chip('#8c8c8c','陸')+chip('#606060','大陸棚'),crust:bar('#182c54,#2c5a82,#78aaa0,#d6d2a0,#de9650,#aa3c32,#5a1432','5 km','70 km'),
+ prov:'色は、はじめの大陸のどのかけらから来たか。暗い色は海の下。'+chip('#969691','後から火山でできた地殻'),
+ mantle:chip('#3cbec8','沈んでいく板（浅い）')+chip('#1446be','深くまで沈んだ板')+chip('#d74614','底にたまった熱い塊')+'<br>板の重さが極を動かし、熱い塊が大陸を割ります。',
+ country:'色は国の区別。細かい国は「国のない土地」に含めています。',people:bar('#e8e6de,#46285a,#3c5a96,#46a096,#becd6e,#ecaa50,#c83c32','最近着いた所','6万年前からいる所')};
+function legend(){$('key').innerHTML=KEY[cur()?pick(frame):layer]||''}
+/* ---- グラフと時間の棒 ---- */
+const T=$('time');T.innerHTML=ROW.map(r=>`<span class="g">${r[1]}</span><canvas class="g" id="g_${r[0]}"></canvas><output class="g" id="v_${r[0]}"></output>`).join('')+'<span>出来事</span><canvas id="marks"></canvas><span></span><span>時代</span><input id="tl" type="range" min="0" max="0" value="0" aria-label="時代"><output id="end"></output>';
+const PAD=8,xof=(i,w)=>{const[a,b]=range();return PAD+(b>a?(i-a)/(b-a):0)*(w-2*PAD)},iof=(x,w)=>{const[a,b]=range();return Math.max(a,Math.min(b,Math.round(a+(x-PAD)/(w-2*PAD)*(b-a))))};
+function fit(c){const D=devicePixelRatio,w=c.clientWidth,h=c.clientHeight;if(c.width!=(w*D|0)||c.height!=(h*D|0)){c.width=w*D|0;c.height=h*D|0}const g=c.getContext('2d');g.setTransform(D,0,0,D,0,0);g.clearRect(0,0,w,h);return[g,w,h]}
+function rows(){const s=cur(),on=charts&&ch==1;for(const e of T.querySelectorAll('.g'))e.hidden=!on;if(!s)return;const[a,b]=range(),X=st.stats;
+ if(on)for(const[k,,f,log]of ROW){const[g,w,h]=fit($('g_'+k)),v=i=>log?Math.log(X[i][k]):X[i][k];let lo=1e9,hi=-1e9;for(let i=a;i<=b;i++){lo=Math.min(lo,v(i));hi=Math.max(hi,v(i))}if(k=='share'||k=='life')lo=0;if(hi-lo<1e-6)hi=lo+1;
+  const y=u=>h-4-(u-lo)/(hi-lo)*(h-8);g.strokeStyle='#38435a80';g.lineWidth=1;g.beginPath();g.moveTo(PAD,h-3.5);g.lineTo(w-PAD,h-3.5);g.stroke();
+  g.beginPath();const n=Math.max(1,Math.floor((b-a)/w));for(let i=a;i<=b;i+=n){const x=xof(i,w);i==a?g.moveTo(x,y(v(i))):g.lineTo(x,y(v(i)))}g.strokeStyle='#3987e5';g.lineWidth=2;g.lineJoin='round';g.stroke();
+  const x=xof(frame,w);g.beginPath();g.moveTo(x,0);g.lineTo(x,h);g.strokeStyle='#dfe5ee80';g.lineWidth=1;g.stroke();g.beginPath();g.arc(x,y(v(frame)),4,0,7);g.fillStyle='#dfe5ee';g.fill();g.strokeStyle='#131824';g.lineWidth=2;g.stroke();
+  $('v_'+k).textContent=f(s[k])}
+ const m=$('marks'),h1=ch==1;m.hidden=!h1;m.previousElementSibling.hidden=m.nextElementSibling.hidden=!h1;
+ if(h1){const[g,w,h]=fit(m);g.textAlign='center';g.textBaseline='middle';hits=[];const t0=X[a].t,t1=X[b].t,put=[];
+  for(const e of [...st.events].sort((p,q)=>rank(q)-rank(p))){if(!EV[e.kind]||e.kind=='crack'||e.t>t1)continue;const x=PAD+(e.t-t0)/Math.max(t1-t0,1)*(w-2*PAD);
+   if(put.some(p=>Math.abs(p-x)<13)){g.fillStyle=EV[e.kind][1]+'90';g.fillRect(x-.5,h-4,1.5,4)}else{put.push(x);g.fillStyle=EV[e.kind][1];g.font='13px "Segoe UI Symbol","Yu Gothic UI",sans-serif';g.fillText(EV[e.kind][0],x,h/2-1);hits.push([x,e])}}}
+ $('tl').min=a;$('tl').max=b;$('tl').value=frame;$('end').textContent=ch==1?ago(X[b].t)+'まで':''}
+let hits=[];const rank=e=>({super:9,snow:8,death:7,tpw:6,ice:4,lip:3,rift:2,merge:1}[e.kind]||0);
+function tip(e,t){const p=$('tip');p.hidden=!t;if(!t)return;p.textContent=t;p.style.left=Math.min(e.clientX+12,innerWidth-290)+'px';p.style.top=(e.clientY-36)+'px'}
+for(const[k,n,f]of ROW){const c=$('g_'+k);c.onpointermove=e=>{const i=iof(e.offsetX,c.clientWidth),s=st.stats[i];if(s)tip(e,`${ago(s.t)}  ${n} ${f(s[k])}`)};c.onpointerleave=()=>tip();c.onclick=e=>go(iof(e.offsetX,c.clientWidth))}
+const near=(e,c)=>hits.reduce((q,h)=>Math.abs(h[0]-e.offsetX)<(q?Math.abs(q[0]-e.offsetX):10)?h:q,null);
+$('marks').onpointermove=e=>{const h=near(e);tip(e,h&&`${ago(h[1].t)}  ${h[1].text}`)};$('marks').onpointerleave=()=>tip();$('marks').onclick=e=>{const h=near(e);if(h)visit(h[1])};
+function go(i){stop();frame=i;follow=i==st.stats.length-1&&!st.done;info();load();legend()}
+/* ---- 再生 ---- */
+function stop(){playing=false;$('play').textContent='▶ 再生'}
+async function play(){while(playing){const[,b]=range(),t=performance.now();if(frame>=b){if(!st.done||!CH[ch+1]||!st.stats.some(s=>s.ch==ch+1)){if(st.done){stop();break}}else{ch++;frame=range()[0];chapters()}}else frame++;
+  info();legend();const s=cur();
+  if(ch==1&&$('tour').getAttribute('aria-pressed')=='true'&&frame-last>14){const e=st.events.find(e=>EV[e.kind]&&EV[e.kind][2]&&e.t<=s.t&&e.t>s.t-1.01);
+   if(e){last=frame;const m=(s.marks||[]).find(m=>m[0]==e.id);if(m&&e.kind!='tpw')aim=[m[1]*R,m[2]*R];say(e.text);hold=rank(e)>5?9:5}}
+  for(let i=1;i<4;i++)if(frame+i<=b)get(frame+i).catch(()=>0);await load();
+  const wait=hold>0?(hold--,230):ch==1?70:260;await new Promise(r=>setTimeout(r,Math.max(8,wait-(performance.now()-t))))}}
+function turn(){if(aim&&!g){let d=((aim[0]-lon+PI)%(2*PI)+2*PI)%(2*PI)-PI;lon+=d*.09;lat+=(aim[1]*.8-lat)*.09;if(Math.abs(d)<.004)aim=null;draw()}requestAnimationFrame(turn)}
+/* ---- 通信 ---- */
+function chapters(){const have=[...new Set(st.stats.map(s=>s.ch))];$('chs').hidden=have.length<2;$('chs').replaceChildren(...have.map(c=>{const b=document.createElement('button');b.textContent=CH[c];b.setAttribute('aria-pressed',c==ch);b.onclick=()=>{stop();ch=c;follow=false;frame=range()[0];chapters();info();legend();load()};return b}));buttons()}
+function buttons(){const s=cur(),L=s?s.layers:Object.keys(LAY).slice(0,7);$('layers').replaceChildren(...L.map(k=>{const b=document.createElement('button');b.textContent=LAY[k]||k;b.setAttribute('aria-pressed',k==(s?pick(frame):layer));b.onclick=()=>{layer=k;buttons();legend();load()};return b}))}
+let timer=0,seen='';
+async function poll(){clearTimeout(timer);try{const r=await(await fetch(`/state?run=${st.run??''}&have=${st.run==null?0:st.stats.length}`)).json();
+  if(r.run!=st.run){st=r;shown='';follow=true;cache.clear();ch=1;frame=-1;$('seed').value=r.seed}else st={...r,stats:st.stats.concat(r.stats)};
+  if(follow&&st.stats.length){frame=st.stats.length-1;ch=cur().ch}
+  const k=[...new Set(st.stats.map(s=>s.ch))].join()+ch+(cur()?1:0);if(k!=seen){seen=k;chapters();legend()}
+  $('run').textContent=st.paused?'計算を再開':'計算を一時停止';$('run').hidden=st.done||!!st.note;$('atlas').hidden=!st.atlas;$('msg').textContent=st.error||(st.done?'計算は終わりました':st.note||(st.stats.length?'':'準備中（初回は1分ほどかかります）'));if(cur()){info();load()}}
+ catch(e){$('msg').textContent='シミュレーションとつながっていません'}timer=setTimeout(poll,st.done?3000:300)}
+/* ---- 操作 ---- */
+$('run').onclick=()=>fetch('/ctl?cmd='+(st.paused?'resume':'pause'),{method:'POST'}).then(poll);
+$('new').onclick=()=>fetch('/ctl?cmd=restart&seed='+encodeURIComponent($('seed').value),{method:'POST'}).then(poll);
+$('proj').onclick=()=>{flat=!flat;$('proj').textContent=flat?'地球儀にする':'平面図にする';zoom=1;draw()};
+const flip=(id,f)=>$(id).onclick=()=>{const v=$(id).getAttribute('aria-pressed')!='true';$(id).setAttribute('aria-pressed',v);f&&f(v)};
+flip('mk',draw);flip('tour');flip('gr',v=>{charts=v;rows();draw()});
+$('tl').oninput=e=>go(+e.target.value);$('now').onclick=()=>{stop();follow=true;poll()};
+$('play').onclick=()=>{if(playing){stop();return}const[a,b]=range();if(frame>=b)frame=a;follow=false;playing=true;last=-99;$('play').textContent='❚❚ 止める';play()};
+let g=null;const cv=$('o');cv.onpointerdown=e=>{g=[e.clientX,e.clientY];aim=null;cv.setPointerCapture(e.pointerId)};cv.onpointerup=()=>g=null;
+cv.onpointermove=e=>{if(!g){const h=dots.find(d=>Math.hypot(d[0]-e.offsetX,d[1]-e.offsetY)<13);tip(e,h&&`${ago(h[2].t)}  ${h[2].text}`);return}const[W,H,ax,ay]=size(),k=(flat?2*ax*PI/W:2.8*ay/H)/zoom;lon-=(e.clientX-g[0])*k;lat=Math.max(-1.5,Math.min(1.5,lat+(e.clientY-g[1])*k));g=[e.clientX,e.clientY];draw()};
+cv.onpointerleave=()=>tip();
+cv.onwheel=e=>{e.preventDefault();zoom=Math.max(1,Math.min(12,zoom*Math.exp(-e.deltaY*.0012)));draw()};
+addEventListener('resize',()=>{draw();rows()});addEventListener('keydown',e=>{if(e.target.tagName=='INPUT'&&e.target.type!='range')return;if(e.key==' '&&e.target.tagName!='BUTTON'){e.preventDefault();$('play').click()}});
+buttons();legend();draw();turn();poll();
+}</script></body></html>
