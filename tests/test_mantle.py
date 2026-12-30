@@ -120,3 +120,38 @@ def test_plates_do_not_notice_wander():
     sa, sb = a.stats(), b.stats()
     for name in ("vrms", "cont", "vol"):
         assert sb[name] == pytest.approx(sa[name], rel=1e-3), name
+
+
+def test_wide_motion_meets_less_drag():
+    """マントルの抵抗は、細かい動きほど大きい。粘性が一様で十分に細かい動きなら、平らな場所の理論値（2ηk と ηk）になる。"""
+    from planet.mantle import resist
+    pol, tor = resist(1.0, 1e21, 60)
+    assert pol[60] == pytest.approx(2 * 1e21 * 60.5 / A, rel=0.03)
+    assert tor[60] == pytest.approx(1e21 * 60.5 / A, rel=0.05)
+    pol, tor = resist(30.0, 4e20, 20)
+    assert (np.diff(pol[1:]) > 0).all() and (np.diff(tor[2:]) > 0).all()
+    assert pol[2] < 0.5 * pol[10]
+
+
+def test_plate_drag_is_a_real_resistance():
+    """プレートの抵抗の行列は、対称で、必ず動きを止める向きに働き、置く場所を変えても強さが変わらない。面積あたりでは、大きいプレートほど小さい。"""
+    from planet.mantle import PlateDrag
+    from planet.mesh import get_mesh
+    m = get_mesh(64)
+    D = PlateDrag(m, 30.0, 4e20, 3e15)
+    x, a = m.pos_np, m.area_np / m.area_np.sum()
+
+    def plates(c, size):
+        return (x @ (np.array(c) / np.linalg.norm(c)) > 1 - 2 * size).astype(int)
+
+    per = []
+    for size in (0.03, 0.20):
+        r = []
+        for c in ([0, 0, 1], [1, 2, -1], [-3, 1, 1]):
+            p = plates(c, size)
+            M = D.matrix(p, np.array([0, 1]))
+            assert np.allclose(M, M.T) and np.linalg.eigvalsh(M).min() > -1e-6 * np.abs(M).max()
+            r.append(np.linalg.eigvalsh(M[3:, 3:])[-1] / a[p == 1].sum())
+        assert np.ptp(r) < 0.06 * np.mean(r)
+        per.append(np.mean(r))
+    assert per[1] < 0.8 * per[0]

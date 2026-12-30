@@ -26,7 +26,7 @@ public:
     const int32_t *tw_y, *tw_text, *tw_yomi, *tw_mean, *tw_how;
     const int32_t *rg_state, *rg_from, *rg_to, *rg_name, *rg_house, *rg_age, *rg_sex, *rg_adm, *rg_mil, *rg_dip, *rg_amb, *rg_tol, *rg_lux, *rg_how, *rg_exit, *rg_gen, *rg_form, *rg_folk;
     const int32_t *sr_y, *sr_n, *sr_pop, *sr_gold, *sr_rev, *sr_men, *sr_leg, *sr_unrest, *sr_stance, *sr_rul, *sr_foreign, *sr_out, *sr_land, *sr_trade, *sr_mine, *sr_pay, *sr_army;
-    const int32_t *ev_y, *ev_kind, *ev_a, *ev_b, *ev_cell, *ev_c, *ev_n, *ev_size;
+    const int32_t *ev_y, *ev_kind, *ev_a, *ev_b, *ev_cell, *ev_c, *ev_n, *ev_size, *ev_why = nullptr, *ev_luck = nullptr;       // 理由の列は、ない版のファイルもある
     const int32_t *wr_a, *wr_d, *wr_from, *wr_to, *wr_goal, *wr_score, *wr_parts, *pc_kind, *pc_a, *pc_b, *pc_from, *pc_to;
     const int32_t *fk_name, *fk_mean, *fk_tongue, *fk_born, *fk_dead, *fk_pop;
     const uint32_t* fc_at; const uint16_t *fc_cell, *fc_folk;

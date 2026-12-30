@@ -11,6 +11,9 @@
      氷の量は、降る雪と融ける量から氷床の流れを解いて決める（ice.py）。氷期の氷は、間氷期の氷から始めて9万年かけて
      寒くなる間に育った分、間氷期の氷は、それが2万1千年の間に融け残った分（どちらも地球の最近の氷期の長さ）
      氷期の冷え方は、二酸化炭素が濃い時代や、氷床の広がる陸がない時代には小さい
+  5. 日光をはね返す割合（反射率、アルベド）は、陸・海・植物・雪・氷の広さと、それがある緯度で変わる。陸は海より明るいので、
+     日ざしの強い低緯度に陸が集まると冷える。雲と空気が間にあるので、地表の明るさの違いは約3分の1に弱まって効く
+     （Donohoe & Battisti 2011）。雲の量は緯度だけで決め、大陸の配置では変えない。地球の今の地形で、足し引きが0になる
 """
 from __future__ import annotations
 
@@ -18,6 +21,7 @@ import numpy as np
 
 from .climate import ClimateParams, to_mesh
 from .ice import CoarseIce
+from .life import green
 from .mesh import R_KM, get_mesh
 
 NB = 60
@@ -34,6 +38,8 @@ def greenhouse(co2):
 class Ages:
     ALBEDO = (0.270, 0.017)     # 反射率 = a + b (3x^2 - 1) / 2（雲を含む。x は緯度の正弦）
     SNOW, SEA_ICE = 0.51, 0.56  # 雪に覆われた陸と、氷の張った海の反射率（同上）
+    GROUND = (0.06, 0.15, 0.17, 0.38)       # 地表だけの反射率: 海、植物におおわれた陸、湿った裸地、乾いた裸地（よく使われる値の範囲から決めた）
+    THROUGH = 0.32              # 地表の反射率の違いのうち、宇宙から見える割合（Donohoe & Battisti 2011: 雲と空気が、全球平均で68%弱める）
     SPREAD = (0.45, 0.30, 0.56) # 熱の南北の運ばれやすさ W/m2/K: 陸、海、低緯度の海への上乗せ
     OUTGAS = 21000.0            # 火山が出す二酸化炭素のうち、大気に残る分 ppm/Myr（全球凍結が数百万年続くように逆算した値）
     WEAR = 0.42                 # 風化の速さ ∝ 侵食の速さの何乗か（West et al. 2005 の 0.42±0.15）
@@ -57,6 +63,8 @@ class Ages:
         self.ref, self.earth = 1.0, 15.0                                             # 地球の風化の速さと、平均気温
         self.frozen = self.house = False
         self._land = self._M = None
+        self.tone, self.plain = (np.zeros(NB), np.zeros(NB)), None                   # 陸と海の反射率の、地球の今の平均との差と、その平均
+        self.albedo = self.albedo_bare = 0.3                                         # 惑星の反射率と、そのうち雪と氷を除いた分
         self.sheet = CoarseIce()                                                     # 氷床を解く粗い格子（約220km）
         g = self.sheet.m
         c = get_mesh(16)
@@ -79,6 +87,7 @@ class Ages:
         ghg = greenhouse(co2)
         cap = 6.0                                                                    # 1回に進む幅（W/m2/K。小さいほど速い）
         base = self.ALBEDO[0] + self.ALBEDO[1] * (1.5 * x * x - 0.5)
+        dry, wet = base + self.tone[0], base + self.tone[1]
         if self._land is None or not np.array_equal(self._land, land):               # 大陸の並びが変わったときだけ作り直す
             e = np.linspace(-1, 1, NB + 1)
             lf = np.interp(e, x, land)
@@ -89,11 +98,29 @@ class Ages:
         M = self._M
         for _ in range(n):
             T = self.T
-            sea = np.clip((-1 - T) / 5, 0, 1)
-            ts = T - 0.006 * high
-            snow = np.clip((-1 - ts) / 10, 0, 1)
-            al = (base + snow * (self.SNOW - base) + 0.16 * np.clip((-18 - ts) / 12, 0, 1)) * land + (base + sea * (self.SEA_ICE - base)) * (1 - land)
+            snow, sea = self.white(T, high)
+            al = (dry + snow * (self.SNOW - dry) + 0.16 * np.clip((-18 - T + 0.006 * high) / 12, 0, 1)) * land + (wet + sea * (self.SEA_ICE - wet)) * (1 - land)
             self.T = M @ (q * (1 - al) - P.olr_a + ghg + cap * T)
+        self.albedo, self.albedo_bare = (float((q * a).sum() / q.sum()) for a in (al, dry * land + wet * (1 - land)))
+
+    @staticmethod
+    def white(T, high):
+        """陸が雪に、海が氷におおわれる割合。T: 海面の気温、high: 陸の平均の高さ m。"""
+        return np.clip((-1 - T + 0.006 * high) / 10, 0, 1), np.clip((-1 - T) / 5, 0, 1)
+
+    def paint(self, z, rain, ago):
+        """雪と氷のない地表の反射率を、緯度の帯ごとに求める。大陸の位置と広さ、砂漠と植物の広がりで変わる。"""
+        on = np.flatnonzero(z > 0)
+        b, a = self.band[on], self.m.area_np[on]
+        P = rain[on] * np.clip(1 + 0.025 * (self.T.mean() - 15), 0.05, 2)
+        g = green(self.T[b] - 0.006 * z[on], P, z[on], ago)
+        sea, leaf, soil, sand = self.GROUND
+        v = leaf * g + (soil + (sand - soil) * np.clip(1 - P / 0.6, 0, 1)) * (1 - g)
+        return np.bincount(b, a * v, NB) / np.maximum(np.bincount(b, a, NB), 1e-12)
+
+    def shade(self, z, rain, ago):
+        """地表の反射率の、地球の今との差を、気温の式に渡す。"""
+        self.tone = tuple(self.THROUGH * (v - self.plain) for v in (self.paint(z, rain, ago), self.GROUND[0]))
 
     def weather(self, z, rain):
         """岩の風化の速さ（地球の今を1とする）。z: 高さ m、rain: 平均気温15℃のときの雨 m/年（格子 f）。"""
@@ -113,15 +140,25 @@ class Ages:
 
     def calibrate(self, z, rain):
         """地球の今の地形で、280ppm のときの風化を1とする。"""
-        self.T = 28.0 - 46.0 * self.x ** 2
-        self.solve(self.par.solar, 280.0, *self.zones(z), n=200)
+        self.T, self.tone = 28.0 - 46.0 * self.x ** 2, (np.zeros(NB), np.zeros(NB))
+        land, high = self.zones(z)
+        self.solve(self.par.solar, 280.0, land, high, n=200)
+        # 地球の今の、雪と氷のない所の平均の反射率。これとの差だけを足すので、ALBEDO を合わせ直さなくてよい
+        snow, ice = self.white(self.T, high)
+        w, s = land * (1 - snow), (1 - land) * (1 - ice)
+        r = w * self.paint(z, rain, 0.0) + s * self.GROUND[0]
+        self.plain = (r + 0.02 * r.sum() / (w + s).sum()) / (w + s + 0.02)           # 一面が雪の帯（南極）では、全体の平均に近づける
+        self.shade(z, rain, 0.0)
+        self.solve(self.par.solar, 280.0, land, high, n=200)
         self.ref, self.earth = 1.0, float(self.T.mean())
         self.ref = self.weather(z, rain)
 
     def step(self, t, dt, z, rain, volcano=1.0, wear=1.0):
         """1ステップ進める。volcano: 火山の盛んさ。wear: 陸の侵食の速さ（どちらも地球の今を1とする）。"""
         S, (land, high) = self.solar(t + dt), self.zones(z)
+        self.at = S, land, high
         ago, k = self.SPREAD_AGO
+        self.shade(z, rain, max(self.total - t - dt, 0.0))
         speed = wear ** self.WEAR * (self.BARE + (1 - self.BARE) * np.interp(t + dt - self.total, -np.array(ago), k))
         n = 24
         for _ in range(n):
@@ -132,6 +169,15 @@ class Ages:
         self.ice_step(z, rain)
         self.look()
         return self
+
+    def probe(self, co2):
+        """二酸化炭素が急に co2 ppm になって釣り合ったら、全球平均気温が何度変わるか。1ステップより短い変化を調べるためのもので、今の状態は変えない。"""
+        keep, out = (self.T, self.albedo, self.albedo_bare), []
+        for c in (self.co2, co2):
+            self.solve(self.at[0], c, *self.at[1:], n=200)
+            out.append(float(self.T.mean()))
+        self.T, self.albedo, self.albedo_bare = keep
+        return out[1] - out[0]
 
     def settle(self, t, z, rain):
         """はじめの二酸化炭素と気温を、その時代の太陽と大陸で釣り合う値にする（適当な値から始めると、すぐに全球凍結することがある）。"""

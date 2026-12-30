@@ -126,28 +126,41 @@ static std::vector<int> layersOf(int ch) {
 }
 
 // ---- 時間の帯 ---------------------------------------------------------------------
-static bool showCharts = false;
-static float chartsHeight(App& A) { return showCharts && A.ch == CH_EARTH && A.P.frames.size() > 1 ? 5 * 30 * K + 32 * K : 0; }
+static int chartRows(App& A) { return A.P.frames.back().js["albedo"] ? 7 : 5; }      // 反射率のない版のファイルもある
+static float chartsHeight(App& A) { return A.charts && A.ch == CH_EARTH && A.P.frames.size() > 1 ? chartRows(A) * 27 * K + 32 * K : 0; }
 static void charts(App& A, float x0, float x1) {
-    struct Row { const char *key, *name; bool log; float k; const char* f; };
-    static const Row rows[] = {{"temp", "気温", false, 1, "%.1f ℃"}, {"co2", "CO₂", true, 1, "%.0f ppm"}, {"land", "陸地率", false, 100, "%.0f %%"}, {"share", "最大大陸", false, 100, "%.0f %%"}, {"life", "生物多様性", false, 1, "%.2f"}};
-    static std::vector<float> v[5]; static std::wstring of;
-    if (of != A.P.path || v[0].size() > A.P.frames.size()) { of = A.P.path; for (auto& r : v) r.clear(); }
-    for (int r = 0; r < 5; r++) while (v[r].size() < A.P.frames.size()) v[r].push_back(A.P.frames[v[r].size()].js[rows[r].key].f());
+    struct Row { const char *key, *name; bool log, zero; float k; const char *f, *help; };      // zero: 目盛りを0から始める
+    static const Row rows[] = {{"temp", "気温", false, false, 1, "%.1f ℃", "全球の年平均。縦の線は、巨大噴火（赤）や衝突（青）による、数年〜数十万年の短い変化"}, {"co2", "CO₂", true, false, 1, "%.0f ppm", "縦の線は、巨大噴火で一時的に増えた分"}, {"land", "陸地率", false, false, 100, "%.0f %%", ""}, {"share", "最大大陸", false, true, 100, "%.0f %%", "全大陸のうち、一番大きいかたまりの割合"},
+                               {"life", "海の動物", false, true, 1, "%.2f", "生物多様性。化石に残る海の動物（貝やサンゴなど）の属の数で、浅い海が今の地球なみの広さなら1に近づく。陸の動物、植物、プランクトン、微生物は含まない"},
+                               {"albedo", "反射率", false, false, 100, "%.1f %%", "惑星が日光をはね返す割合（アルベド）。高いほど冷える"},
+                               {"albedo_bare", "└ 陸と海", false, false, 100, "%.1f %%", "雪と氷を除いた反射率。大陸の位置と広さ、砂漠と植物の広がりで変わる。日ざしの強い低緯度に陸が集まると上がる"}};
+    static std::vector<float> v[7], top[2]; static std::wstring of;                    // top: 記録の間にあった、短い変化の頂点（気温、二酸化炭素）
+    const int N = chartRows(A);
+    if (of != A.P.path || v[0].size() > A.P.frames.size()) { of = A.P.path; for (auto& r : v) r.clear(); for (auto& r : top) r.clear(); }
+    while (top[0].size() < A.P.frames.size()) {
+        auto& f = A.P.frames[top[0].size()].js;
+        top[0].push_back(f["temp"].f() + f["jolt"].f()); top[1].push_back(std::fmax(f["co2"].f(), f["puff"].f()));
+    }
+    for (int r = 0; r < N; r++) while (v[r].size() < A.P.frames.size()) v[r].push_back(A.P.frames[v[r].size()].js[rows[r].key].f());
     ImDrawList* d = GetWindowDrawList();
     float a = A.frameT.front(), b = std::fmax(A.total(), A.frameT.back()), cur = A.timeAt(A.pos[CH_EARTH]);
     auto X = [&](float t) { return x0 + (x1 - x0) * (t - a) / (b - a); };
-    for (int r = 0; r < 5; r++) {
-        ImVec2 p = GetCursorScreenPos(); float h = 30 * K;
+    for (int r = 0; r < N; r++) {
+        ImVec2 p = GetCursorScreenPos(); float h = 27 * K;
         float lo = 1e30f, hi = -1e30f;
         auto val = [&](size_t i) { return rows[r].log ? std::log(std::fmax(v[r][i], 1e-3f)) : v[r][i]; };
-        for (size_t i = 0; i < v[r].size(); i++) { lo = std::fmin(lo, val(i)); hi = std::fmax(hi, val(i)); }
-        if (r >= 3) lo = 0;
+        auto peak = [&](size_t i) { return rows[r].log ? std::log(std::fmax(top[r][i], 1e-3f)) : top[r][i]; };
+        for (size_t i = 0; i < v[r].size(); i++) { lo = std::fmin(lo, val(i)); hi = std::fmax(hi, val(i)); if (r < 2) { lo = std::fmin(lo, peak(i)); hi = std::fmax(hi, peak(i)); } }
+        if (rows[r].zero) lo = 0;
         if (hi - lo < 1e-6f) hi = lo + 1;
         d->AddText({p.x, p.y + 6 * K}, IM_COL32(150, 168, 195, 255), rows[r].name);
+        if (*rows[r].help && IsMouseHoveringRect(p, {x0 - 4 * K, p.y + h})) SetTooltip("%s", fold(rows[r].help, 330 * K).c_str());
         d->AddLine({x0, p.y + h - 3 * K}, {x1, p.y + h - 3 * K}, IM_COL32(90, 108, 140, 90));
         std::vector<ImVec2> q; size_t step = std::max<size_t>(v[r].size() / (size_t)std::fmax((x1 - x0) / 2, 1), 1);
-        for (size_t i = 0; i < v[r].size(); i += step) q.push_back({X(A.frameT[i]), p.y + h - 4 * K - (val(i) - lo) / (hi - lo) * (h - 9 * K)});
+        auto Y = [&](float u) { return p.y + h - 4 * K - (u - lo) / (hi - lo) * (h - 9 * K); };
+        for (size_t i = 0; i < v[r].size(); i += step) q.push_back({X(A.frameT[i]), Y(val(i))});
+        if (r < 2) for (size_t i = 0; i < v[r].size(); i++) if (std::fabs(peak(i) - val(i)) > (r ? 0.05f : 0.5f))       // 噴火や衝突による短い変化は、縦の線
+            d->AddLine({X(A.frameT[i]), Y(val(i))}, {X(A.frameT[i]), Y(peak(i))}, peak(i) > val(i) ? IM_COL32(255, 128, 92, 230) : IM_COL32(150, 214, 255, 230), 1.6f * K);
         if (q.size() > 1) d->AddPolyline(q.data(), (int)q.size(), IM_COL32(74, 150, 240, 255), 0, 1.8f * K);
         size_t at = std::min((size_t)A.pos[CH_EARTH], v[r].size() - 1);
         float cx = X(cur);
@@ -241,7 +254,8 @@ static void timeline(App& A) {
             float is = 14 * K; ImVec2 z = A.font->CalcTextSizeA(is, FLT_MAX, 0, s->icon);
             d->AddText(A.font, is, {x - z.x / 2, y}, s->color, s->icon);
             if (IsMouseHoveringRect({x - 8 * K, y - 2 * K}, {x + 8 * K, y + 16 * K})) {
-                SetTooltip("%s\n%s", agoText(A.total() - (*q)["t"].f()).c_str(), (*q)["text"].s().c_str());
+                std::string why = causeText(causeOf(*q));
+                SetTooltip("%s\n%s%s%s", agoText(A.total() - (*q)["t"].f()).c_str(), (*q)["text"].s().c_str(), why.empty() ? "" : "\n", fold(why, 330 * K).c_str());
                 if (IsMouseClicked(0)) {
                     A.pos[CH_EARTH] = A.frameAt((*q)["t"].f()); A.playing = false;
                     if ((*q)["lon"]) { A.goal.lon = (*q)["lon"].f(); A.goal.lat = (*q)["lat"].f(); }
@@ -437,13 +451,16 @@ static void factPanel(App& A) {
         std::vector<std::pair<const char*, std::string>> r = {
             {"気候", std::string(f["frozen"] ? "全球凍結" : f["ice"].f() > 0.008f ? "氷河時代" : "温暖期") + fmt("（%.0f ℃）", f["temp"].f())}, {"氷期の海面", fmt("−%.0f m", f["drop"].f())}, {"陸地率", fmt("%.1f %%", f["land"].f() * 100)},
             {"最高峰", fmt("%.0f m", f["zmax"].f())}, {"プレート", fmt("%d 枚、%.1f cm/年", (int)f["plates"].n(), f["vrms"].f() / 10)}, {"極移動", fmt("%.2f 度/百万年", f["tpw"].f())}, {"海底年齢", fmt("平均 %.0f 百万年", f["ocean_age"].f())}};
+        if (f["albedo"]) r.insert(r.begin() + 2, {"反射率", fmt("%.1f %%（陸と海 %.1f %%）", f["albedo"].f() * 100, f["albedo_bare"].f() * 100)});
         if (f["drop"].f() <= 5) r.erase(r.begin() + 1);
         for (auto& x : r) { TextColored(SUB, "%s", x.first); SameLine(104 * K); TextUnformatted(x.second.c_str()); }
         Separator();
         TextColored(SUB, "イベント（クリックで移動）");
+        SameLine(0, 16 * K); Checkbox("理由", &A.reasons); tip(LUCK_HELP);
         float t = A.timeAt(A.pos[CH_EARTH]);
         BeginChild("ev");
         auto& e = A.P.events.arr;
+        if (A.reasons && std::any_of(e.begin(), e.end(), [](const Json& x) { return eventStyle(x["kind"].s()) && !causeOf(x).own; })) { PushTextWrapPos(0); TextColored(SUB, "前の版で作成したため、個別の理由の記録なし。種類ごとの説明を表示"); PopTextWrapPos(); }
         for (size_t i = e.size(); i-- > 0;) {
             auto* s = eventStyle(e[i]["kind"].s());
             float at = e[i]["t"].f();
@@ -451,7 +468,9 @@ static void factPanel(App& A) {
             PushID((int)i);
             ImVec2 p = GetCursorPos();
             std::string text = fold(e[i]["text"].s(), GetContentRegionAvail().x - 132 * K);
-            float h = CalcTextSize(text.c_str()).y;
+            const float h0 = CalcTextSize(text.c_str()).y;
+            std::string why = A.reasons ? fold(causeText(causeOf(e[i])), GetContentRegionAvail().x - 24 * K) : "";
+            const float h = h0 + (why.empty() ? 0 : CalcTextSize(why.c_str()).y + 2 * K);
             if (Selectable("##e", false, 0, {0, h})) { A.pos[CH_EARTH] = A.frameAt(at); A.playing = false; if (e[i]["lon"]) { A.goal.lon = e[i]["lon"].f(); A.goal.lat = e[i]["lat"].f(); } }
             ImVec2 q = GetCursorPos();
             float dim = t - at > 60 ? 0.6f : 1;
@@ -459,6 +478,7 @@ static void factPanel(App& A) {
             SetCursorPos(p); TextColored(ColorConvertU32ToFloat4(s->color), "%s", s->icon);
             SetCursorPos({p.x + 24 * K, p.y}); TextColored(SUB, "%s", agoText(A.total() - at).c_str());
             SetCursorPos({p.x + 132 * K, p.y}); TextUnformatted(text.c_str());
+            if (!why.empty()) { SetCursorPos({p.x + 24 * K, p.y + h0 + 2 * K}); PushStyleColor(ImGuiCol_Text, SUB); TextUnformatted(why.c_str()); PopStyleColor(); }
             PopStyleVar(); SetCursorPos(q); Dummy({0, 0});
             PopID();
         }
@@ -574,6 +594,7 @@ void App::ui() {
 
     // 下の帯
     float bh = 110 * K + chartsHeight(*this);
+    bottom = bh / K;
     panel("bottom", 0, S.y - bh, S.x, bh, ImGuiWindowFlags_NoScrollbar);
     if (Button(playing ? "⏸" : "▶", {44 * K, 0})) {
         playing = !playing;
@@ -598,7 +619,7 @@ void App::ui() {
     }
     if (ch == CH_EARTH) {
         SameLine(0, 16 * K); Checkbox("自動追尾", &tour); tip("再生中、大陸の分裂や衝突の場所へ視点を移動");
-        SameLine(0, 16 * K); Checkbox("グラフ・イベント", &showCharts);
+        SameLine(0, 16 * K); Checkbox("グラフ・イベント", &this->charts);
         if (E.running() && !P.done) { SameLine(0, 16 * K); if (Button("最新へ")) { pos[ch] = (float)last(ch); playing = true; } }
     }
     Dummy({1, 5 * K});

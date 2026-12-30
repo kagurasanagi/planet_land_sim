@@ -18,6 +18,7 @@ import numpy as np
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
+from .cause import Cause
 from .forms import CHIEF, EMPIRE, F_ATT, F_REACH, FORMS, KHAN, KING, REPUBLIC, THEO
 from .mesh import R_KM
 
@@ -98,6 +99,7 @@ class Nations:
         self.full = 0
         self.dist = np.zeros(K)
         self.events, self.log, self.series, self.states = [], [], [], {}
+        self.whys, self.cause = [], Cause(self)                                # 出来事の理由（events と同じ並び）
         self.forms_log, self.caps_log = [], []
         self.was = np.full(K, -1)
         self.y = 0
@@ -109,11 +111,12 @@ class Nations:
         self.causes = {}
 
     # ==================================================================
-    def event(self, y, kind, a=-1, b=-1, cell=-1, val=0, size=None):
-        """年表に書く。a, b は国の席。"""
+    def event(self, y, kind, a=-1, b=-1, cell=-1, val=0, size=None, hint=""):
+        """年表に書く。a, b は国の席。hint: 起きた理由のうち、国の状態からはわからない分（cause.py）。"""
         ua, ub = (int(self.uid[a]) if a >= 0 else -1), (int(self.uid[b]) if b >= 0 else -1)
         w = size if size is not None else max(int(self.n[a]) if a >= 0 else 0, int(self.n[b]) if b >= 0 else 0)
         self.events.append((int(y), KIND[kind], ua, ub, int(self.cell[cell]) if cell >= 0 else -1, float(val), int(w)))
+        self.whys.append(self.cause.why(kind, y, a, b, cell, val, hint))
 
     def cells_of(self, s):
         return np.flatnonzero(self.own == s)
@@ -196,6 +199,7 @@ class Nations:
         if self.faith.sf[s]:
             self.faith.slog.append((new, y, int(self.faith.sf[s])))
         self.events.append((int(y), KIND["革命"], new, old, int(self.cell[self.cap[s]]), float(y - self.born[s]), int(self.n[s])))
+        self.whys.append(self.cause.why("革命", y, s, val=y - self.born[s]))
         self.born[s], self.top_n[s] = y, self.n[s]
 
     def transfer(self, c, to, y, war=True):
@@ -271,7 +275,7 @@ class Nations:
             q = [t for t in q if self.n[t] > 1.5 * self.n[s] and self.form[t] in (KING, EMPIRE) and self.folk.near(self.rul[t], self.rul[s]) > 0.5 and not w.war[s, t]]
             if q:
                 t = int(self.rng.choice(q))
-                self.event(y, "併合", t, s, cell=self.cap[s])
+                self.event(y, "併合", t, s, cell=self.cap[s], hint="君主の家が絶え、近い民族の大きな隣国に加わった")
                 self.transfer(self.cells_of(s), t, y, war=False)
                 return "併合"
         return None
@@ -381,7 +385,7 @@ class Nations:
         for s in a[(f == CHIEF) & (self.hold[a] > 20) & (u < 0.05)]:
             self.set_form(s, KING, y)
             if self.n[s] >= 5:
-                self.event(y, "政体", s, cell=self.cap[s], val=KING)
+                self.event(y, "政体", s, cell=self.cap[s], val=KING, hint=f"{self.hold[s]:.0f}年まとまりが続き、王をいただく国になった")
         for s in a[(f == KING) & (n >= 60) & (self.leg[a] > 0.5) & (self.foreign[a] > 0.25) & (u < 0.03)]:
             self.set_form(s, EMPIRE, y)
             if self.rulers.succ[s] in (2, 3) and g.random() < 0.6:
@@ -394,7 +398,7 @@ class Nations:
             self.set_form(s, KING, y)
             self.rulers.succ[s] = 1 if g.random() < 0.5 else 3
             if self.n[s] >= 12:
-                self.event(y, "政体", s, cell=self.cap[s], val=KING)
+                self.event(y, "政体", s, cell=self.cap[s], val=KING, hint="都が農耕地にあり、40年以上たって定住の国になった")
         for s in a[(f == EMPIRE) & (n < 15) & (u < 0.02)]:
             self.set_form(s, KING, y)
         for s in a[(f == REPUBLIC) & (n > 15) & (u < 0.01 * n / 15)]:
@@ -402,11 +406,11 @@ class Nations:
             self.rulers.succ[s] = 0
             self.rulers.new_dynasty(s, y)
             self.rulers.crown(s, y, self.rulers.fresh(True), 40, 5, son=True)
-            self.event(y, "政体", s, cell=self.cap[s], val=KING)
+            self.event(y, "政体", s, cell=self.cap[s], val=KING, hint="領土が広がり、合議では治めきれなくなった")
         for s in a[np.isin(f, (CHIEF, KING)) & (self.rel[a] >= 0.5) & (n <= 25) & (u > np.where(self.faith.sf[a] > 0, 0.9982, 0.9992))]:
             self.set_form(s, THEO, y)
             self.rulers.succ[s] = 5
-            self.event(y, "政体", s, cell=self.cap[s], val=THEO)
+            self.event(y, "政体", s, cell=self.cap[s], val=THEO, hint="祭りと神殿の制度が強い小国で、祭司が国を治めた")
         for s in a[(f == THEO) & (n > 25) & (u < 0.01)]:
             self.set_form(s, KING, y)
             self.rulers.succ[s] = 0
@@ -655,6 +659,7 @@ class Nations:
         self.y = y
         self.activate(y)
         self.tally(y)
+        self.cause.snap()
         self.eco.year(y)
         fights = self.rulers.year(y)
         self.quarrels(fights, y)

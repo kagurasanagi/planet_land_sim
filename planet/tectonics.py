@@ -20,10 +20,11 @@ from dataclasses import dataclass, field
 import numpy as np
 import warp as wp
 
+from . import why
 from .label import label as connected
-from .life import extinction
+from .peril import rank
 from .mesh import DEV, R_KM, Mesh, downsample, get_mesh, nearest_cell, upsample
-from .mantle import MantleParams, Mantle, rotation
+from .mantle import Mantle, MantleParams, PlateDrag, rotation
 
 wp.set_module_options({"enable_backward": False})
 
@@ -31,6 +32,7 @@ NP = 64        # プレート番号の上限
 KB = 6         # 1マスに入る粒子の上限
 FX = float(2 ** 24)
 NEW = 255
+UNIT = 3e15    # 力の単位を決める抵抗 Pa s/m。1マスにこの抵抗がかかって 1 km/Myr で動くときの力を1とする
 SIDES = 3.0 ** 0.5         # 境界に沿ったマスの辺の向きを足し合わせると、境界の長さ ÷ マスの幅 の√3倍になる
 EDGES = 2.2                # 境界に沿ったマスの辺の数 ÷（境界の長さ ÷ マスの幅）。向きによる差をならした値
 HEAD_KM, OUT_FRAC = 260.0, 1 / 3        # 巨大噴火の半径 km と、マグマのうち地表に出る割合（自分で決めた値）
@@ -49,9 +51,7 @@ class TectParams:
     n_plates: int = 14               # 目標の枚数（大・中のプレート）
     cont_frac: float = 0.40          # 大陸地殻の面積（大陸棚を含む。地球は約40%）
     water_km3: float = 1.362e9       # 海水と、氷床になっている水の合計（地球と同じ）
-    slab_c: float = 0.21             # スラブの引きの係数（Clennett 2023 の最適値は 0.2-0.25）
-    drag_km: float = 560.0           # プレートに引きずられた流れが戻ってくる層の厚さ km（岩板の底から深さ660kmまで）
-    cont_drag: float = 2.5           # 大陸の下は根が深いので抵抗が大きい
+    slab_c: float = 0.15             # スラブの重さのうち、プレートを引く割合（今の地球のプレートの速さ・向き・縮む面積に合わせた。Clennett 2023 は 0.2-0.25）
     suction: float = 0.25            # 上側プレートが海溝へ引かれる力（スラブの引きに対する比）
     friction: float = 1.2e12         # 境界のこすれ合い N/m（62 km/Myr のとき。沈み込み帯の面の摩擦 7〜15 MPa × 幅100〜150km。Lamb 2006）
     collide: float = 8e12            # 大陸の衝突の抵抗 N/m（45 km/Myr、両側の地殻の厚さの和が 105km のとき。インドとチベットの見積もり 7〜10e12）
@@ -72,11 +72,6 @@ class TectParams:
     n_hotspots: int = 36
     erosion_every: int = 2           # 何ステップごとに侵食を計算するか
     mantle: MantleParams = field(default_factory=MantleParams)      # マントル（真の極移動、大陸を引き寄せる流れ）
-
-    @property
-    def drag(self):
-        """マントルの抵抗 Pa s/m = 4η/厚さ（厚さの中で、行きと戻りの流れが打ち消し合うときの厳密解）。粘性は極移動の計算と同じ値。"""
-        return 4 * self.mantle.eta / (self.drag_km * 1e3)
 
 
 @wp.struct
@@ -217,7 +212,7 @@ def k_overlap(p: Parts, nb: wp.array2d(dtype=wp.int32), cnt: wp.array(dtype=wp.i
             j = bucket[q, s]
             if p.plate[j] != a:
                 d = wp.length(p.pos[i] - p.pos[j])
-                if d < best and beats(p, j, i, pol):
+                if (d < best or (d == best and j < r)) and beats(p, j, i, pol):      # 同じ距離なら番号で決める（一覧の並び順は毎回変わる）
                     best = d
                     r = j
     lose[i] = r + 1
@@ -466,18 +461,17 @@ def add_drag(t: wp.array2d(dtype=wp.int64), i: wp.int32, o: wp.int32, r: wp.vec3
 def k_torque(pos: wp.array(dtype=wp.vec3), nb: wp.array2d(dtype=wp.int32), area: wp.array(dtype=wp.float32),
              plate: wp.array(dtype=wp.int32), kind: wp.array(dtype=wp.int32), age: wp.array(dtype=wp.float32),
              hc: wp.array(dtype=wp.float32), pol: wp.array2d(dtype=wp.int32), w: wp.array(dtype=wp.vec3),
-             mean_area: wp.float32, dx: wp.float32, sp: wp.float32, rp: wp.float32, cdrag: wp.float32,
-             suction: wp.float32, fric: wp.float32, jam: wp.float32, young: wp.array2d(dtype=wp.float32), flow: wp.array(dtype=wp.vec3),
+             mean_area: wp.float32, dx: wp.float32, sp: wp.float32, rp: wp.float32,
+             suction: wp.float32, fric: wp.float32, jam: wp.float32, young: wp.array2d(dtype=wp.float32), tow: wp.array(dtype=wp.vec3),
              t: wp.array2d(dtype=wp.int64), pair: wp.array2d(dtype=wp.int64), stat: wp.array2d(dtype=wp.int32)):
-    """力の単位は「1マスの抵抗 × 1 km/Myr」。t: [トルク3, 抵抗6, 個数, 大陸]。"""
+    """プレートを動かすトルクと、境界のこすれ合い。力の単位は UNIT。t: [トルク3, 広さ, 大陸の広さ]。"""
     c = wp.tid()
     a = plate[c]
     x = pos[c]
     ar = area[c] / mean_area
-    add_drag(t, a, 3, x, ar * wp.where(kind[c] == 1, cdrag, 1.0))
-    wp.atomic_add(t, a, 9, wp.int64(FX * ar))
+    wp.atomic_add(t, a, 3, wp.int64(FX * ar))
     if kind[c] == 1:
-        wp.atomic_add(t, a, 10, wp.int64(FX * ar))
+        wp.atomic_add(t, a, 4, wp.int64(FX * ar))
     g = wp.vec3(0.0, 0.0, 0.0)
     f = wp.vec3(0.0, 0.0, 0.0)
     for k in range(6):
@@ -522,7 +516,7 @@ def k_torque(pos: wp.array(dtype=wp.vec3), nb: wp.array2d(dtype=wp.int32), area:
         elif sub == -1:
             f += d * (suction * sp * wp.sqrt(wp.clamp(age[q], 0.0, 80.0) / 80.0) * on / SIDES)
     f += g * (rp * ar)
-    f += tangent(flow[c], x) * (ar * wp.where(kind[c] == 1, cdrag, 1.0))     # マントルの流れが底を引く
+    f += tangent(tow[c], x) * ar                           # 深い板が起こす流れが、底を引く
     add3(t, a, 0, wp.cross(x, f))
 
 
@@ -767,15 +761,18 @@ class Tectonics:
         self.coll, self.accr, self.thin = (m.zeros(wp.int64) for _ in range(3))
         self.lostv = wp.zeros(1, dtype=wp.int64, device=DEV)
         self.slab = m.zeros(wp.int64)
-        self.flow = m.zeros(wp.vec3)                       # マントルの流れ km/Myr（底の抵抗で割って速さにしたもの）
+        self.tow = m.zeros(wp.vec3)                        # 深い板と熱い塊がプレートの底を引く力（1マスあたり、単位は UNIT）
         self.heat = np.zeros(m.n, np.float32)              # マントルの底の熱い塊 0〜1
         self.warm = np.zeros(m.n, np.float32)              # 大陸の下にこもった熱 0〜1
         self.mantle = Mantle(P.mantle)
+        self.under = PlateDrag(m, P.mantle.eta_low, P.mantle.eta, UNIT)
         self.tpw, self.tpw_from = np.eye(3), None          # この1ステップの極移動、続いている速い極移動の始まり
+        self.tpw_to, self.tpw_ev, self.tpw_why, self.tpw_old, self.tpw_gap, self.pull_log = 0.0, None, "", None, 1.0, []
         self.ages = None                                   # 太陽・二酸化炭素・氷の歴史（pipeline が入れる）
         self.life = None                                   # 生き物の多様さ（同上）
         self.ice_km3 = 0.0                                 # 氷床になっている水 km3（水に直した量）
-        self.lost = 0.0                                    # 巨大噴火で消える生き物の割合（次に使うまでためておく）
+        self.perils = None                                 # 生き物を大きく減らす出来事（同上）
+        self.vents = []                                    # 起きたばかりの巨大噴火（次に perils が使うまでためておく）
         self.super, self.share, self.gather = False, 0.0, 0.0      # 超大陸か、最大の大陸の割合、集まりぐあい
         self.tmp, self.tmp2 = [m.zeros() for _ in range(6)], [m.zeros(wp.vec2) for _ in range(2)]
         self.left = m.zeros(wp.int64)                      # 削り尽くされた大陸の縁の残り。次のステップで内側に付ける
@@ -789,9 +786,9 @@ class Tectonics:
         self.born = np.full(NP, P.t_start, np.float32)   # 最後に割れたり合わさったりした時刻
         self.w = np.zeros((NP, 3))
         self.surface = None                               # 侵食の関数（pipeline が入れる）
-        # 力の換算: 1マスの抵抗 × 1 km/Myr を1とする
+        # 力の換算
         cell = 4 * np.pi * (R_KM * 1e3) ** 2 / m.n
-        unit = P.drag * cell * 1e3 / 3.156e13
+        unit = UNIT * cell * 1e3 / 3.156e13
         d_rho = RHO_M * 3e-5 * 1300.0
         h80 = 2.32 * np.sqrt(1e-6 * 80 * 3.156e13)
         self.f_slab = P.slab_c * d_rho * 9.8 * 7e5 * min(h80, 1e5) * m.dx_km * 1e3 / unit
@@ -882,22 +879,21 @@ class Tectonics:
     # ---- プレートの速度 -------------------------------------------------
     def velocities(self, relax=None):
         P, m = self.par, self.m
-        t = wp.zeros((NP, 11), dtype=wp.int64, device=DEV)
+        t = wp.zeros((NP, 5), dtype=wp.int64, device=DEV)
         pair = wp.zeros((NP * NP, 6), dtype=wp.int64, device=DEV)
         stat = wp.zeros((NP * NP, 5), dtype=wp.int32, device=DEV)
         self._run(k_torque, [m.pos, m.nb, m.area, self.plate, self.kind, self.age, self.hc, self.g_pol, self.g_w,
-                             4 * np.pi / m.n, m.dx, self.f_slab, self.f_ridge, P.cont_drag, P.suction, self.rub, self.jam, self.g_young, self.flow,
+                             4 * np.pi / m.n, m.dx, self.f_slab, self.f_ridge, P.suction, self.rub, self.jam, self.g_young, self.tow,
                              t, pair, stat])
         t = t.numpy() / FX
         pair = pair.numpy().reshape(NP, NP, 6) / FX
         self.stat = stat.numpy().reshape(NP, NP, 5)
-        self.size, self.csize = t[:, 9], t[:, 10]
+        self.size, self.csize = t[:, 3], t[:, 4]
         ids = np.flatnonzero(self.size > 0)
         k = len(ids)
         sym = lambda v: np.array([[v[0], v[3], v[4]], [v[3], v[1], v[5]], [v[4], v[5], v[2]]])
-        A, rhs = np.zeros((3 * k, 3 * k)), np.zeros(3 * k)
+        A, rhs = self.under.matrix(self.plate.numpy(), ids), np.zeros(3 * k)
         for a, i in enumerate(ids):
-            A[3 * a:3 * a + 3, 3 * a:3 * a + 3] += sym(t[i, 3:9])
             rhs[3 * a:3 * a + 3] = t[i, :3]
             for b, j in enumerate(ids):
                 if self.stat[i, j, 1]:
@@ -946,11 +942,16 @@ class Tectonics:
             self.watch_continents()
 
     # ---- 出来事 ---------------------------------------------------------
-    def note(self, kind, text, x=None, t=None, **kw):
-        """出来事を記録する。x: 場所（単位ベクトル）。慣らし期間の出来事は数えない。"""
+    def note(self, kind, text, x=None, t=None, why="", luck=why.RULE, **kw):
+        """出来事を記録する。x: 場所（単位ベクトル）、why, luck: 起きた理由と、乱数の関わり方（why.py）。慣らし期間の出来事は数えない。"""
         if (self.t if t is None else t) < 0:
-            return
-        self.events.append(dict(t=self.t if t is None else t, kind=kind, text=text, x=None if x is None else np.array(x, float), **kw))
+            return None
+        self.events.append(dict(t=self.t if t is None else t, kind=kind, text=text, x=None if x is None else np.array(x, float), why=why, luck=luck, **kw))
+        return self.events[-1]
+
+    def recent(self, kind, my):
+        """この my 百万年に、その種類の出来事があった回数。"""
+        return sum(e["kind"] == kind and self.t - e["t"] <= my for e in self.events)
 
     def _carry_events(self, S, dt, keep=60.0):
         """最近の出来事の場所を、その下のプレートと一緒に動かす。"""
@@ -972,12 +973,39 @@ class Tectonics:
         self.share, self.gather = self.clump(), float(np.linalg.norm(c))
         if not self.super and self.share > SUPER_ON:
             self.super = True
-            self.note("super", f"超大陸の形成（全大陸の{self.share:.0%}）", c / np.linalg.norm(c))
+            n = self.recent("merge", 150)
+            self.note("super", f"超大陸の形成（全大陸の{self.share:.0%}）", c / np.linalg.norm(c),
+                      why=f"1億5000万年の間に{n}回の大陸衝突が重なり、陸が1つに集まった" if n else "離れていた大陸が動いて触れ合い、1つにつながった")
         elif self.super and self.share < SUPER_OFF:
             self.super = False
-            self.note("super", f"超大陸の分裂（最大大陸 {self.share:.0%}）", c / np.linalg.norm(c))
+            n = self.recent("rift", 100)
+            self.note("super", f"超大陸の分裂（最大大陸 {self.share:.0%}）", c / np.linalg.norm(c),
+                      why=f"1億年の間に{n}回の大陸の分裂が起き、割れ目が海に広がった" if n else "つながっていた大陸が離れた")
 
     # ---- 真の極移動 -----------------------------------------------------
+    def wander_log(self, t, run):
+        """速い極移動（1度/百万年を超える動き）を記録する。動いている間に書き始め、止まったら長さと角度を書き込む。
+
+        1度/百万年を下回っても、1000万年以内にまた速くなれば、1つの続きとみなす。"""
+        M = self.mantle
+        if self.tpw_rate > 1.0 and run > 5:
+            if self.tpw_from is None:
+                self.tpw_from, self.tpw_ev = t - 5, None
+                self.tpw_old = min(self.pull_log, key=lambda e: abs(e[0] + 5 - self.tpw_from))        # 速さは直前の500万年の平均なので、少し前から比べる
+                self.tpw_gap = 1.0
+            self.tpw_to = t
+            w = np.linalg.eigvalsh(M.I)
+            self.tpw_gap = min(self.tpw_gap, float(w[2] - w[1]))
+            a = M.shift(self.tpw_from, t)
+            self.tpw_why = why.pole(self.tpw_old[1:], (M.I_slab, M.I_hot), M.slabs_since(self.t, self.tpw_old[0]), self.tpw_gap)
+            if self.tpw_ev is None and a > 8:
+                self.tpw_ev = self.note("tpw", "真の極移動の開始", [0, 0, 1.0], t=self.tpw_from + 2.5, why=self.tpw_why)
+        elif self.tpw_from is not None and t - self.tpw_to > 10:
+            if self.tpw_ev is not None:
+                a = M.shift(self.tpw_from, self.tpw_to)
+                self.tpw_ev.update(text=f"真の極移動: {why.span(self.tpw_to - self.tpw_from)}で{a:.0f}度", deg=a, why=self.tpw_why)
+            self.tpw_from = None
+
     def wander(self, dt):
         """前のステップで沈んだ板の重さを加えて、このステップの極移動を決める。"""
         s = self.slab.numpy()
@@ -988,18 +1016,18 @@ class Tectonics:
         self.tpw = M.step(self.t, dt, m.pos_np[i], s[i] / FX * self.slab_kg)
         run = self.t + dt - self.par.t_start
         self.tpw_rate = M.shift(self.t + dt - 5, self.t + dt) / min(5.0, run)
-        if self.tpw_from is None and self.tpw_rate > 1.0 and run > 5:
-            self.tpw_from = self.t + dt - 5
-        elif self.tpw_from is not None and self.tpw_rate < 0.5:
-            a, t0 = M.shift(self.tpw_from, self.t + dt), self.tpw_from
-            self.tpw_from = None
-            if a > 8:
-                self.note("tpw", f"真の極移動: {(self.t + dt - t0) * 100:.0f}万年で{a:.0f}度", [0, 0, 1.0], t=t0 + 2.5, deg=a)
+        self.pull_log = [e for e in self.pull_log if e[0] > self.t - 40] + [(self.t, M.I_slab.copy(), M.I_hot.copy())]
+        self.wander_log(self.t + dt, run)
         if self.step_no % 4 == 0:
-            q, h, w = M.view(M.pull(self.t, self.par.drag) / self.par.drag * 3.156e13 / 1e3 * (1.0 if M.par.flow else 0.0), M.hot, M.warm)
-            up = (lambda a: upsample(a, 32, m.f)) if m.f > 32 else (lambda a: a)
-            self.flow = m.array(up(q.astype(np.float32)), wp.vec3)
-            self.heat, self.warm = up(h.astype(np.float32)), up(w.astype(np.float32))
+            self.pull_under()
+
+    def pull_under(self):
+        """マントルが、いまのプレートの底に及ぼす力と熱を写し取る。"""
+        M, m = self.mantle, self.m
+        q, h, w = M.view(M.pull(self.t) / UNIT * 3.156e13 / 1e3 * (1.0 if M.par.flow else 0.0), M.hot, M.warm)
+        up = (lambda a: upsample(a, 32, m.f)) if m.f > 32 else (lambda a: a)
+        self.tow = m.array(up(q.astype(np.float32)), wp.vec3)
+        self.heat, self.warm = up(h.astype(np.float32)), up(w.astype(np.float32))
 
     def create(self):
         m = self.m
@@ -1085,14 +1113,14 @@ class Tectonics:
             # はじめの巨大噴火の大きさは、1回ごとに大きく違う
             self.hot_head[i] = self.rng_lip.lognormal(-0.3, 0.7)
             r = np.pi * HEAD_KM ** 2 * self.hot_flux[i] * 3.0 * self.hot_head[i] / 1e6 * OUT_FRAC      # 地表に出る溶岩 km3/年
-            dead = extinction(r)
             c = (self.m.pos_np @ self.hot_pos[i]).argmax()
-            on = "陸" if self.z.numpy()[c] > self.sea else "海底"
-            if self.kind.numpy()[c] == 0:                       # 絶滅との関係が見つかっているのは、大陸の噴火だけ
-                dead = 0.0
-            if r > 1.2:
-                self.note("lip", f"{on}で巨大噴火（溶岩 約{r:.1f} km³/年）", self.hot_pos[i], rate=round(float(r), 2))
-            self.lost = 1 - (1 - self.lost) * (1 - dead) if dead > 0.15 else self.lost
+            land = bool(self.kind.numpy()[c] == 1)
+            on = "海底" if not land else "陸" if self.z.numpy()[c] > self.sea else "浅い海"      # 浅い海: 水をかぶった大陸
+            name = rank(r) if land else ""
+            if r > (0.8 if land else 1.2):
+                e = self.note("lip", f"{on}で巨大噴火（{name + '、' if name else ''}溶岩 約{r:.1f} km³/年）", self.hot_pos[i], rate=round(float(r), 2), why=why.plume(float(self.heat[c])), luck=why.DICE)
+                if e:
+                    self.vents.append((float(r), land, e))
 
     # ---- 標高と海面 -----------------------------------------------------
     def update_elevation(self):
@@ -1145,6 +1173,7 @@ class Tectonics:
         changed = False
         plate = None
         if hit[a, b] and self.since[a, b] > limit[a, b]:
+            story = why.merge(cc[a, b] * self.m.dx_km / 2, self.since[a, b], v[a, b])
             if self.size[a] < self.size[b]:
                 a, b = b, a
             plate = self.plate.numpy()
@@ -1159,19 +1188,19 @@ class Tectonics:
             self.w[a] = self.w[a] * w + self.w[b] * (1 - w)
             born = self.born[a] * w + self.t * (1 - w)              # 小さな大陸がぶつかっただけなら、割れにくさは変わらない
             self._reset(b), self._reset(a, born)
-            self.note("merge", "大陸衝突（プレートの合体）", place)
+            self.note("merge", "大陸衝突（プレートの合体）", place, why=story)
             changed = True
         # 分裂と沈み込みの開始
         n_big = int((self.size > 0.004 * self.m.n).sum())
         lack = np.exp(np.clip((P.n_plates - n_big) / 3.0, -4, 2.5))
         if self.rng.random() < 0.030 * dt * lack:
             plate = self.plate.numpy() if plate is None else plate
-            changed |= self.rift(plate)
+            changed |= self.rift(plate, n_big, float(lack))
         # 古く冷えた海底は重く、不安定になって沈み始める（地球では1.5億年より古い海底は約5%しかない）
         want = np.clip(self.old_ocean / 0.05, 0.1, 4.0)
         if self.rng.random() < 0.05 * dt * want:
             plate = self.plate.numpy() if plate is None else plate
-            changed |= self.start_subduction(plate)
+            changed |= self.start_subduction(plate, float(want))
         if changed or self.step_no % 5 == 0:
             plate = self.plate.numpy() if plate is None else plate
             self._set_plate(self.tidy(plate))
@@ -1190,7 +1219,7 @@ class Tectonics:
             M[q, :], M[:, q] = M[p, :], M[:, p]
         return q
 
-    def rift(self, plate) -> bool:
+    def rift(self, plate, n_big, lack) -> bool:
         P, rng, m = self.par, self.rng, self.m
         cs, s = self.csize / m.n, self.size / m.n
         calm = np.clip((self.t - self.born) / 60.0, 0, 1)            # できたばかりのプレートは割れにくい
@@ -1198,7 +1227,8 @@ class Tectonics:
         heat = self.heat + P.insulate * self.warm
         k = (self.kind.numpy() == 1) * m.area_np
         warm = np.bincount(plate, k * heat, NP) / np.maximum(np.bincount(plate, k, NP), 1e-12)
-        score = (6.0 * cs ** 1.5 * (P.rift_cold + 6.0 * np.maximum(warm - 0.25, 0)) + 1.2 * np.maximum(s - 0.10, 0) ** 1.2) * calm
+        by = 6.0 * cs ** 1.5 * P.rift_cold, 6.0 * cs ** 1.5 * 6.0 * np.maximum(warm - 0.25, 0), 1.2 * np.maximum(s - 0.10, 0) ** 1.2
+        score = (by[0] + by[1] + by[2]) * calm
         score[s < 0.02] = 0
         if score.sum() <= 0:
             return False
@@ -1231,6 +1261,7 @@ class Tectonics:
                 best, side, line = cost, v > 0, near
         if side is None:
             return False
+        story = why.rift(float(warm[p]), float(s[p]), *(float(b[p]) for b in by), n_big, P.n_plates, lack)
         full = np.zeros(m.n, bool)
         full[idx[side]] = True
         q = self._split(plate, p, full)
@@ -1242,12 +1273,12 @@ class Tectonics:
         on = cut[cont[cut]]
         if on.size * m.dx_km > 1500:
             self.born[p] = self.born[q] = self.t                  # 海の側が割れただけなら、大陸の割れやすさは変わらない
-            self.note("rift", "大陸の分裂開始", x[on[((x[on] @ x[on].mean(0))).argmax()]])
+            self.note("rift", "大陸の分裂開始", x[on[((x[on] @ x[on].mean(0))).argmax()]], why=story, luck=why.CHANCE)
         else:
-            self.note("crack", "海のプレートが割れた", x[cut[((x[cut] @ x[cut].mean(0))).argmax()]])
+            self.note("crack", "海のプレートが割れた", x[cut[((x[cut] @ x[cut].mean(0))).argmax()]], why=why.crack(float(s[p]), float(by[2][p]), float(by[0][p] + by[1][p]), n_big, P.n_plates, lack), luck=why.CHANCE)
         return True
 
-    def start_subduction(self, plate) -> bool:
+    def start_subduction(self, plate, want) -> bool:
         """古い海が大陸の縁（受動的縁辺）から沈み始める。海の部分が別のプレートになる。"""
         rng, m = self.rng, self.m
         kind, age = self.kind.numpy(), self.age.numpy()
@@ -1279,7 +1310,7 @@ class Tectonics:
         if q < 0:
             return False
         self.pol[q, p], self.pol[p, q] = 1, -1
-        self.note("trench", "沈み込みの開始（大陸縁）", x0)
+        self.note("trench", "沈み込みの開始（大陸縁）", x0, why=why.trench(float(age[c]), self.old_ocean, want), luck=why.CHANCE)
         return True
 
     def _components(self, label):
@@ -1361,7 +1392,7 @@ class Tectonics:
         more = dict(tpw=self.tpw_rate, share=self.share, gather=self.gather, sup=self.super)
         if self.ages:
             g = self.ages
-            more |= dict(co2=g.co2, temp=g.mean, edge=g.edge, frozen=g.frozen, ice=g.ice_frac, drop=g.drop(m.area_np, z <= 0), life=self.life.n)
+            more |= dict(co2=g.co2, temp=g.mean, edge=g.edge, frozen=g.frozen, ice=g.ice_frac, drop=g.drop(m.area_np, z <= 0), life=self.life.n, albedo=g.albedo, albedo_bare=g.albedo_bare, jolt=round(self.perils.jolt, 2), puff=round(self.perils.puff))
         return more | dict(t=self.t, land=float(a[z > 0].sum()), cont=float(a[~oc].sum()), sea=self.sea,
                     zland=float((z * a)[z > 0].sum() / a[z > 0].sum()), zmax=float(z.max()), zmin=float(z.min()),
                     high=float(a[z > 3000].sum() / a[z > 0].sum()),

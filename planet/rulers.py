@@ -17,6 +17,7 @@ H0 = np.array([0.0060, 0.020, 0.032, 0.050, 0.040, 0.010])                 # 廃
 CIVIL = np.array([0.04, 0.10, 0.12, 0.16, 0.30, 0.01])                    # 代替わりが争いになる率
 HOW = ["建国", "子", "兄弟", "一族", "選出", "簒奪", "合同", "娘", "独立", "内乱"]
 EXIT = ["", "病没", "戦死", "暗殺", "廃位", "滅亡", "老衰"]
+CAME = {1: "子が継いだ", 2: "兄弟が継いだ", 3: "一族の者が継いだ", 4: "選ばれて位についた", 5: "力ずくで位についた", 7: "男子がなく、娘が継いだ"}
 AB = ("adm", "mil", "dip", "amb", "tol", "lux")                            # 統治・軍事・外交、野心・寛容・ぜいたく
 R_AB = np.array([0.3, 0.3, 0.3, 0.2, 0.2, 0.2])                            # 親子の相関
 R_RE = np.sqrt(1 - R_AB ** 2)
@@ -188,7 +189,7 @@ class Rulers:
                         W.renew(s, y)
                 self.new_dynasty(s, y)
                 if not renew:
-                    W.event(y, "王朝交代" if how == 5 else "共和制", s, cell=W.cap[s])
+                    W.event(y, "王朝交代" if how == 5 else "共和制", s, cell=W.cap[s], hint="" if how == 5 else "君主を倒した後、町の有力者が選んだ元首が治めた")
                 if how == 5 and r > 0.86:
                     fight = 2
                 if how == 5 and g.random() < 0.25:
@@ -249,7 +250,7 @@ class Rulers:
         for t in np.flatnonzero((W.wars.lord == s) & (W.wars.lordk == 3) & W.alive):
             self.share(int(t), y)
         if n >= 12 or how == 7 or a2 < 10:
-            W.event(y, "幼君" if a2 < 10 else "女王" if sex else "即位", s, cell=W.cap[s], val=int(self.row[s]))
+            W.event(y, "幼君" if a2 < 10 else "女王" if sex else "即位", s, cell=W.cap[s], val=int(self.row[s]), hint=f"先代が{EXIT[why]}。{CAME.get(how, '一族の者が継いだ')}")
         return fight
 
     def fresh_start(self, s, y):

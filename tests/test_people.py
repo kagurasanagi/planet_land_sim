@@ -78,6 +78,17 @@ def test_history_is_whole(history):
     assert y == sorted(y)
 
 
+def test_every_event_has_a_reason(history):
+    """どの出来事にも、起きた理由と乱数の関わり方が付いている。目立った条件がないものは、乱数とする。"""
+    from planet.cause import NONE
+    W = history
+    assert len(W.whys) == len(W.events)
+    for e, (text, luck) in zip(W.events, W.whys):
+        assert text and "nan" not in text and luck in (0, 1, 2), KINDS[e[1]]
+        assert luck == 2 or not text.endswith(NONE)
+    assert len({t for t, _ in W.whys}) > 200
+
+
 def test_reigns_and_wars_have_sensible_length(history):
     R = np.array([[r[2], r[3], r[13]] for r in history.rulers.reign])
     k = (R[:, 1] >= 0) & (R[:, 2] != 5)

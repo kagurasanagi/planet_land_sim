@@ -49,3 +49,24 @@ def test_quaternion_matches_rotation():
     for v in [*rng.normal(size=(20, 3)), np.zeros(3), np.array([0, 0, np.pi])]:
         R, q, x = rotation(v), quat(rotation(v)), rng.normal(size=3)
         assert np.allclose(R @ x, x + 2 * np.cross(q[:3], np.cross(q[:3], x) + q[3] * x), atol=1e-6)
+
+
+def test_engine_reads_every_module_first():
+    """計算役は、始めに全部のプログラムを読みこむ。長い計算の途中でファイルが変わっても止まらない。"""
+    import ast
+    import re
+    from pathlib import Path
+    src = {p.stem: p.read_text(encoding="utf8") for p in Path("planet").glob("*.py")}
+
+    def names(node):
+        return [n.split(".")[0] for x in ast.walk(node) if isinstance(x, ast.ImportFrom) and x.level == 1 for n in ([x.module] if x.module else [a.name for a in x.names])]
+
+    first = re.search(r"from \. import (atlas, .*?)  #", src["engine"]).group(1).split(", ")
+    have, todo = set(), first + ["pipeline", "setting"]
+    while todo:                                                        # ファイルの先頭の import をたどる
+        m = todo.pop()
+        if m not in have:
+            have.add(m)
+            todo += [n for x in ast.parse(src[m]).body for n in names(x) if isinstance(x, ast.ImportFrom)]
+    late = {n for m in have | {"engine"} for n in names(ast.parse(src[m]))} - have
+    assert late <= {"viewer"}                                          # ブラウザー版だけで使う

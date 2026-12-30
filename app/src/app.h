@@ -24,6 +24,11 @@ struct Shot { int ch = CH_NOW; float pos = 0; int layer = LIVING; Camera cam; Lo
 struct Label { V3 d; std::string text; int kind; float size, pri; float bp = 0; std::vector<std::pair<float, std::string>> was; int cell = -1; };     // kind 0: 地形、1: 水、2: 国、3: 都、4: 民族。size: 広がり（ラジアン）。was: 名前の移り変わり（年前、名前）
 struct EventStyle { const char* icon; uint32_t color; int rank; };
 const EventStyle* eventStyle(const std::string& kind);
+struct Cause { std::string text; int luck = -1; bool own = false; std::string then; };     // 出来事の理由。luck: planet/why.py の番号、own: ファイルの記録か（違えば、種類ごとの一般的な説明）、then: その後の影響
+Cause causeOf(const Json& event);
+std::string causeText(const Cause& c);                       // 〔条件＋乱数〕理由（改行）影響: …
+struct Mark { const Json* e; const EventStyle* st; V3 at; float old; };      // 地図の上の、最近の出来事。old: 何百万年前か
+extern const char* LUCK_HELP;
 
 struct NewPlanet {
     char name[64] = "", seed[64] = "";
@@ -51,6 +56,8 @@ public:
     Story S;
     int sel = 0; bool showState = false;                     // 選んだ国、その詳細を開く合図
     int tab = -1;                                            // 試験用: 開く欄
+    bool reasons = true, charts = false;                     // 出来事の理由と、グラフを表示する
+    float bottom = 110;                                      // 下の帯の高さ（倍率を掛ける前）
     Look look;
     Camera cam, goal;
     int ch = CH_BIRTH, layerOf[CH_COUNT] = {LIVING, LIVING, ARRIVE, COUNTRY, LIVING, LIVING};
@@ -71,6 +78,9 @@ public:
     bool have(int chapter);
     int last(int chapter);                                   // その章の最後の位置
     float span(int chapter);                                 // ふつうの速さで通して見たときの秒数
+    struct Wander { float rate = 0, deg = 0, my = 0; int from = 0; };        // 速い極移動: 度/百万年、始まりからの角度と年数（百万年）、軌跡の何番目の点から
+    std::vector<Mark> marks(float pos);                      // 地殻変動の章の、最近6000万年の出来事の場所。プレートと一緒に動く
+    Wander wander(float pos);                                // その時刻に続いている速い極移動（なければ rate = 0）
     float frameAt(float t);                                  // 時刻 → コマの番号（小数）
     float timeAt(float index);
     float total() { return P.meta["total"].f(1000); }

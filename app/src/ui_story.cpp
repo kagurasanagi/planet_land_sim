@@ -91,7 +91,10 @@ static void eventLine(App& A, int e, int now, bool fly) {
     PushID(e);
     ImVec2 p = GetCursorPos(); float x1 = 22 * K, x2 = 96 * K;
     std::string t = fold(S.say(e), GetContentRegionAvail().x - x2);
-    float h = CalcTextSize(t.c_str()).y;
+    const float h0 = CalcTextSize(t.c_str()).y;
+    std::string why = A.reasons && S.ev_why ? causeText({S.text(S.ev_why[e]), S.ev_luck[e], true}) : "";
+    if (!why.empty()) why = fold(why, GetContentRegionAvail().x - x1);
+    const float h = h0 + (why.empty() ? 0 : CalcTextSize(why.c_str()).y + 2 * K);
     if (Selectable("##e", false, 0, {0, h})) {
         A.seek(S.ev_y[e]);
         if (S.ev_a[e] && fly) A.select(S.ev_a[e], false);
@@ -103,6 +106,7 @@ static void eventLine(App& A, int e, int now, bool fly) {
     SetCursorPos(p); TextColored(ColorConvertU32ToFloat4(k.color), "%s", k.icon);
     SetCursorPos({p.x + x1, p.y}); TextColored(SUB, "%s", S.ago(S.ev_y[e]).c_str());
     SetCursorPos({p.x + x2, p.y}); TextUnformatted(t.c_str());
+    if (!why.empty()) { SetCursorPos({p.x + x1, p.y + h0 + 2 * K}); PushStyleColor(ImGuiCol_Text, SUB); TextUnformatted(why.c_str()); PopStyleColor(); }
     PopStyleVar(); SetCursorPos(q); Dummy({0, 0});
     PopID();
 }
@@ -301,7 +305,9 @@ void App::chronicle() {
         if (hit) on[G[i]] = !on[G[i]];
     }
     PopStyleVar();
-    Checkbox("大きな出来事のみ", &big);
+    Checkbox("大きな出来事のみ", &big); SameLine(0, 16 * K);
+    if (S.ev_why) { Checkbox("理由", &reasons); tip(LUCK_HELP); }
+    else { TextColored(SUB, "理由の記録なし"); tip("理由を記録しない前の版で作成した惑星"); }
     Separator();
     const int now = year(this->now());
     BeginChild("chron");

@@ -157,12 +157,13 @@ float3 seaBed(float3 wp, float3 flatN, float3 V, float3 d0, float depth, float m
 
 // ---- 生きた地表の色 ----
 float npp(float T, float P) { return min(3000 / (1 + exp(1.315 - 0.119 * T)), 3000 * (1 - exp(-0.664 * P))); }
+// 植物が地面をおおう割合。低く湿った土地から、乾いた土地と高い土地へ少しずつ広がる（planet/life.py の green と同じ式）
 float greenOf(float T, float P, float z, float ago) {
-    float g = saturate(npp(T, P) / 1300);
-    if (ago > 470) return 0;
-    if (ago > 385) return (0.25 + 0.3 * (470 - ago) / 85) * g * saturate((P - 0.6) / 0.6) * saturate(1 - z / 600);
-    if (ago > 365) return g * saturate((P - 0.35) / 0.5) * saturate(1.6 - z / 700);
-    return g * saturate(1.5 - z / 4500);
+    static const float WHEN[5] = {470, 430, 385, 365, 300};
+    static const float3 HOW[5] = {{0, 1.2, 150}, {0.25, 0.8, 400}, {0.60, 0.45, 1000}, {0.80, 0.25, 1700}, {1, -0.5, 4500}};   // おおう割合の上限、雨の下限、高さの目安
+    float3 k = HOW[0];
+    [unroll] for (int i = 0; i < 4; i++) k = lerp(k, HOW[i + 1], saturate((WHEN[i] - ago) / (WHEN[i] - WHEN[i + 1])));
+    return k.x * saturate(npp(T, P) / 1300) * saturate((P - k.y) / 0.5) * saturate(1.5 - z / k.z);
 }
 float3 living(float h, float T, float P, float steep, float n1, float n2, float ago, out float snow) {
     P *= 1 + 0.28 * n1; T += 1.2 * n2;
@@ -212,6 +213,39 @@ float differs(float3 d, float3 e, float3 n, float r, uint ch, uint me, bool nati
         s += v != me && (v != 0 || ch == 0 || ch == 3);
     }
     return s / 8;
+}
+
+// 大地の歴史の、巨大噴火の溶岩と、衝突のクレーター。col と emit に重ね、起伏の傾きを返す
+float3 scars(float3 d, float foot, float dry, inout float3 col, inout float3 emit, inout float snow) {
+    float3 tilt = 0;
+    [loop] for (int k = 0; k < (int)P8.w; k++) {
+        float4 a = Rock[2 * k], b = Rock[2 * k + 1];
+        float c = dot(d, a.xyz);
+        if (c < cos(min(a.w * 4, 1.5))) continue;
+        float r = acos(min(c, 1)) / a.w, old = b.x;
+        float3 at = d - a.xyz, q = at * 9 + b.z;                        // 模様は、跡と一緒に動かす
+        if (b.y < 0.5) {                                                // 溶岩の台地。はじめは割れ目が光り、冷えて黒くなり、しだいに土と緑におおわれる
+            float edge = r + 0.42 * fbm(q * 1.4, 4) + 0.12 * fbm(q * 9, 3), on = smoothstep(1.02, 0.90, edge) * dry;
+            if (on <= 0) continue;
+            float3 bend = 0.5 * float3(fbm(q * 7, 3), fbm(q * 7 + 5, 3), fbm(q * 7 + 9, 3));
+            float2 e = cellular(at * 80 + b.z + bend), e2 = cellular(at * 230 + b.z + bend * 2);
+            float hot = exp(-old / 1.6) * saturate(1.25 - r), line_ = max(smoothstep(0.14, 0.0, e.y - e.x), 0.6 * smoothstep(0.16, 0.0, e2.y - e2.x) * saturate(1 / (foot * 700)) * saturate(0.9 - r));
+            col = lerp(col, lerp(lin(38, 34, 36), lin(74, 60, 54), saturate(0.5 + fbm(q * 5, 3))), on * 0.92 * exp(-old / 22));
+            snow *= 1 - on * exp(-old / 3);
+            emit += glowing(0.25 + 0.55 * line_) * hot * on * (0.10 + 1.1 * line_);
+        } else {                                                        // クレーター。ふちが高く、まわりに吹き飛んだ岩が積もる
+            float3 u = at / a.w + b.z, out_ = normalize(d * c - a.xyz + 1e-5);      // u: 半径を1とした位置
+            float w = r * (1 + 0.16 * fbm(u * 1.3, 3)) + 0.07 * fbm(u * 4, 3), age = exp(-old / 16);
+            float rim = exp(-pow((w - 1) / 0.13, 2)), step_ = exp(-pow((w - 0.80) / 0.07, 2)), ring = exp(-pow((w - 0.44) / 0.10, 2)) * saturate(0.6 + 1.2 * fbm(u * 3, 3));      // ふち、段、中央の環状の山
+            float bowl = smoothstep(1.0, 0.75, w), ray = saturate(0.35 + 1.5 * fbm(out_ * 7 + b.z, 3)), blanket = smoothstep(1.4 + 2.6 * ray, 0.95, w) * saturate(0.6 + 0.9 * fbm(u * 2.5, 4));
+            tilt += out_ * ((w < 1 ? 1 : -1) * rim * 0.055 + (w < 0.8 ? 1 : -1) * step_ * 0.025 + (w < 0.44 ? 1 : -1) * ring * 0.035) * age * dry;
+            col = lerp(col, lin(134, 119, 104), blanket * 0.7 * age * dry);
+            col = lerp(col, lerp(lin(72, 62, 58), lin(150, 134, 117), saturate(rim + 0.7 * ring + 0.4 * step_ + 0.35 * fbm(u * 5, 4))), saturate(bowl + rim) * 0.88 * age * dry);
+            float2 e = cellular(u * 3.2 + 0.4 * fbm(u * 5, 3));
+            emit += (glowing(0.35 + 0.5 * smoothstep(0.20, 0.0, e.y - e.x)) * bowl * (0.25 + 1.2 * smoothstep(0.22, 0.0, e.y - e.x)) + glowing(0.55) * blanket * (1 - bowl) * 0.22) * exp(-old / 0.9);
+        }
+    }
+    return tilt;
 }
 
 float4 ps(VO i, bool front : SV_IsFrontFace) : SV_Target {
@@ -298,6 +332,7 @@ float4 ps(VO i, bool front : SV_IsFrontFace) : SV_Target {
         col = living(max(h, 0), T, P, steep, v1, v2, P1.z, snow);
         if (world) col = lerp(col, lin(46, 84, 66), wet * 0.45);
         col = lerp(col, float3(0.88, 0.92, 0.97), ice);
+        if (CHAPTER == 0 && P8.w > 0) g += scars(d, foot, 1 - sea, col, emit, snow);
         rgh = lerp(rgh, 0.55, max(ice, snow));
         natural = 1;
     } else if (layer == L_RELIEF) {

@@ -32,6 +32,8 @@ bool Story::load(Planet& p) {
     COL(fk_name); COL(fk_mean); COL(fk_tongue); COL(fk_born); COL(fk_dead); COL(fk_pop);
 #undef COL
     if (!good) { p.story.reset(); return false; }
+    ev_why = ev_luck = nullptr;
+    if (a->count("ev_why") && a->count("ev_luck")) { ev_why = col("ev_why"); ev_luck = col("ev_luck"); }
     start = (int)js["start"].n(5000); end = (int)js["end"].n(5000);
     count = rows["st_"]; events = rows["ev_"]; wars = rows["wr_"]; folks = rows["fk_"];
     // 文字列の表（改行で区切ってある）
@@ -87,12 +89,12 @@ bool Story::load(Planet& p) {
         {"即位", {"♔", 0xffc8d2e0, 1}}, {"幼君", {"♔", 0xffc8d2e0, 1}}, {"女王", {"♕", 0xffe6b8f0, 1}}, {"王朝交代", {"♛", 0xff5e9cf0, 1}}, {"断絶", {"♔", 0xff8f9bb0, 1}}, {"暗殺", {"♔", 0xff5e7ff0, 1}}, {"戦死", {"♔", 0xff5e7ff0, 1}}, {"継承法", {"♔", 0xffe0d0a0, 1}}, {"継承戦争", {"⚔", 0xff5e9cf0, 1}}, {"合同", {"♛", 0xffe6b8f0, 1}},
         {"宣戦", {"⚔", 0xff5e7ff0, 2}}, {"参戦", {"⚔", 0xff8f9bb0, 2}}, {"講和", {"⚐", 0xff9be08c, 2}}, {"白紙", {"⚐", 0xffc8d2e0, 2}}, {"首都陥落", {"✹", 0xff5e7ff0, 2}}, {"同盟", {"●", 0xff9be08c, 2}}, {"朝貢", {"●", 0xff6ed8ff, 2}}, {"属国", {"●", 0xff6ed8ff, 2}}, {"連合", {"⚔", 0xffe6b8f0, 2}},
         {"大移動", {"➤", 0xfff0b464, 3}}, {"侵入", {"➤", 0xfff0b464, 3}}, {"民族分岐", {"↔", 0xfff0b464, 3}}, {"言語消滅", {"✕", 0xfff0b464, 3}}, {"宮廷語", {"✎", 0xfff0b464, 3}}, {"地名", {"✎", 0xfff0b464, 3}},
-        {"破綻", {"▼", 0xff5e9cf0, 4}}, {"飢饉", {"▼", 0xff5e9cf0, 4}}, {"疫病", {"☠", 0xff9be08c, 4}}, {"冷害", {"❄", 0xffffc18f, 4}}, {"技術", {"✦", 0xff6ed8ff, 4}},
+        {"破綻", {"▼", 0xff5e9cf0, 4}}, {"飢饉", {"▼", 0xff5e9cf0, 4}}, {"疫病", {"☠", 0xff9be08c, 4}}, {"冷害", {"❄", 0xffffc18f, 4}}, {"技術", {"✦", 0xff6ed8ff, 4}}, {"磁気嵐", {"✺", 0xffa090ff, 4}}, {"客星", {"★", 0xffffe8c8, 4}},
         {"開教", {"◎", 0xffe6b8f0, 5}}, {"国教", {"◎", 0xffc8d2e0, 5}}, {"分派", {"◎", 0xfff0b464, 5}}};
     for (auto& k : kinds) { auto i = look.find(k); style.push_back(i == look.end() ? Kind{"●", 0xffc8d2e0, 0} : i->second); }
     for (int i = 0; i < events; i++) if (ev_kind[i] < 0 || ev_kind[i] >= (int)std::min(kinds.size(), says.size())) events = i;
     level.assign(events, 0);                                              // 時代ごとに、大きいものから選ぶ（人口の多い時代に偏らないように）
-    static const char* small[] = {"離脱", "離反", "白紙", "参戦", "同盟", "朝貢", "属国", "宣戦", "独立戦", "即位", "幼君", "鎮圧", "継承法", "内乱終結", "宮廷語", "議会", "断絶"};       // 左下の一覧にはのせない
+    static const char* small[] = {"離脱", "離反", "白紙", "参戦", "同盟", "朝貢", "属国", "宣戦", "独立戦", "即位", "幼君", "鎮圧", "継承法", "内乱終結", "宮廷語", "議会", "断絶", "磁気嵐", "客星"};       // 左下の一覧にはのせない
     std::vector<char> minor;
     for (auto& k : kinds) minor.push_back(std::any_of(std::begin(small), std::end(small), [&](const char* s) { return k == s; }));
     auto pick = [&](int span, int most, int each, uint8_t v) {
@@ -105,6 +107,7 @@ bool Story::load(Planet& p) {
         }
     };
     pick(20, 24, 4, 1); pick(50, 6, 1, 2);
+    for (int i = 0; i < events; i++) if (auto& k = kinds[ev_kind[i]]; k == "磁気嵐" || k == "客星") level[i] = 1;      // 数百年に1度の空の記録は、年表にいつも出す
     return ready = true;
 }
 

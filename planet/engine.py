@@ -210,7 +210,7 @@ class Engine:
         self.w = Writer(path)
         self.paused = False
         self.quit = False
-        self.ev_n = -1
+        self.ev_n = None
 
     # ---- 命令 -----------------------------------------------------------
     def listen(self):
@@ -278,9 +278,10 @@ class Engine:
         p = T.mantle.path(60.0)[::3]
         st["path"] = np.round(np.degrees(np.c_[np.arctan2(p[:, 1], p[:, 0]), np.arcsin(np.clip(p[:, 2], -1, 1))]), 1).ravel().tolist()
         st["marks"] = [v for e in ev if "lon" in e and T.t - e["t"] < 60 for v in (e["id"], e["lon"], e["lat"])]
-        if len(ev) != self.ev_n:
-            self.ev_n = len(ev)
-            self.w.add("EVNT", dict(events=[{k: v for k, v in e.items() if k in ("id", "t", "kind", "text", "lon", "lat")} for e in ev]))
+        T.perils.jolt = T.perils.puff = 0.0                       # 次の記録までの、一番大きい変化を測り直す
+        if (now := [(e["text"], e.get("then")) for e in ev]) != self.ev_n:      # 増えたか、続いていた極移動が終わった
+            self.ev_n = now
+            self.w.add("EVNT", dict(events=[{k: v for k, v in e.items() if k in ("id", "t", "kind", "text", "lon", "lat", "why", "luck", "then", "rate", "size")} for e in ev]))
         assert g.m.f == get_mesh(64).f
         self.w.add("FRAM", dict(st, ago=T.par.t_total - T.t), z=height(z), plate=(T.plate.numpy().astype(np.uint8), False),
                    kind=((kind + 2 * T.btype.numpy()).astype(np.uint8), False), age=u8(T.age.numpy()), crust=u8(hc, 3.0),
@@ -433,6 +434,8 @@ class Engine:
         from . import pipeline as pl
         seed = HERE.number()
         self.w.add("META", dict(version=2, number=seed, f=o.f, fine=o.fine, zstep=Z_STEP, run_in=pl.RUN_IN, **asdict(HERE)))
+        # 計算は何十分も続く。途中でプログラムが更新されても止まらないよう、後の章で使うものも、ここで全部読みこむ
+        from . import atlas, chronicle, debugview, earth, folk, people, places, realms, refine, world  # noqa: F401
         if o.source:
             self.world(o.source)
         else:

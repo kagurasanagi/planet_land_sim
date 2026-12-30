@@ -42,6 +42,7 @@ struct View {
     bool bright = true;                                                    // いつも明るく（昼と夜をつけない）
     V3 geoSun{1, 0, 0};                                                    // 惑星から見た恒星の向き
     const Birth* birth = nullptr;
+    std::vector<float> scars;                                              // 巨大噴火と衝突の跡。8個ずつ（common.hlsli の Rock）。16個まで
     M4 vp;                             // draw が入れる
 };
 

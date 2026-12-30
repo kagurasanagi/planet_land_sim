@@ -39,7 +39,7 @@ public:
     std::vector<Chunk> frames, fine;
     std::map<std::string, Chunk> grids;                 // "256x512" → 対応表
     std::unique_ptr<Chunk> world, realm, story;         // できあがった世界、国の移り変わり、国と民族の歴史
-    Json events;
+    Json events;                                        // 起きた順
     static Json peek(const std::wstring& path);         // 先頭の説明だけ読む（名前など）
     bool settled() const { return caught; }             // いまあるぶんを読み終えたか
     std::string note, error;
@@ -51,6 +51,7 @@ private:
     void worker();
     bool read(uint64_t at, void* p, size_t n) const;
     void* file = nullptr;
+    int borrowed = 0;                                   // 生き物の節目を、いくつ補ったか
     std::thread rd, wk[2];
     std::mutex mu;
     std::condition_variable cv;

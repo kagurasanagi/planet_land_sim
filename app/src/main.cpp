@@ -174,6 +174,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
             while (!a.P.settled()) Sleep(5);
             a.update(0); a.update(0);
         }
+        a.charts = opt.count(L"charts") > 0;
         static const wchar_t* names[CH_COUNT] = {L"earth", L"ice", L"people", L"nation", L"now", L"birth"};
         auto chapter = [&](const std::wstring& s) { for (int i = 0; i < CH_COUNT; i++) if (s == names[i]) return i; return (int)CH_NOW; };
         a.ch = opt.count(L"ch") ? chapter(opt[L"ch"]) : CH_NOW;

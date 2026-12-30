@@ -87,6 +87,53 @@ def test_plants_follow_the_dates():
     assert c.dtype == np.uint8 and c[0, 1] > c[0, 0] and c[1].min() > 200 and c[2, 2] > c[2, 0]
 
 
+def test_plants_spread_gradually():
+    """緑は、上陸から1億年以上かけて少しずつ広がる。100万年で急に変わる所はない。湿った低地が先で、乾いた土地と高地が後になる。"""
+    T, P, z = np.full(4, 22.0), np.array([2.0, 0.9, 0.4, 2.0]), np.array([50.0, 300.0, 300.0, 2500.0])
+    g = np.array([green(T, P, z, a) for a in np.arange(PLANTS + 5, 299, -1.0)])
+    d = np.diff(g, axis=0)
+    assert (d > -1e-9).all() and d.max() < 0.04 and (g[-1] > 0.4).all()
+    half = (g > g[-1] / 2).argmax(0)
+    assert half[0] < half[1] < half[2] and half[0] < half[3]
+
+
+def test_milestones_of_life():
+    """生き物の節目は、決まった時刻に1回ずつ知らせる。短い歴史では、はじめから過ぎていることになる。"""
+    L, got = Life(1000.0), []
+    for t in np.arange(-150, 1000, 3.0):
+        new = L.news(t)
+        got += new
+        assert all(t - 3 < a <= t for a, _, _ in new)
+    assert [a for a, _, _ in got] == [1000 - a for a in (ANIMALS, PLANTS, FORESTS, SEEDS)] and all(why for _, _, why in got)
+    assert all(a < 0 for a, _, _ in Life(300.0).news(0.0))
+
+
+def test_albedo_follows_the_continents(earth):
+    """陸は海より明るいので、低緯度に集まると冷え、広いほど冷える。植物のない裸地は明るい。地球の今の地形では、何も変わらない。"""
+    A, z, rain = earth
+    A.calibrate(z, rain)
+    assert 14 < A.earth < 16
+    assert 0.28 < A.albedo < 0.31 and A.albedo_bare < A.albedo
+    s, share = np.abs(A.m.pos_np), A.m.area_np / A.m.area_np.sum()
+
+    def solve(order, part, ago=0.0):
+        k = np.zeros(A.m.n, bool)
+        o = np.argsort(order)
+        k[o[:np.searchsorted(np.cumsum(share[o]), part)]] = True
+        z = np.where(k, 300.0, -3000.0)
+        A.T = 28.0 - 46.0 * A.x ** 2
+        for _ in range(2):
+            A.shade(z, rain, ago)
+            A.solve(A.par.solar, 280.0, *A.zones(z), n=200)
+        return A.albedo_bare, float(A.T.mean())
+
+    tropic, pole, wide, rock = solve(s[:, 2], 0.3), solve(-s[:, 2], 0.3), solve(s[:, 2], 0.4), solve(s[:, 2], 0.3, 600.0)
+    assert tropic[0] > pole[0] + 0.003 and tropic[1] < pole[1] - 0.5
+    assert wide[0] > tropic[0] and wide[1] < tropic[1]
+    assert rock[0] > tropic[0] and rock[1] < tropic[1]
+    A.calibrate(z, rain)
+
+
 def test_diversity():
     """動物は決まった年代より後に現れ、上限へ近づき、噴火で減って、また戻る。"""
     L = Life(1000.0)

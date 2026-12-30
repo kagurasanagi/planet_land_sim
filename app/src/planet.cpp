@@ -35,7 +35,7 @@ void Planet::close() {
     meta = events = Json();
     frames.clear(); fine.clear(); grids.clear(); world.reset(); realm.reset(); story.reset();
     incoming.clear(); jobs.clear(); cache.clear();
-    note.clear(); error.clear(); done = false; version++;
+    note.clear(); error.clear(); done = false; borrowed = 0; version++;
 }
 
 void Planet::reader() {
@@ -90,6 +90,7 @@ Json Planet::peek(const std::wstring& p) {
 }
 
 void Planet::pump() {
+    bool fresh = false;                                                         // 出来事の一覧が新しくなった
     std::vector<Chunk> in;
     { std::lock_guard<std::mutex> l(mu); in.swap(incoming); }
     for (auto& c : in) {
@@ -97,7 +98,19 @@ void Planet::pump() {
         version++;
         if (t == "META") meta = c.js;
         else if (t == "NOTE") note = c.js["text"].s();
-        else if (t == "EVNT") events = c.js["events"];
+        else if (t == "EVNT") {
+            events = c.js["events"]; borrowed = 0; fresh = true;
+            for (auto& e : events.arr) if (e["kind"].s() == "life") borrowed = 99;
+            for (auto& e : events.arr) if (e["kind"].s() == "tpw") {            // 前の版のファイルの「22200万年」を「2億2200万年」に直す
+                std::string& s = e.obj["text"].str;
+                size_t b = s.find("万年"), a = b;
+                if (b == std::string::npos) continue;
+                while (a > 0 && s[a - 1] >= '0' && s[a - 1] <= '9') a--;
+                if (b - a < 5) continue;
+                int n = std::atoi(s.substr(a, b - a).c_str());
+                s = s.substr(0, a) + std::to_string(n / 10000) + "億" + (n % 10000 ? std::to_string(n % 10000) + "万" : "") + s.substr(b + strlen("万"));
+            }
+        }
         else if (t == "GRID") grids[std::to_string((int)c.js["f"].n()) + "x" + std::to_string((int)c.js["cube"].n())] = std::move(c);
         else if (t == "FRAM") frames.push_back(std::move(c));
         else if (t == "FINE") fine.push_back(std::move(c));
@@ -107,6 +120,22 @@ void Planet::pump() {
         else if (t == "FAIL") error = c.js["text"].s();
         else if (t == "DONE") done = true;
     }
+    // 生き物の節目の記録がない版のファイルには、同じ年代（planet/life.py の STEPS）で補う
+    static const struct { float ago; const char *text, *why; } STEPS[] = {
+        {540, "動物が海で増え始める", "骨や殻をもつ大きな動物が現れる節目。生物多様性は、ここから数え始める"}, {470, "植物が陸に上がる", "背の低い植物が、低く湿った土地に広がる節目"},
+        {385, "最初の森ができる", "幹と深い根をもつ木が現れる節目"}, {365, "種子植物が内陸へ広がり始める", "水辺から離れても増えられる種子が現れる節目"}};
+    const float total = meta["total"].f(), last = frames.empty() ? -1e9f : frames.back().js["t"].f();
+    bool more = false;
+    for (; borrowed < 4 && total - STEPS[borrowed].ago <= last; borrowed++) {
+        float at = total - STEPS[borrowed].ago;
+        if (at < 0) continue;
+        auto text = [](const char* s) { Json j; j.type = Json::Str; j.str = s; return j; };
+        auto num = [](double v) { Json j; j.type = Json::Num; j.num = v; return j; };
+        Json e; e.type = Json::Obj;
+        e.obj = {{"id", num(-1)}, {"t", num(at)}, {"kind", text("life")}, {"text", text(STEPS[borrowed].text)}, {"luck", num(3)}, {"why", text((std::string(STEPS[borrowed].why) + "。時期は計算せず、地球の化石の年代を借りている").c_str())}};
+        events.type = Json::Arr; events.arr.push_back(e); more = true;
+    }
+    if (more || fresh) std::stable_sort(events.arr.begin(), events.arr.end(), [](const Json& a, const Json& b) { return a["t"].f() < b["t"].f(); });
 }
 
 Arrays Planet::load(const Chunk& c) const {

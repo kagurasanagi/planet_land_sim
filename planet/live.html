@@ -64,7 +64,7 @@ const CH={1:'大地の歴史',2:'氷期',3:'人と国'};
 const EV={super:['●','#e5b13c',1],rift:['↔','#e5b13c',1],merge:['▲','#e5b13c',1],trench:['▼','#e5b13c',0],crack:['·','#e5b13c',0],lip:['✹','#f07f5e',1],
  death:['✕','#f07f5e',1],tpw:['↻','#b3a8f5',1],snow:['❄','#8fc1ff',1],ice:['❄','#8fc1ff',0]};
 const ROW=[['temp','気温',v=>v.toFixed(1)+' ℃'],['co2','二酸化炭素',v=>(+v.toPrecision(3)).toLocaleString('ja-JP')+' ppm',1],['land','陸の割合',v=>(v*100).toFixed(0)+' %'],
- ['share','最大の大陸',v=>'大陸の '+(v*100).toFixed(0)+' %'],['life','動物の多様さ',v=>v?v.toFixed(2):'まだいない']];
+ ['share','最大の大陸',v=>'大陸の '+(v*100).toFixed(0)+' %'],['life','海の動物の多様さ',v=>v?v.toFixed(2):'まだいない']];
 let layer='living',flat=false,follow=true,frame=-1,st={stats:[],events:[]},ch=1,lon=0,lat=.35,zoom=1,shown='',playing=false,aim=null,hold=0,last=-99,charts=true;
 const cur=()=>st.stats[frame],range=()=>{let a=st.stats.findIndex(s=>s.ch==ch);if(a<0)return[0,0];let b=a;while(b+1<st.stats.length&&st.stats[b+1].ch==ch)b++;return[a,b]};
 /* ---- 地図（WebGL） ---- */

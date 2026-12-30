@@ -38,6 +38,15 @@ def test_events_move_with_plates(T):
     assert [e["id"] for e in L] == list(range(len(L))) and all(-90 <= e["lat"] <= 90 for e in L if "lat" in e)
 
 
+def test_events_tell_why(T):
+    """どの出来事にも、起きた理由と、乱数の関わり方（why.py）が付いている。"""
+    e = [e for e in T.event_list() if e["text"] != "ためし"]
+    assert len(e) > 5 and all(len(x["why"]) > 5 and x["luck"] in (0, 1, 2, 3) for x in e)
+    for x in e:
+        kind = "comet" if x["text"].startswith("彗星") else x["kind"]
+        assert "nan" not in x["why"] and x["luck"] == dict(rift=1, crack=1, trench=1, lip=2, life=3, impact=2, comet=1, nova=2, burst=2, star=2).get(kind, 0)
+
+
 def test_water_is_shared_with_ice(T):
     """氷床が増えると、その分だけ海面が下がる。"""
     T.ice_km3 = 0.0

@@ -192,10 +192,11 @@ class Faith:
                 else:
                     p = 0.35 * (x > 0.5) * new * (1.3 - self.excl[now])
                 if g.random() < p:
+                    hint = f"国民の{x:.0%}が信じ" + ("、君主の代替わりを機に改めた" if now else "ていた" + ("。君主の代替わり" if new else "") + ("。同盟国や宗主国と同じ教え" if pal else ""))
                     self.set(s, t, y)
                     W.leg[s] = min(W.leg[s] + 0.05, 0.95)
                     if W.n[s] >= 8:
-                        W.event(y, "国教", s, cell=W.cap[s], val=t)
+                        W.event(y, "国教", s, cell=W.cap[s], val=t, hint=hint)
         x = self.sf[os]
         c = np.maximum(self.excl[x], self.excl[self.f[cs]] * 0.7) * (self.f[cs] != x) * (x > 0) * np.where(self.f[cs] == 0, 0.35, 1.0)
         c = c * np.where(self.root[self.f[cs]] == self.root[x], 0.7, 1.0) * np.clip(1 - 0.25 * W.rulers.eff[os, 4], 0.4, 1.6)

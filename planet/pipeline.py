@@ -10,9 +10,11 @@ import warp as wp
 
 from .ages import ICE_TO_WATER, Ages
 from .climate import Climate, ClimateParams, coarse_annual, here, to_mesh
-from .life import Life
+from .life import ANIMALS, Life
 from .mesh import DEV
+from .peril import FREEZE, Perils, shiver
 from .setting import HERE
+from .why import EARTH, angle, climate, round2
 from .surface import Surface, SurfaceParams
 from .mantle import MantleParams
 from .tectonics import RHO_C, RHO_M, RHO_S, RHO_W, Tectonics, TectParams, k_apply_surface, k_axpy
@@ -69,6 +71,7 @@ class CoarseSurface:
         self.s = Surface(T.m, SurfaceParams(k_river=SurfaceParams.k_river * HERE.erosion))
         self.clim = Climate(here(64))
         self.every, self.last, self.axis, self.done = every, -1e9, None, False
+        self.log = []                                          # この2000万年の気候の条件（出来事の理由を書くため）
         m = T.m
         self.h, self.sm, self.dsed, self.dbase = (m.zeros() for _ in range(4))
 
@@ -105,16 +108,40 @@ class CoarseSurface:
             T.wear += (np.clip(self.s.denudation(dt * 1e6)[0] / DENUDATION, 0.05, 5) - T.wear) * min(1.0, dt / 10)
         g.step(T.t, dt, zc, self.rain, T.volcano, T.wear)
         T.ice_km3 = float(g.v_warm) * ICE_TO_WATER
+        polar = (np.abs(np.sin(self.clim.m.lat)) > 0.866)
+        dry = polar & (zc > 0)
+        now = dict(t=T.t, co2=g.co2, volcano=T.volcano, wear=T.wear, polar=float(dry.sum() / polar.sum()), high=float(zc[dry].mean()) if dry.any() else 0.0,
+                   ice=g.ice_frac, axis=T.mantle.axis, pole=0.0, mean=g.mean)
+        self.log = [e for e in self.log if e["t"] > T.t - 20] + [now]
+        now["pole"] = angle(self.log[0]["axis"], now["axis"])
+        D, alive = T.perils, T.life.total - T.t <= ANIMALS
         if g.frozen != was[0]:
-            T.note("snow", "全球凍結" if g.frozen else "全球凍結の終了")
+            e = T.note("snow", "全球凍結" if g.frozen else "全球凍結の終了",
+                   why=f"寒くなって氷が広がり、日光をはね返してさらに冷える悪循環で赤道まで凍った（二酸化炭素 約{round2(g.co2)}ppm）" if g.frozen else
+                   f"凍った間も火山の二酸化炭素がたまり続け、約{round2(g.co2)}ppmに達して氷がとけた")
+            if e and g.frozen:
+                e["then"] = "海が赤道まで厚い氷におおわれた" + (f"。海の動物の属の約{FREEZE:.0%}が消失し、とけるまで回復しない" if alive else "")
+                D.hit(FREEZE if alive else 0.0, "赤道まで凍った全球凍結")
         g.house = g.ice_frac > (0.003 if was[1] else 0.008)     # 間氷期にも氷床が残る時代
         if g.house != was[1] and not (g.frozen or was[0]):
-            T.note("ice", "氷河時代の開始" if g.house else "氷河時代の終了")
+            old = dict(self.log[0], ice=0.0 if g.house else 1.0)
+            e = T.note("ice", "氷河時代の開始" if g.house else "氷河時代の終了", why=climate(now, old))
+            if e and g.house:                                   # 急に冷えた幅: この600万年に下がった分と、はじめての氷期の分
+                cool = max(q["mean"] for q in self.log if q["t"] >= T.t - 6.5) - g.mean + g.chill
+                dead = shiver(cool) if alive else 0.0
+                e["then"] = D.then(f"はじめての氷期で、気温が約{cool:.0f}℃下がり、海面が約{g.fall:.0f}m下がった", dead, alive)
+                D.hit(dead, f"氷河時代の始まりの急な寒さ（約{cool:.0f}℃）と、浅い海の縮小")
         shelf = float(m.area_np[(zs > -200) & (zs <= 0)].sum() / m.area_np.sum()) / 0.053
-        T.life.step(T.t, dt, shelf, T.lost)
-        if T.lost > Life.MASS and T.life.n > 0:
-            T.note("death", f"大量絶滅（属の約{T.lost:.0%}が消失、推定）")
-        T.lost = 0.0
+        for t, text, story in T.life.news(T.t):
+            T.note("life", text, t=t, why=story, luck=EARTH)
+        for r, land, e in T.vents:
+            D.erupt(T, r, land, e)
+        T.vents = []
+        D.step(T, dt)
+        lost, story = D.take()
+        T.life.step(T.t, dt, shelf, lost, g.frozen)
+        if lost >= Life.MASS and T.life.n > 0:
+            T.note("death", f"大量絶滅（海の動物の属の約{lost:.0%}が消失、推定）", why=story)
 
     def __call__(self, T: Tectonics, dt: float):
         m = T.m
@@ -161,7 +188,7 @@ def make_tectonics(f: int, seed: int, total: float, run_in=RUN_IN, watch=None, t
     watch(T): 慣らしの1ステップごとの呼び出し（途中経過の表示用）。begin(T): 動き出す前の呼び出し。tune: 係数の名前と値（check.py で試すとき）。"""
     T = Tectonics(TectParams(f=f, seed=seed, t_total=total, t_start=-run_in, n_plates=HERE.plates, cont_frac=HERE.continents, n_hotspots=HERE.hotspots,
                              water_km3=TectParams.water_km3 * HERE.water, mantle=MantleParams(eta_low=HERE.stiff)))
-    T.surface, T.life, T.volcano, T.wear = CoarseSurface(T), Life(total), 1.0, 1.0
+    T.surface, T.life, T.perils, T.volcano, T.wear = CoarseSurface(T), Life(total), Perils(seed), 1.0, 1.0
     T.ages = earth_ages(total)
     for k, v in (tune or {}).items():
         o = next(o for o in (T.par, T.mantle.par, T.surface.s.par) if hasattr(o, k))

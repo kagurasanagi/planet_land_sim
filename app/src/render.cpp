@@ -642,7 +642,9 @@ void Renderer::draw(View& v, Canvas& c) {
     set(cb.p5, v.star[0], v.star[1], v.star[2], v.thick);
     set(cb.p6, v.scatter[0], v.scatter[1], v.scatter[2], v.scatter[3]);
     set(cb.p7, v.glow[0], v.glow[1], v.glow[2], v.birth ? v.birth->heat : 0);
-    set(cb.p8, v.starRadius, v.glare, v.bright ? 1.0f : 0.0f, 0);
+    const int scars = v.birth ? 0 : std::min((int)v.scars.size() / 8, 16);
+    set(cb.p8, v.starRadius, v.glare, v.bright ? 1.0f : 0.0f, (float)scars);
+    if (scars) memcpy(cb.rock, v.scars.data(), (size_t)scars * 32);
     set(cb.p10, v.geoSun.x, v.geoSun.y, v.geoSun.z, v.top);
     if (v.birth) {
         int k = std::min((int)v.birth->rocks.size() / 4, 32);

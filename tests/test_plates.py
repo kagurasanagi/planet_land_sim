@@ -24,7 +24,7 @@ def test_boundary_forces_add_up_to_the_boundary_length(f):
 def test_continents_do_not_appear_from_nothing():
     """火山弧や削り取りを止めれば、大陸地殻の総量は変わらない（衝突、海溝の背後の縮み、分裂では、場所が移るだけ）。"""
     from planet.tectonics import Tectonics, TectParams
-    T = Tectonics(TectParams(f=64, seed=2, arc_rate=0.0, eat=0.0, sink=0.0))
+    T = Tectonics(TectParams(f=64, seed=2, arc_rate=0.0, eat=0.0, sink=0.0, keep_sed=0.0))     # 海底の土砂が大陸に付く分も止める
     T.hot_flux[:] = 0
 
     def total():
@@ -37,6 +37,17 @@ def test_continents_do_not_appear_from_nothing():
     v, n = total()
     assert v == pytest.approx(v0, rel=0.01)
     assert n < n0 * 1.02
+
+
+
+def test_earth_plates_move_like_the_real_ones():
+    """今の地球のプレート、大陸、過去の海溝を入れると、実際の速さと向きに近い動きになる。"""
+    from planet.earth_plates import EarthPlates
+    E = EarthPlates()
+    s = E.score(E.solve())
+    assert s["match"] > 0.90 and s["miss"] < 0.42
+    assert s["land"] == pytest.approx(s["land_real"], rel=0.25)
+    assert s["sea"] == pytest.approx(s["sea_real"], rel=0.25)
 
 
 def test_crust_smoothing_does_not_depend_on_grid():

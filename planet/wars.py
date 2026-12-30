@@ -149,6 +149,7 @@ class Wars:
                           VA=float(self.value(W.cells_of(a)).sum()), VB=float(self.value(W.cells_of(d)).sum()), za=g.normal(0, 0.45), zd=g.normal(0, 0.45), ea=0.0, ed=0.0,
                           ua=int(W.uid[a]), ud=int(W.uid[d]), na=int(W.n[a]), nd=int(W.n[d]))
         self._link(w)
+        self.gr0, self.fr0 = float(self.gr[a, d]), float(self.fr[a, d])         # 宣戦の理由を書くための、開戦前の恨みと仲
         self.gr[d, a] = min(self.gr[d, a] + 0.2, 1)
         self.fr[a, d] = self.fr[d, a] = min(self.fr[a, d], -0.4)
         self.trd[a, d] = self.trd[d, a] = 0
@@ -175,7 +176,7 @@ class Wars:
                     self._link(w)
                     W.atwar[t] = True
                     if W.n[t] >= 8:
-                        W.event(y, "参戦", t, lead, cell=W.cap[t])
+                        W.event(y, "参戦", t, lead, cell=W.cap[t], hint="同盟の約束" if self.ally[t, lead] else "属国のつとめ" if self.lord[t] == lead else "従う国を守るため")
                 elif side == "B" and p0 == p and self.ally[t, lead]:             # 見捨てた
                     self.ally[t, lead] = self.ally[lead, t] = False
                     self.pact("同盟", t, lead, y, False)
@@ -354,14 +355,14 @@ class Wars:
                 self.unbind(s, y)
                 self.gr[l, s] = min(self.gr[l, s] + 0.3, 1)
                 if W.n[l] >= 12:
-                    W.event(y, "離脱", s, l, cell=W.cap[s], val=1)
+                    W.event(y, "離脱", s, l, cell=W.cap[s], val=1, hint="宗主国の力が弱まった" if x < 0.4 else "目立った条件はなく、偶然")
             elif k == 2 and r < 0.006 + 0.10 * (x < 0.2) + 0.05 * (W.civ[l] > 0):
                 self.unbind(s, y)
-                W.event(y, "離脱", s, l, cell=W.cap[s], val=2)
+                W.event(y, "離脱", s, l, cell=W.cap[s], val=2, hint="宗主国の内乱の隙" if W.civ[l] > 0 else "宗主国の力が弱まった" if x < 0.2 else "目立った条件はなく、偶然")
                 self.begin(l, s, y, "独立", W.cells_of(s))
             elif k == 2 and y - self.lsince[s] > 30 and g.random() < 0.012 * (1 + float(W.folk.near(W.rul[s], W.rul[l]))) and W.n[l] > W.n[s] and self.touch(l, s):
                 self.unbind(s, y)
-                W.event(y, "併合", l, s, cell=W.cap[s])
+                W.event(y, "併合", l, s, cell=W.cap[s], hint=f"属国になって{y - self.lsince[s]:.0f}年たち、宗主国に組みこまれた")
                 W.transfer(W.cells_of(s), l, y, war=False)
             elif k == 3:
                 if W.hand[s] == y and g.random() < 0.15:
@@ -378,7 +379,7 @@ class Wars:
                 kind = 2 if W.folk.near(W.rul[s], W.rul[l]) > 0.5 and W.n[s] <= 12 and g.random() < 0.5 else 1
                 self.bind(s, l, kind, y)
                 if self.lord[s] == l and max(W.n[l], W.n[s]) >= 12:
-                    W.event(y, "朝貢" if kind == 1 else "属国", s, l, cell=W.cap[s])
+                    W.event(y, "朝貢" if kind == 1 else "属国", s, l, cell=W.cap[s], hint="強い隣国をおそれ、みずから従った")
 
     def touch(self, a, b):
         return bool(((self.pa == min(a, b)) & (self.pb == max(a, b))).any())
@@ -596,6 +597,13 @@ class Wars:
             if abs(score) >= 1 or g.random() < p:
                 self.finish(w, y, score)
 
+    @staticmethod
+    def ended(r, y, score):
+        """講和の理由。"""
+        t = "攻めた側が優勢" if score >= 0.2 else "守った側が優勢" if score <= -0.2 else "勝ち負けがつかなかった"
+        tired = [n for n, k in (("攻めた側", "ea"), ("守った側", "ed")) if r[k] > 0.45]
+        return f"{y - r['y']}年戦い、{t}" + ("。両国とも戦いに疲れた" if len(tired) == 2 else f"。{tired[0]}が戦いに疲れた" if tired else "")
+
     def finish(self, w, y, score, gone=None):
         """戦争を終える。score: 攻め手から見た勝ち（-1〜1）。"""
         W, g = self.W, self.rng
@@ -638,7 +646,7 @@ class Wars:
             elif cb == "内戦" and rebel_won:                                  # 反乱側が都を取り、国をまるごと受けつぐ
                 q = W.rulers
                 ab, age, son = q.ab[d].copy(), q.age[d], q.son[d]
-                W.event(y, "内乱終結", a, d, cell=W.cap[a], val=-1)
+                W.event(y, "内乱終結", a, d, cell=W.cap[a], val=-1, hint="反乱側が都を取った、または優勢のまま決着した")
                 W.transfer(W.cells_of(d), a, y, war=False)
                 if W.alive[a]:
                     if g.random() < 0.4:
@@ -685,7 +693,8 @@ class Wars:
             W.eco.pay[win] += loot
             W.eco.pay[lose] -= loot
             if done in ("併合", "鎮圧", "内乱終結") and n0[lose] >= 5 and cb != "内戦":
-                W.event(y, "併合" if done == "併合" else "鎮圧", win, lose, cell=W.cap[lose], val=y - r["y"], size=max(n0.values()))
+                W.event(y, "併合" if done == "併合" else "鎮圧", win, lose, cell=W.cap[lose], val=y - r["y"], size=max(n0.values()),
+                        hint="戦争に勝ち、都と領土の半分以上を占領した" if done == "併合" else "もとの国が反乱の土地を取り返した")
             to = np.array([gw.get(int(c), win) if done != "併合" else win for c in give])
             to = np.where(W.alive[to], to, win)
             for t in np.unique(to):
@@ -694,11 +703,11 @@ class Wars:
         if done in ("朝貢", "属国") and W.alive[win] and W.alive[lose] and W.uid[win] in (ua, ud) and W.uid[lose] in (ua, ud):
             self.bind(lose, win, 1 if done == "朝貢" else 2, y)
             if max(n0.values()) >= 8:
-                W.event(y, done, lose, win, cell=W.cap[lose])
+                W.event(y, done, lose, win, cell=W.cap[lose], hint="戦争に負けて従った")
         elif done == "講和" and max(n0.values()) >= 5 and W.alive[a] and W.alive[d]:
-            W.event(y, "講和", win if len(give) else a, lose if len(give) else d, cell=int(give[0]) if len(give) else W.cap[d], val=len(give) + (y - r["y"]) / 100, size=max(n0.values()))
+            W.event(y, "講和", win if len(give) else a, lose if len(give) else d, cell=int(give[0]) if len(give) else W.cap[d], val=len(give) + (y - r["y"]) / 100, size=max(n0.values()), hint=self.ended(r, y, score))
         elif done == "独立承認" and max(n0.values()) >= 8 and W.alive[a] and W.alive[d]:
-            W.event(y, "独立", d, a, cell=W.cap[d], val=-2, size=max(n0.values()))
+            W.event(y, "独立", d, a, cell=W.cap[d], val=-2, size=max(n0.values()), hint=f"{y - r['y']}年戦っても、もとの国が鎮圧できなかった")
         if W.alive[win] and W.alive[lose]:
             if abs(score) >= 0.6 and done == "講和" and not civil:
                 self.pay.append((int(W.uid[lose]), lose, int(W.uid[win]), win, 0.12 * W.eco.rev[lose], y + 5))

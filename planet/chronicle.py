@@ -15,6 +15,7 @@ from .nations import KINDS
 from .rulers import EXIT, HOW, SUCC
 from .tongues import assign
 from .wars import CB, PACT, STANCE
+from .why import CHANCE, DICE
 
 SUFFIX = {CHIEF: "首長国", KING: "王国", EMPIRE: "帝国", REPUBLIC: "共和国", THEO: "教国", KHAN: "汗国"}
 TITLE = {CHIEF: "首長", KING: "国王", EMPIRE: "皇帝", REPUBLIC: "元首", THEO: "教主", KHAN: "汗"}
@@ -27,7 +28,7 @@ SAY = dict(建国="{A}が建国される。都は{C}", 滅亡="{A}が滅びる�
            併合="{A}が{B}を併合", 革命="{C}が{B}を倒し、{A}をおこす（{B}は{N}年続いた）", 合同="{A}の君主が{B}の位も継ぐ", 連合="{A}など{N}か国が{B}に対して連合", 破綻="{A}の財政が破綻", 飢饉="{A}で飢饉（人口の{N}%が死ぬ）", 疫病="疫病で{N}万人が死ぬ", 冷害="冷害で各地が不作", 技術="{C}が生まれる",
            大移動="{C}人が攻め込み、{A}を建てる", 侵入="{C}人が{B}に攻め込む", 民族分岐="{C}人がいくつかに分かれる", 言語消滅="{C}の話し手がいなくなる", 宮廷語="{A}の宮廷で{C}が話されるようになる", 改名="{C}が{A}と名を改める",
            地名="{C}と呼ばれるようになる", 議会="{A}に議会ができる", 鎮圧="{A}が{B}の反乱を鎮める", 離脱="{A}が{B}の支配から離れる", 内乱終結="{A}の内乱が終わる", 統一="{A}が{B}との内戦に勝ち、国を一つにする",
-           開教="{C}が起こる", 国教="{A}が{C}を国教とする", 分派="{C}が分かれる")
+           開教="{C}が起こる", 国教="{A}が{C}を国教とする", 分派="{C}が分かれる", 磁気嵐="低緯度の空が、夜どおし赤く光る（オーロラ）", 客星="昼も見える明るい星が現れる（超新星）")
 SAYS = list(SAY)
 WEIGHT = dict(同盟=0.25, 参戦=0.25, 講和=0.6, 白紙=0.3, 宣戦=0.5, 即位=0.8, 暗殺=0.7, 離脱=0.4, 朝貢=0.6, 幼君=0.8, 首都陥落=1.5, 滅亡=1.5, 滅ぼす=2.0, 称帝=2.5, 崩壊=2.0, 建国=1.5, 革命=2.5, 大移動=3, 疫病=2, 技術=3, 統一=2, 王朝交代=1.2, 改名=2, 地名=1, 開教=5, 分派=3, 国教=1.2)
 
@@ -267,12 +268,12 @@ class Chronicle:
 
     # ---- 出来事 ----------------------------------------------------------
     def events(self, most=60000):
-        """(年, 文の番号, A, B, 全球のマス, そえる語, 数, 大きさ) の一覧。A, B は国の番号（一生変わらないもの）、なければ -1。"""
+        """(年, 文の番号, A, B, 全球のマス, そえる語, 数, 理由, 乱数の関わり方, 大きさ) の一覧。A, B は国の番号（一生変わらないもの）、なければ -1。"""
         st, out = self.st, []
         known = self.sname
         ruler = lambda i: self.rname[i][0] if i >= 0 else "君主"
         same = {(e[0], KINDS[e[1]], e[2 + (KINDS[e[1]] == "併合")]) for e in st.events if KINDS[e[1]] in ("王朝交代", "併合", "革命")}
-        for y, k, a, b, cell, val, size in st.events:
+        for (y, k, a, b, cell, val, size), why in zip(st.events, st.whys):
             k = KINDS[k]
             if (k in ("即位", "幼君", "女王") and ((y, "王朝交代", a) in same or (y, "革命", a) in same)) or (k == "滅亡" and (y, "併合", a) in same):      # 同じことを2度書かない
                 continue
@@ -323,20 +324,26 @@ class Chronicle:
                 c = self.tongues[int(self.tongue[int(val)])].name
             if k not in SAY or (k == "侵入" and b < 0):
                 continue
-            out.append((y, SAYS.index(k), a, b, cell, c, int(n), size))
+            out.append((y, SAYS.index(k), a, b, cell, c, int(n), *why, size))
         for y, u, old in self.renamed:
-            out.append((y, SAYS.index("改名"), u, -1, -1, old, 0, 40))
+            out.append((y, SAYS.index("改名"), u, -1, -1, old, 0, "国を治める民族が替わり、その言葉で名を付け直した", CHANCE, 40))
         t, y, c = self.lt, self.ly, self.lc                                      # 話し手のいなくなった、大きな言語
         many = np.bincount(t, minlength=len(self.speak))
         for q in np.flatnonzero((many >= 25) & (self.speak <= 0)):
             i = np.flatnonzero(t == q)
             nx = np.where((i + 1 < len(t)) & (c[np.minimum(i + 1, len(t) - 1)] == c[i]), y[np.minimum(i + 1, len(t) - 1)], self.end)
             if nx.max() < self.end:
-                out.append((int(nx.max()), SAYS.index("言語消滅"), -1, -1, int(st.cell[c[i[nx.argmax()]]]), self.tongues[int(q)].name, 0, int(many[q])))
+                out.append((int(nx.max()), SAYS.index("言語消滅"), -1, -1, int(st.cell[c[i[nx.argmax()]]]), self.tongues[int(q)].name, 0, "話し手が、まわりの大きな言語に乗り換えた", CHANCE, int(many[q])))
+        # 文字ができてからの、空の記録。歴史には影響しないので、専用の乱数で後から足す
+        g, read = np.random.default_rng([self.seed, 9]), [e[0] for e in st.events if KINDS[e[1]] == "技術" and TECH[int(e[5])][0] == "文字"]
+        for k, p, why in (("磁気嵐", 1 / 151, "恒星の表面の大爆発で、惑星の磁場が大きく乱れた（平均150年に1度の強さ）。電気を使わない時代なので、暮らしへの影響はほとんどない。時期は乱数"),
+                          ("客星", 1 / 200, "銀河の中の、遠い恒星の爆発。平均200年に1度で、数か月から3年ほど見える。暮らしへの影響はない。時期は乱数")):
+            u = g.random(self.end)
+            out += [(int(y), SAYS.index(k), -1, -1, -1, "", 0, why, DICE, 50) for y in np.flatnonzero(u < p) if read and y > min(read)]
         w = np.array([WEIGHT.get(SAYS[e[1]], 1.0) for e in out])
-        s = np.array([e[7] for e in out]) * w
+        s = np.array([e[-1] for e in out]) * w
         keep = np.sort(np.argsort(-s, kind="stable")[:most])
-        return sorted(((*out[i][:7], int(round(s[i] * 10))) for i in keep), key=lambda e: e[0])
+        return sorted(((*out[i][:9], int(round(s[i] * 10))) for i in keep), key=lambda e: e[0])
 
     # ---- アプリに渡す形 ----------------------------------------------------
     def pack(self, order):
@@ -373,7 +380,7 @@ class Chronicle:
                                        (1, 1e-3, 1e-2, 1e-2, 1e-1, 1, 1, 1, 1, 1, 1e-2, 1e-2, 1e-2, 1e-2, 1e-2, 1e-2)), 2):        # 人口は千人、お金は百石、兵は十人の単位
             A[f"sr_{c}"] = np.round(ser[:, i] * m).astype(np.int32)
         ev = self.events()
-        table("ev", ("y", "kind", "a", "b", "cell", "c", "n", "size"), [(y, q, at.get(a, 0), at.get(b, 0), c, S(t), n, z) for y, q, a, b, c, t, n, z in ev])
+        table("ev", ("y", "kind", "a", "b", "cell", "c", "n", "why", "luck", "size"), [(y, q, at.get(a, 0), at.get(b, 0), c, S(t), n, S(h), l, z) for y, q, a, b, c, t, n, h, l, z in ev])
         table("wr", ("a", "d", "from", "to", "goal", "score", "na", "nd", "parts"),
               [(at.get(w[0], 0), at.get(w[1], 0), w[2], w[3], w[4], round(float(w[5]) * 100), w[6], w[7], w[8]) for w in st.wars.wlog if w[0] in at and w[1] in at])
         table("pc", ("kind", "a", "b", "from", "to"), [(PACT.index(p[0]), at[p[1]], at[p[2]], p[3], p[4]) for p in st.wars.pacts if p[1] in at and p[2] in at])

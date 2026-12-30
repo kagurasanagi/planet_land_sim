@@ -89,3 +89,11 @@ def test_waves_wear_the_same_volume_on_any_grid():
         s.step(z, 0.0, 1e4, flat(1.0), flat(15.0), flat(0.0), m.zeros(wp.vec3), flat(1.0), m.zeros())
         out.append(s.denudation(1e4)[1])
     assert min(out) > 0 and max(out) / min(out) < 1.7, out
+
+
+def test_rivers_carry_as_much_as_on_earth():
+    """今の地球の地形で、川が海へ運ぶ土砂が、過去5.4億年の平均（年50億トン）と氷河期の平均（年114億トン）の間に入る。Syvitski et al. 2022"""
+    from planet.earth_plates import river_load
+    q = river_load(128)
+    assert 50 < q["全体"] < 114
+    assert max(q, key=lambda n: (n != "全体") * q[n]) == "アジア"        # 実際も、アジアの川が一番多く運ぶ

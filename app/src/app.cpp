@@ -34,10 +34,28 @@ std::string manText(double v) {
 }
 const EventStyle* eventStyle(const std::string& k) {
     static const std::map<std::string, EventStyle> m = {
-        {"super", {"●", 0xff3cb1e5, 9}}, {"snow", {"❄", 0xffffc18f, 8}}, {"death", {"✕", 0xff5e7ff0, 7}}, {"tpw", {"↻", 0xfff5a8b3, 6}}, {"ice", {"❄", 0xffffc18f, 4}},
+        {"super", {"●", 0xff3cb1e5, 9}}, {"life", {"✿", 0xff9be08c, 8}}, {"snow", {"❄", 0xffffc18f, 8}}, {"death", {"✕", 0xff5e7ff0, 7}}, {"tpw", {"↻", 0xfff5a8b3, 6}}, {"ice", {"❄", 0xffffc18f, 4}},
+        {"impact", {"☄", 0xff7ad0ff, 4}}, {"nova", {"✸", 0xffffd9b0, 4}}, {"burst", {"✦", 0xffffa8d8, 4}}, {"star", {"★", 0xffb8d8ff, 1}},
         {"lip", {"✹", 0xff5e7ff0, 3}}, {"rift", {"↔", 0xff3cb1e5, 2}}, {"merge", {"▲", 0xff3cb1e5, 1}}, {"trench", {"▼", 0xff3cb1e5, 0}}};
     auto i = m.find(k);
     return i == m.end() ? nullptr : &i->second;
+}
+
+const char* LUCK_HELP = "条件で決定: 条件がそろうと必ず起きる（乱数を使わない）\n条件＋乱数: 条件で起きやすさが変わり、時期や場所は乱数\n乱数: ほぼ乱数だけで決まる\n地球の年代: 時期を計算せず、地球の化石の年代を借りている";
+Cause causeOf(const Json& e) {
+    if (!e["why"].s().empty()) return {e["why"].s(), (int)e["luck"].n(-1), true, e["then"].s()};
+    static const std::map<std::string, Cause> m = {
+        {"rift", {"大陸の下のマントルに熱がたまるほど、起きやすい。時期と割れ目の位置は乱数", 1}}, {"merge", {"大陸どうしが長く押し合い、近づく動きがほぼ止まると、縫い合わさる", 0}},
+        {"trench", {"古く冷えて重くなった海底が多いほど、起きやすい。時期と場所は乱数", 1}}, {"super", {"大陸の衝突が重なると形成され、分裂が重なると終わる", 0}},
+        {"lip", {"マントルの底から新しい熱い柱が上がってきたときの噴火。時期・場所・大きさは乱数", 2}}, {"tpw", {"沈んだ板とマントルの底の熱い塊の重さの釣り合いが変わり、自転の安定な軸が動く", 0}},
+        {"ice", {"二酸化炭素の量、高緯度の陸の広さと高さ、太陽の明るさで決まる", 0}}, {"snow", {"氷が広がり、日光をはね返してさらに冷える悪循環で始まる。火山の二酸化炭素がたまると終わる", 0}},
+        {"death", {"大陸での巨大噴火が原因。消える割合は、噴火の規模から求める", 0}}};
+    auto i = m.find(e["kind"].s());
+    return i == m.end() ? Cause() : i->second;
+}
+std::string causeText(const Cause& c) {
+    static const char* N[] = {"条件で決定", "条件＋乱数", "乱数", "地球の年代"};
+    return c.text.empty() ? "" : (c.luck >= 0 && c.luck < 4 ? "〔" + std::string(N[c.luck]) + "〕" : "") + c.text + (c.then.empty() ? "" : "\n影響: " + c.then);
 }
 
 // ---- 惑星を開く・作る --------------------------------------------------------
@@ -108,6 +126,22 @@ float App::frameAt(float t) {
     if (i == 0) return 0;
     if (i >= frameT.size()) return (float)frameT.size() - 1;
     return i - 1 + (t - frameT[i - 1]) / std::fmax(frameT[i] - frameT[i - 1], 1e-3f);
+}
+App::Wander App::wander(float pos) {
+    Wander w;
+    if (P.frames.empty()) return w;
+    int i = (int)std::min((size_t)std::fmax(pos, 0), P.frames.size() - 1), j = i;
+    auto rate = [&](int k) { return P.frames[k].js["tpw"].f(); };
+    if (rate(i) <= 1) return w;
+    while (j > 0 && rate(j - 1) > 1) j--;
+    auto& p = P.frames[i].js["path"].arr;                                // 今の座標で見た、過去6000万年の北極の位置（300万年おき）
+    int n = (int)p.size() / 2;
+    w.rate = rate(i);
+    w.my = frameT[i] - frameT[j] + 5;                                    // 速さは直前の500万年の平均なので、その分さかのぼる
+    w.from = std::max(n - 1 - (int)std::lround(w.my / 3), 0);
+    w.my = std::fmin(w.my, 60);
+    if (n) w.deg = 90 - p[w.from * 2 + 1].f();
+    return w;
 }
 float App::timeAt(float x) {
     if (frameT.empty()) return 0;
@@ -208,6 +242,31 @@ static void kelvinColor(float k, float* c) {
     float y = 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2];
     for (int i = 0; i < 3; i++) c[i] /= std::fmax(y, 0.05f);                // 明るさはそろえ、色だけを変える
 }
+std::vector<Mark> App::marks(float pos) {
+    std::vector<Mark> out;
+    if (P.frames.empty()) return out;
+    const size_t a = std::min((size_t)std::fmax(pos, 0), P.frames.size() - 1), b = std::min(a + 1, P.frames.size() - 1);
+    const float s = clampf(pos - a, 0, 1), t = timeAt(pos);
+    auto& m = P.frames[a].js["marks"].arr; auto& n = P.frames[b].js["marks"].arr;
+    auto add = [&](int id, V3 at) {
+        const Json* e = nullptr;
+        if (id < (int)P.events.size() && (int)P.events[id]["id"].n(-1) == id) e = &P.events[id];
+        else for (auto& x : P.events.arr) if ((int)x["id"].n(-1) == id) e = &x;
+        const EventStyle* st = e ? eventStyle((*e)["kind"].s()) : nullptr;
+        if (st && t >= (*e)["t"].f()) out.push_back({e, st, at, t - (*e)["t"].f()});
+    };
+    for (size_t i = 0; i + 2 < m.size(); i += 3) {                                      // コマの間は、2つの場所の間を進める
+        V3 at = fromLonLat(m[i + 1].f(), m[i + 2].f());
+        for (size_t j = 0; j + 2 < n.size(); j += 3) if (n[j].n() == m[i].n()) at = normalize(at * (1 - s) + fromLonLat(n[j + 1].f(), n[j + 2].f()) * s);
+        add((int)m[i].n(), at);
+    }
+    for (size_t j = 0; j + 2 < n.size(); j += 3) {                                       // 次のコマまでの間に起きるもの
+        bool old = false;
+        for (size_t i = 0; i + 2 < m.size(); i += 3) if (n[j].n() == m[i].n()) old = true;
+        if (!old) add((int)n[j].n(), fromLonLat(n[j + 1].f(), n[j + 2].f()));
+    }
+    return out;
+}
 float App::ground(V3 d, const Shot& s) {
     float h = 0;
     uint32_t c[2];
@@ -228,7 +287,19 @@ bool App::compose(const Shot& s, View& v, int w, int h, bool wait) {
         memcpy(v.scatter, birth.scatter, sizeof v.scatter); memcpy(v.glow, birth.glow, sizeof v.glow);
         dist = (1 + dist) / birth.radius - 1;
         v.ago = 4000;
-    } else if (s.ch == CH_EARTH) { ok = R.setHistory(P, s.pos, wait); v.ago = total() - timeAt(s.pos); v.dataKm = 7000 / P.meta["f"].f(256); }
+    } else if (s.ch == CH_EARTH) { ok = R.setHistory(P, s.pos, wait); v.ago = total() - timeAt(s.pos); v.dataKm = 7000 / P.meta["f"].f(256);
+        for (auto& x : marks(s.pos)) {                                                  // 巨大噴火の溶岩と、衝突のクレーター
+            const std::string k = (*x.e)["kind"].s(), t = (*x.e)["text"].s();
+            float r = 0;
+            if (k == "lip" && t.compare(0, strlen("海底"), "海底")) {                  // 広さは溶岩の量に比例させる。デカン級で半径450km
+                float rate = (*x.e)["rate"].f();
+                size_t at = t.find("溶岩 約");
+                if (rate <= 0 && at != std::string::npos) rate = (float)atof(t.c_str() + at + strlen("溶岩 約"));      // 量の記録がない版のファイル
+                r = 450 * std::sqrt(rate / 1.7f);
+            } else if (k == "impact") r = (*x.e)["size"].f() / 2;
+            if (r > 0 && v.scars.size() < 16 * 8) for (float q : {x.at.x, x.at.y, x.at.z, r / 6371, x.old, k == "lip" ? 0.0f : 1.0f, std::fmod((*x.e)["id"].f() * 7.31f, 50.0f), 0.0f}) v.scars.push_back(q);
+        }
+    }
     else if (s.ch == CH_ICE) { ok = R.setIce(P, (int)std::lround(s.pos)); v.dataKm = 9; }
     else {
         ok = R.setWorld(P);
@@ -477,29 +548,47 @@ void App::overlay(ImDrawList* d, const Shot& s, const View& v, int w, int h, flo
     if (s.ch == CH_EARTH && !P.frames.empty()) {
         auto& f = P.frames[std::min((size_t)s.pos, P.frames.size() - 1)].js;
         float t = timeAt(s.pos);
-        if (l.path) {
+        Wander go = wander(s.pos);
+        const bool fast = go.rate > 0 && l.marks;                                      // 速い極移動の間は、軌跡と印を自動で出す
+        if (l.path || fast) for (int e : {1, -1}) {                                   // 北極と南極
             auto& p = f["path"].arr;
-            ImVec2 a, b; bool on = false;
-            for (size_t i = 0; i + 1 < p.size(); i += 2) {
-                V3 q = fromLonLat(p[i].f(), p[i + 1].f());
+            const ImU32 c = IM_COL32(200, 180, 255, 240);
+            ImVec2 a, b, back; bool on = false, named = false; int n = 0;
+            for (size_t i = l.path ? 0 : go.from * 2; i + 1 < p.size(); i += 2) {
+                V3 q = fromLonLat(p[i].f(), p[i + 1].f()) * (float)e;
                 bool see = project(q, ground(q, s) + 0.004f, b);
-                if (see && on && std::fabs(a.x - b.x) < w * 0.5f) d->AddLine(a, b, IM_COL32(190, 170, 255, 230), 2.5f * k);
+                if (see && on && std::fabs(a.x - b.x) < w * 0.5f) {
+                    d->AddLine(a, b, IM_COL32(8, 12, 20, 150), 5.5f * k); d->AddLine(a, b, c, 3 * k);
+                    if (std::hypot(b.x - a.x, b.y - a.y) > 2 * k) { back = a; n++; }
+                }
+                if (see && !named) {
+                    d->AddCircleFilled(b, 4 * k, c); named = true;
+                    if (go.deg > 8 || l.path) outlined(d, font, 13 * k, {b.x + 8 * k, b.y - 7 * k}, IM_COL32(222, 210, 255, 255), e > 0 ? "北極の軌跡" : "南極の軌跡");
+                }
                 a = b; on = see;
+            }
+            if (on && fast) {                                                          // 極の印
+                float r = 12 * k; auto* st = eventStyle("tpw");
+                d->AddCircleFilled(a, r, IM_COL32(8, 12, 20, 170)); d->AddCircle(a, r, st->color, 0, 2.2f * k);
+                ImVec2 z = font->CalcTextSizeA(r * 1.35f, FLT_MAX, 0, st->icon);
+                d->AddText(font, r * 1.35f, {a.x - z.x / 2, a.y - z.y / 2}, st->color, st->icon);
             }
         }
         if (l.marks) {
-            auto& m = f["marks"].arr;
-            for (size_t i = 0; i + 2 < m.size(); i += 3) {
-                const Json* e = nullptr;
-                int id = (int)m[i].n();
-                if (id < (int)P.events.size() && (int)P.events[id]["id"].n() == id) e = &P.events[id];
-                else for (auto& x : P.events.arr) if ((int)x["id"].n() == id) e = &x;
-                const EventStyle* st = e ? eventStyle((*e)["kind"].s()) : nullptr;
-                if (!st || st->rank == 6) continue;
-                ImVec2 q; V3 at = fromLonLat(m[i + 1].f(), m[i + 2].f());
+            for (auto& x : marks(s.pos)) {
+                const EventStyle* st = x.st;
+                if (st->rank == 6) continue;
+                ImVec2 q; V3 at = x.at;
                 if (!project(at, ground(at, s) + 0.003f, q)) continue;
-                float old = t - (*e)["t"].f(), al = clampf(1 - old / 60, 0.25f, 1), r = (old < 8 ? 12 : 9) * k;
+                float old = x.old, al = clampf(1 - old / 60, 0.25f, 1), r = (old < 8 ? 12 : 9) * k;
                 ImU32 c = (st->color & 0xffffff) | (ImU32)(al * 255) << 24;
+                if (float km = (*x.e)["kind"].s() == "impact" ? (*x.e)["size"].f() / 2 : 0; km > 0) {      // クレーターを隠さないよう、印を上へずらして線でつなぐ
+                    V3 side = normalize(cross(at, std::fabs(at.z) < 0.9f ? V3{0, 0, 1} : V3{1, 0, 0})), rimAt = normalize(at + side * (km / 6371)); ImVec2 e;
+                    float rim = project(rimAt, ground(rimAt, s) + 0.003f, e) ? std::hypot(e.x - q.x, e.y - q.y) : 0;
+                    ImVec2 up{q.x, q.y - rim - 14 * k - r};
+                    d->AddLine({q.x, q.y - rim}, {up.x, up.y + r}, c, 1.6f * k);
+                    q = up;
+                }
                 d->AddCircleFilled(q, r, IM_COL32(8, 12, 20, (int)(170 * al)));
                 d->AddCircle(q, r, c, 0, (old < 8 ? 2.2f : 1.2f) * k);
                 ImVec2 z = font->CalcTextSizeA(r * 1.35f, FLT_MAX, 0, st->icon);
@@ -619,21 +708,31 @@ void App::overlay(ImDrawList* d, const Shot& s, const View& v, int w, int h, flo
     // 起きたばかりの出来事
     if (s.ch == CH_EARTH && (l.marks || movie)) {
         float t = timeAt(s.pos), best = -1; const Json* e = nullptr;
+        const Wander go = wander(s.pos);
+        float foot = h - (movie ? 60 : bottom + 65) * k;                               // 下から順に積む
+        auto say = [&](const std::string& t2, const Cause& c) {
+            const float fs = 20 * k, f2 = 14 * k;
+            ImVec2 z = bold->CalcTextSizeA(fs, FLT_MAX, 0, t2.c_str()), z2;
+            std::string more = movie || !reasons ? "" : causeText(c);
+            if (!more.empty()) { more = fold(more, 560 * k * ImGui::GetFontSize() / f2); z2 = font->CalcTextSizeA(f2, FLT_MAX, 0, more.c_str()); }
+            const float wide = std::fmax(z.x, z2.x), high = z.y + (more.empty() ? 0 : z2.y + 5 * k), x = (w - wide) / 2, y = foot - 8 * k - high;
+            d->AddRectFilled({x - 16 * k, y - 8 * k}, {x + wide + 16 * k, foot}, IM_COL32(8, 12, 20, more.empty() ? 170 : 200), 8 * k);
+            d->AddText(bold, fs, {(w - z.x) / 2, y}, IM_COL32(245, 238, 220, 255), t2.c_str());
+            if (!more.empty()) d->AddText(font, f2, {x, y + z.y + 5 * k}, IM_COL32(186, 200, 222, 255), more.c_str());
+            foot = y - 14 * k;
+        };
         for (auto& x : P.events.arr) {
             const EventStyle* st = eventStyle(x["kind"].s());
             float old = t - x["t"].f();
-            if (!st || st->rank < 1 || old < 0 || old > (st->rank > 5 ? 26 : 14)) continue;
+            if (!st || st->rank < 1 || (st->rank == 6 && go.rate > 0) || old < 0 || old > (st->rank > 5 ? 26 : 14)) continue;
             float r = st->rank * 3 - old;
             if (r > best) { best = r; e = &x; }
         }
-        if (e) {
-            const EventStyle* st = eventStyle((*e)["kind"].s());
-            std::string t2 = std::string(st->icon) + "  " + (*e)["text"].s();
-            float fs = 20 * k;
-            ImVec2 z = bold->CalcTextSizeA(fs, FLT_MAX, 0, t2.c_str());
-            float x = (w - z.x) / 2, y = h - (movie ? 90 : 205) * k;
-            d->AddRectFilled({x - 16 * k, y - 8 * k}, {x + z.x + 16 * k, y + z.y + 8 * k}, IM_COL32(8, 12, 20, 170), 8 * k);
-            d->AddText(bold, fs, {x, y}, IM_COL32(245, 238, 220, 255), t2.c_str());
+        if (e) say(std::string(eventStyle((*e)["kind"].s())->icon) + "  " + (*e)["text"].s(), causeOf(*e));
+        if (go.rate > 0) {
+            const Json* q = nullptr;                                                  // この極移動の記録
+            for (auto& x : P.events.arr) if (x["kind"].s() == "tpw" && x["t"].f() <= t + 1 && x["t"].f() > t - go.my - 12) q = &x;
+            say(fmt("%s  真の極移動　%.1f度/百万年（%.0f万年で%.0f度）", eventStyle("tpw")->icon, go.rate, go.my * 100, go.deg), q ? causeOf(*q) : Cause());
         }
     }
 }

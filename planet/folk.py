@@ -331,7 +331,8 @@ class Folk:
                 if g.random() < r / (1 + r):
                     win.append(int(s))
             c = c[(W.own[c] >= W.S) | np.isin(W.own[c], win)]
-            W.event(y, "侵入", b=int(hit[0]) if len(hit) else -1, cell=t, val=e, size=int(20 + n * 3))
+            hint = "草原の民がまとまって攻め込んだ" + (f"。農耕の国々が乱れていた（不穏な国 {weak:.0%}）" if weak > 0.1 else "") + "。時期は乱数"
+            W.event(y, "侵入", b=int(hit[0]) if len(hit) else -1, cell=t, val=e, size=int(20 + n * 3), hint=hint)
             if len(c) < 4:
                 continue
             m = np.clip(H / len(c) / np.maximum(N[c], 1), 0.05, 0.25)
@@ -360,7 +361,7 @@ class Folk:
                 if W.faith.sf[s] != W.faith.f[top]:                               # もとの土地の教えを持ちこむ
                     W.faith.set(s, W.faith.f[top], y)
                 W.wars.men[s] = H * 0.2
-                W.event(y, "大移動", s, cell=t, val=e, size=int(40 + n * 4 + size))
+                W.event(y, "大移動", s, cell=t, val=e, size=int(40 + n * 4 + size), hint=hint)
         W.n = np.bincount(W.own[(W.own >= 0) & (W.own < W.S)], minlength=W.S)
 
     def tongues(self):

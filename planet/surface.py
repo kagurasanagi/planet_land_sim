@@ -26,7 +26,7 @@ R_M = R_KM * 1000.0
 
 @dataclass
 class SurfaceParams:
-    k_river: float = 0.28e-6          # K（m=0.5、降水1m/年、基準の岩）。種1〜3の長い平均の陸の高さに合わせた。どの格子でも同じ値を使う
+    k_river: float = 0.6e-6           # K（m=0.5、降水1m/年、基準の岩）。今の地球の地形で、川の土砂が過去5.4億年の平均（年50億トン）と氷河期の平均（年114億トン）の間になる値（earth_plates.py の river_load）。どの格子でも同じ値を使う
     valley: float = 0.70             # マスより細かい谷の高低差の係数（川の網目を4つの格子で比べて決めた。tests/test_surface.py）
     head_km: float = 1.0             # 川の始まる、斜面の長さ km（これより細かい所は斜面とみなす。自分で決めた値）
     k_ice: float = 2.0               # 氷河の侵食されやすさ（河川に対する倍率。Hergarten 2021 の例と同じ）
@@ -254,16 +254,20 @@ def k_coastdist(pos: wp.array(dtype=wp.vec3), nb: wp.array2d(dtype=wp.int32), a:
 def k_marine(z: wp.array(dtype=wp.float32), base: wp.array(dtype=wp.int32), nb: wp.array2d(dtype=wp.int32),
              pos: wp.array(dtype=wp.vec3), area: wp.array(dtype=wp.float32), dist: wp.array(dtype=wp.float32),
              s0: wp.array(dtype=wp.float32), s1: wp.array(dtype=wp.float32), dep: wp.array(dtype=wp.float32),
-             to: wp.array(dtype=wp.int32), sea: wp.float32, slope: wp.float32, phi: wp.float32, fall: wp.float32):
-    """土砂を1マス先へ。置ける量だけ置いて、残りは低い方へ流す。"""
+             new: wp.array(dtype=wp.float32), to: wp.array(dtype=wp.int32), sea: wp.float32, slope: wp.float32,
+             phi: wp.float32, fall: wp.float32):
+    """土砂を1マス先へ。置ける量だけ置いて、残りは低い方へ流す。
+
+    dep は隣のマスも読むので、書く先は new に分ける（同じ配列に書くと、計算の順番で結果が変わる）。"""
     c = wp.tid()
+    new[c] = dep[c]
     to[c] = -1
     s1[c] = 0.0
     s = s0[c]
     if s <= 0.0:
         return
     if base[c] == 0:
-        dep[c] = dep[c] + s / area[c]
+        new[c] = dep[c] + s / area[c]
         return
     h = z[c] + dep[c] * phi
     top = sea - 12.0 - slope * dist[c]                 # 大陸棚の面（波で均される深さ）
@@ -284,7 +288,7 @@ def k_marine(z: wp.array(dtype=wp.float32), base: wp.array(dtype=wp.int32), nb: 
     put = wp.min(s / area[c], room / phi)
     if h < sea - 1500.0:                               # 深海: 少しずつ落としながら遠くへ広がる
         put = wp.min(wp.min(put, s * fall / area[c]), 250.0)
-    dep[c] = dep[c] + put
+    new[c] = dep[c] + put
     s1[c] = wp.max(s - put * area[c], 0.0)
     to[c] = b
 
@@ -368,7 +372,7 @@ class Surface:
         self.area = self.flow.area_km2
         self.acc = None
         (self.runoff, self.ice, self.temp, self.q, self.qi, self.kq, self.ga, self.z1, self.z2, self.qs, self.dz,
-         self.mar, self.dep, self.t0, self.t1, self.t2, self.gam, self.zs) = (m.zeros() for _ in range(18))
+         self.mar, self.dep, self.dep2, self.t0, self.t1, self.t2, self.gam, self.zs) = (m.zeros() for _ in range(19))
         self.to = m.zeros(wp.int32)
         self.lat = m.array(m.lat)
         self.budget = {}
@@ -453,8 +457,9 @@ class Surface:
         self.dep.zero_()
         self._run(k_carb, [z, base, self.temp, sea, P.carbonate, dt, self.lat, self.dep, phi_sea])
         for _ in range(marine_iters):
-            self._run(k_marine, [z, base, m.nb, m.pos, self.area, dist, self.mar, s1, self.dep, self.to, sea,
+            self._run(k_marine, [z, base, m.nb, m.pos, self.area, dist, self.mar, s1, self.dep, self.dep2, self.to, sea,
                                  P.shelf_slope, phi_sea, 1.0 - np.exp(-m.dx_km / P.fan_km)])
+            self.dep, self.dep2 = self.dep2, self.dep
             self._run(k_marine_move, [m.nb, self.to, s1, self.mar])
         # まだ運ばれている途中の分は、海の中に薄く広げる
         tot = wp.zeros(2, dtype=wp.int64, device=DEV)

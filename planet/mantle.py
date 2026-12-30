@@ -10,6 +10,7 @@
      どちらの熱もマントルの場所ごとに持つので、大陸が動けば熱は置いていかれ、同じ所にとどまればたまる
   3. 重さの偏りから慣性モーメントを求める。流れが地表と核の境をへこませる分も入れる（Ricard et al. 1993）
   4. 同じ重さの偏りが起こす流れから、プレートの底を引く力を求める（Conrad & Lithgow-Bertelloni 2002 の slab suction）
+     プレートが動くときのマントルの抵抗も、同じ粘性の層から求める。大きく広がった動きほど、抵抗は小さい（PlateDrag）
   5. 自転軸は、慣性モーメントが最大になる向きを追いかける。赤道のふくらみが直るのに時間がかかるので、すぐには
      追いつけない（Ricard et al. 1993、Cambiotti et al. 2011 の式7・8）
 計算はマントルに固定した座標で行う。R がマントルの座標から、自転軸を z とする座標への回転。
@@ -40,6 +41,7 @@ class MantleParams:
     eta_low: float = 30.0
     eta: float = 4e20               # 上部マントルの粘性 Pa s（氷床がとけた後の地面の戻りから 2〜7e20。Kaufmann & Lambeck 2000, 2002）
     bulge_time: float = 0.030       # 上部マントルの粘性が 1e21 のときの、ふくらみが直る時間 Myr（粘性に比例する）
+    deep: float = 0.25              # 深い板の重さのうち、プレートを引く力として伝わる割合（今の地球のプレートの速さと向きに合わせた）
     v_up: float = 70.0              # 板の沈む速さ km/Myr。上部マントル（下部の4.4倍）
     v_low: float = 16.0             # 下部マントル（同上）
     hot_mass: float = 1.2e7         # 底の熱い塊の、軽さの上限 kg/m2（厚さ800km × 15kg/m3。自分で決めた値）
@@ -129,24 +131,38 @@ def advance(n, I, dt, t_bulge):
 
 # ---- マントルの流れがプレートの底を引く力 -----------------------------------
 @functools.lru_cache(maxsize=8)
-def traction(eta_low, eta, soft, lmax=12):
-    """深さ・次数ごとの、1 kg/m2 の重さがプレートの底を引く強さ Pa。
-
-    まず表を止めて、流れが表を引く力を解く（Ricard & Vigny 1989 の考え方）。実際には、プレートのすぐ下に軟らかい層があり、
-    深い流れはその下ですべる。深いマントルの抵抗 D と軟らかい層の抵抗 soft（Pa s/m）が直列なので、伝わる力は soft / (soft + D) 倍。"""
+def traction(eta_low, lmax=12):
+    """深さ・次数ごとの、1 kg/m2 の重さがプレートの底を引く強さ Pa。表を止めて、流れが表を引く力を解く（Ricard & Vigny 1989 の考え方）。"""
     d = np.linspace(0, (A - C) / 1e3, 30)
     out = np.zeros((lmax + 1, len(d)))
     vis = 1e21
     for l in range(1, lmax + 1):
         full = _prop(l, C, A, 1.0, eta_low)
-        vh, sc = np.linalg.solve(full[:2, 1:3], [0, 1.0])          # 表だけを横に 1 で動かしたときの抵抗
-        D = (full[3, 1] * vh + full[3, 2] * sc) * eta / A
         for i, x in enumerate(d):
             rs = max(A - x * 1e3, C)
             up = _prop(l, rs, A, 1.0, eta_low) @ np.array([0, 0, rs * G0 / vis, 0])
             vh, sc = np.linalg.solve(full[:2, 1:3], -up[:2])       # 表では縦にも横にも動かない
-            out[l, i] = (full[3, 1] * vh + full[3, 2] * sc + up[3]) * vis / A * soft / (soft + D)
+            out[l, i] = (full[3, 1] * vh + full[3, 2] * sc + up[3]) * vis / A
     return d, out
+
+
+def resist(eta_low, eta, lmax):
+    """表を次数 l の形で動かしたときの、マントルの抵抗 Pa s/m。[集まる・離れる動き, ねじれる動き]（それぞれ次数 0〜lmax）。
+
+    次数の小さい（大きく広がった）動きほど、流れが深くまで素直に回るので、面積あたりの抵抗が小さい。"""
+    pol, tor = np.zeros(lmax + 1), np.zeros(lmax + 1)
+    for l in range(1, lmax + 1):
+        f = _prop(l, C, A, 1.0, eta_low)
+        vh, sc = np.linalg.solve(f[:2, 1:3], [0, 1.0])              # 表だけを横に 1 で動かす
+        pol[l] = (f[3, 1] * vh + f[3, 2] * sc) * eta / A
+        w, t = 1.0, 0.0                                             # 速さ w = a r^l + b r^-(l+1) と、t = r × 応力。核との境ではすべる
+        for r0, r1, e in ((C, A - 670e3, eta_low), (A - 670e3, A, 1.0)):
+            a, b = np.linalg.solve([[1, 1], [e * (l - 1), -e * (l + 2)]], [w, t])
+            q = r1 / r0
+            w, t = a * q ** l + b * q ** -(l + 1), e * ((l - 1) * a * q ** l - (l + 2) * b * q ** -(l + 1))
+        tor[l] = t / w * eta / A
+    tor[1] = pol[1]     # 全プレートがそろって回る動き。層だけの計算では抵抗が0になり決まらないので、次数1のもう一方と同じとする（自分で決めた値）
+    return pol, tor
 
 
 def harmonics(x, lmax=12):
@@ -160,6 +176,45 @@ def harmonics(x, lmax=12):
             cols.append(np.sqrt(4 * np.pi) * (y.real if m >= 0 else y.imag) * (np.sqrt(2) if m else 1))
             deg.append(l)
     return np.stack(cols, 1), np.array(deg)
+
+
+def slopes(x, lmax=12):
+    """球面調和関数、次数、傾き（点 × 関数 × 3）。"""
+    Y, deg = harmonics(x, lmax)
+    e1 = np.cross(x, np.where(np.abs(x[:, 2:]) < 0.9, [[0, 0, 1.0]], [[1.0, 0, 0]]))
+    e1 /= np.linalg.norm(e1, axis=1, keepdims=True)
+    G = np.zeros(Y.shape + (3,), np.float32)
+    for e in (e1, np.cross(x, e1)):
+        q = [harmonics((x + h * e) / np.sqrt(1 + h * h), lmax)[0] for h in (1e-3, -1e-3)]
+        G += (((q[0] - q[1]) / 2e-3)[:, :, None] * e[:, None, :]).astype(np.float32)
+    return Y, deg, G
+
+
+class PlateDrag:
+    """プレートごとの、マントルの抵抗。
+
+    抵抗を面積だけで決めると、大きなプレートや、広い範囲がそろった動きを止めすぎる。そこで、プレートの動きを球面調和関数に分け、
+    次数ごとの抵抗（resist）をかけて、トルクに直す（Hager & O'Connell 1981 の考え方）。次数20（幅約2000km）まで数える。"""
+    def __init__(self, mesh, eta_low, eta, unit, lmax=20, f=16):
+        g = get_mesh(f)
+        x = g.pos_np.astype(np.float64)
+        tri, wt = g.locate(mesh.pos_np)
+        self.n, self.at = g.n, tri[np.arange(mesh.n), wt.argmax(1)]
+        self.area = mesh.area_np / mesh.area_np.mean()
+        _, deg, G = slopes(x, lmax)
+        self.turn, self.slope = (np.ascontiguousarray(B.reshape(g.n, -1).T, np.float32) for B in (np.cross(x[:, None, :], G), G))
+        pol, tor = resist(eta_low, eta, lmax)
+        k = 1 / (deg * (deg + 1.0)) / mesh.n / unit
+        self.pol, self.tor = pol[deg] * k, tor[deg] * k
+
+    def matrix(self, plate, ids):
+        """plate: マスごとのプレート番号、ids: 数えるプレート。返り値は (3k, 3k) で、回転の速さをかけるとトルクになる。"""
+        k, n = len(ids), self.n
+        no = np.zeros(ids.max() + 1, np.int64)
+        no[ids] = np.arange(k)
+        Q = np.bincount(no[plate] * n + self.at, self.area, k * n).reshape(k, n).astype(np.float32)      # 粗いマスごとの、各プレートの面積
+        a, b = ((B @ Q.T).T.reshape(k, -1, 3).transpose(0, 2, 1).reshape(3 * k, -1).astype(np.float64) for B in (self.turn, self.slope))
+        return (a * self.pol) @ a.T + (b * self.tor) @ b.T
 
 
 class Mantle:
@@ -177,13 +232,8 @@ class Mantle:
         self.lag = np.outer([0, 0, 1.0], [0, 0, 1.0])   # いまの固い地球のふくらみの向き
         self.area = self.m.area_np / self.m.area_np.sum() * 4 * np.pi * A ** 2
         # 流れの向きを求めるための、球面調和関数とその傾き
-        self.Y, self.deg = harmonics(self.x)
-        e1 = np.cross(self.x, np.where(np.abs(self.x[:, 2:]) < 0.9, [[0, 0, 1.0]], [[1.0, 0, 0]]))
-        e1 /= np.linalg.norm(e1, axis=1, keepdims=True)
-        self.dY = np.zeros((3,) + self.Y.shape, np.float32)
-        for e in (e1, np.cross(self.x, e1)):
-            q = [harmonics((self.x + h * e) / np.sqrt(1 + h * h))[0] for h in (1e-3, -1e-3)]
-            self.dY += (e.T[:, :, None] * ((q[0] - q[1]) / 2e-3)[None]).astype(np.float32)
+        self.Y, self.deg, G = slopes(self.x)
+        self.dY = np.ascontiguousarray(G.transpose(2, 0, 1))
         g = np.exp((self.x @ self.x.T - 1) / (1 - np.cos(np.deg2rad(18.0))))
         self.blur = g / g.sum(1, keepdims=True)
 
@@ -242,12 +292,18 @@ class Mantle:
         self.track.append((t + dt, n1))
         return S
 
-    def pull(self, t, soft):
+    def slabs_since(self, t, since):
+        """since より後に沈んだ板だけによる慣性モーメント。"""
+        d, k = _table(self.par.eta_lith, self.par.eta_low)
+        s = [(self.depth(np.array(t - a)), m) for a, m in self.slab if a >= since]
+        return tensor(self.x, sum(np.interp(z, d, k) * m for z, m in s)) if s else np.zeros((3, 3))
+
+    def pull(self, t):
         """下部マントルに沈んだ板と熱い塊が、プレートの底を引く力 Pa（マントルの座標、マス目ごとのベクトル）。
 
         上部マントルの板の重さは、海溝でプレートを引く力としてすでに入っているので数えない。"""
         p = self.par
-        d, K = traction(p.eta_low, p.eta, soft)
+        d, K = traction(p.eta_low)
         mean = lambda v: self.Y.T @ (v * (self.area / self.area.sum())[:, None])
         a = mean(-p.hot_mass * self.hot[:, None])[:, 0] * K[self.deg, np.searchsorted(d, p.hot_depth)]
         if self.slab:
@@ -256,7 +312,7 @@ class Mantle:
             if len(i):
                 k = np.stack([np.interp(dep[i], d, K[l]) for l in range(len(K))])
                 a += (mean(np.stack([self.slab[j][1] for j in i], 1) / self.area[:, None]) * k[self.deg]).sum(1)
-        return -(self.dY @ a.astype(np.float32)).T.astype(np.float64)
+        return -p.deep * (self.dY @ a.astype(np.float32)).T.astype(np.float64)
 
     def view(self, *fields, f=32):
         """マントルの座標の場を、自転軸の座標の格子 f に写す。ベクトルは向きも回す。"""
