@@ -1263,11 +1263,40 @@ class Tectonics:
         if self.rng.random() < 0.05 * dt * want:
             plate = self.plate.numpy() if plate is None else plate
             changed |= self.start_subduction(plate, float(want))
-        if changed or self.step_no % 5 == 0:
+        docked = False
+        if ((cc > 0) & (v > 0)).any():
+            docked, plate = self.dock(self.plate.numpy() if plate is None else plate)
+        if changed or docked or self.step_no % 5 == 0:
             plate = self.plate.numpy() if plate is None else plate
-            self._set_plate(self.tidy(plate))
+            self._set_plate(self.tidy(plate) if changed or self.step_no % 5 == 0 else plate)
             self.resample()
             self._upload_plates()
+
+    def dock(self, plate):
+        """海のプレートに乗ってきた小さな大陸のかけらを、ぶつかった大陸に付け加える（付加体。北米の西部など）。
+
+        プレートの合体には 1000km を超える接触が要るので、それより小さなかけら（直径1000kmの円より狭いもの）だけを移す。
+        移さないと、かけらが止まらずに大陸の中へ進み、後ろに細長い海を残す。返り値は (移したか, プレート)"""
+        m, k = self.m, self.kind.numpy() == 1
+        nb = m.nb_np
+        lab = self._components(np.where(k, plate + 1, 0))
+        area = np.bincount(lab, m.area_np * k)
+        small = (area[lab] < np.pi * (500.0 / R_KM) ** 2) & k
+        c = np.flatnonzero(small)
+        q = nb[c]
+        a, b = plate[c][:, None], plate[q]
+        v = (np.cross(self.w[a] - self.w[b], m.pos_np[c][:, None]) * (m.pos_np[q] - m.pos_np[c][:, None])).sum(2) * R_KM / m.dx
+        hit = (q >= 0) & (a != b) & k[q] & (v > 0) & (area[lab[q]] > area[lab[c]][:, None])
+        i, j = np.nonzero(hit)
+        if len(i) == 0:
+            return False, plate
+        plate = plate.copy()
+        votes = np.zeros((lab.max() + 1, NP), np.int32)
+        np.add.at(votes, (lab[c[i]], b[i, j]), 1)              # いちばん長く接している相手へ
+        to = np.where(votes.any(1), votes.argmax(1), -1)[lab]
+        go = small & (to >= 0)
+        plate[go] = to[go]
+        return True, plate
 
     def _split(self, plate, p, side):
         """プレート p のうち side が True の部分を新しいプレートにする。"""

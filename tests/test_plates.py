@@ -146,3 +146,27 @@ def test_check_options_reach_the_model():
     assert np.abs(a.w - b.w).max() > 0
     with pytest.raises(ValueError):
         make_tectonics(32, 1, 10.0, run_in=0, tune=dict(nothing=1.0))
+
+
+def test_small_terranes_join_the_continent_they_hit():
+    """海のプレートに乗った小さな大陸は、ぶつかった大陸に付く。離れていくとき、大きいとき、触れていないときは、そのまま。"""
+    T = Tectonics(TectParams(f=32, seed=1))
+    m, x = T.m, T.m.pos_np
+    lon, lat = np.arctan2(x[:, 1], x[:, 0]) * R_KM, np.arcsin(x[:, 2]) * R_KM
+    plate = np.where(lon > 0, 1, 0).astype(np.int32)                       # 東が大陸の側（1）、西が海の側（0）
+    big = (lon > 0) & (lon < 5000) & (np.abs(lat) < 3000)
+
+    def hit(half, gap=0.0, speed=50.0):
+        piece = (lon <= -gap) & (lon > -gap - 2 * half) & (np.abs(lat) < half)
+        T.kind.assign((big | piece).astype(np.int32))
+        T.w[:] = 0
+        T.w[0] = [0, 0, speed / R_KM]                                      # 海のプレートが東へ動く
+        moved, p = T.dock(plate.copy())
+        rest = ~piece
+        assert (p[rest] == plate[rest]).all()
+        return moved, piece, p
+    moved, piece, p = hit(350)
+    assert moved and (p[piece] == 1).all()
+    for a in (dict(half=350, speed=-50.0), dict(half=1200), dict(half=350, gap=800.0)):
+        moved, piece, p = hit(**a)
+        assert not moved and (p[piece] == 0).all()
