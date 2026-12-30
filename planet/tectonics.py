@@ -52,7 +52,7 @@ class TectParams:
     cont_frac: float = 0.40          # 大陸地殻の面積（大陸棚を含む。地球は約40%）
     crust_km: float = 34.3           # 大陸地殻の平均の厚さ km（堆積物を含む）。地球の体積 72億km3 ÷ 広さ 2.10億km2（Cogley 1984、要旨と表の引用だけ確認）
     water_km3: float = 1.362e9       # 海水と、氷床になっている水の合計（地球と同じ）
-    slab_c: float = 0.15             # スラブの重さのうち、プレートを引く割合（今の地球のプレートの速さ・向き・縮む面積に合わせた。Clennett 2023 は 0.2-0.25）
+    slab_c: float = 0.18             # スラブの重さのうち、プレートを引く割合（今の地球のプレートの速さ・向き・縮む面積に合わせた。Clennett 2023 は 0.2-0.25）
     suction: float = 0.25            # 上側プレートが海溝へ引かれる力（スラブの引きに対する比）
     friction: float = 1.2e12         # 境界のこすれ合い N/m（62 km/Myr のとき。沈み込み帯の面の摩擦 7〜15 MPa × 幅100〜150km。Lamb 2006）
     collide: float = 8e12            # 大陸の衝突の抵抗 N/m（45 km/Myr、両側の地殻の厚さの和が 105km のとき。インドとチベットの見積もり 7〜10e12）
@@ -63,6 +63,7 @@ class TectParams:
     back_km: float = 230.0           # 縮んで厚くなる所の幅
     eat: float = 35.0                # 海溝で大陸の縁が削り取られる量。海溝1kmあたり km3/Myr（収束 50 km/Myr のとき）
     keep_sed: float = 0.50           # 沈み込む海底の堆積物のうち、上側のプレートに付け加わる割合
+    start: float = 0.25              # 大陸の縁で沈み込みが始まるとき、はじめにぶら下がっている板の量（いっぱいに沈んだ板に対する比。自分で決めた値）
     sink: float = 0.30               # 大陸どうしの衝突で、縮んだ地殻のうちマントルへ沈んで失われる割合（ヒマラヤ、ザグロスなどで3割以上。Zhu et al. 2024）
     crust_flow: float = 55.0         # これより厚い地殻は下部が流れて広がる km（アルプスやザグロスの 50〜55km は保たれ、チベットは高原になる）
     smear: float = 10.0              # 地殻の厚さの凸凹がならされる速さ km2/Myr（3億年で約80kmの幅。大西洋の縁は約2億年たっても薄いままなので、小さくした）
@@ -464,7 +465,7 @@ def k_torque(pos: wp.array(dtype=wp.vec3), nb: wp.array2d(dtype=wp.int32), area:
              plate: wp.array(dtype=wp.int32), kind: wp.array(dtype=wp.int32), age: wp.array(dtype=wp.float32),
              hc: wp.array(dtype=wp.float32), pol: wp.array2d(dtype=wp.int32), w: wp.array(dtype=wp.vec3),
              mean_area: wp.float32, dx: wp.float32, sp: wp.float32, rp: wp.float32,
-             suction: wp.float32, fric: wp.float32, jam: wp.float32, young: wp.array2d(dtype=wp.float32), tow: wp.array(dtype=wp.vec3),
+             suction: wp.float32, fric: wp.float32, jam: wp.float32, young: wp.array2d(dtype=wp.float32), hang: wp.array(dtype=wp.float32), tow: wp.array(dtype=wp.vec3),
              t: wp.array2d(dtype=wp.int64), pair: wp.array2d(dtype=wp.int64), stat: wp.array2d(dtype=wp.int32)):
     """プレートを動かすトルクと、境界のこすれ合い。力の単位は UNIT。t: [トルク3, 広さ, 大陸の広さ]。"""
     c = wp.tid()
@@ -513,10 +514,10 @@ def k_torque(pos: wp.array(dtype=wp.vec3), nb: wp.array2d(dtype=wp.int32), area:
                 sub = 1
             elif pol[a, b] < 0:
                 sub = -1
-        if sub == 1:
-            f += d * (sp * wp.sqrt(wp.clamp(age[c], 0.0, 80.0) / 80.0) * on / SIDES)
+        if sub == 1:                                       # ぶら下がっている板の重さの分だけ引く
+            f += d * (hang[c] * sp * wp.sqrt(wp.clamp(age[c], 0.0, 80.0) / 80.0) * on / SIDES)
         elif sub == -1:
-            f += d * (suction * sp * wp.sqrt(wp.clamp(age[q], 0.0, 80.0) / 80.0) * on / SIDES)
+            f += d * (hang[q] * suction * sp * wp.sqrt(wp.clamp(age[q], 0.0, 80.0) / 80.0) * on / SIDES)
     f += g * (rp * ar)
     f += tangent(tow[c], x) * ar                           # 深い板が起こす流れが、底を引く
     add3(t, a, 0, wp.cross(x, f))
@@ -904,13 +905,48 @@ class Tectonics:
                                self.vn, self.nrm])
 
     # ---- プレートの速度 -------------------------------------------------
+    def hanging(self):
+        """マスごとの、ぶら下がっている板の割合 0〜1（長さ700km の板を1とする）。
+
+        付近の上部マントルに実際に沈んでいる板の重さを、沈み込める境目の長さで割る。沈んだ板のない境目は、近づいていても引かれない。"""
+        m, M = self.m, self.mantle
+        out = np.ones(m.n, np.float32)
+        have = M.hanging(self.t)
+        if have is None:                                       # 計算の始めは、どの海溝にも板がぶら下がっているとする
+            return m.array(out)
+        c, need = self.slab_edges()
+        tri, wt = M.m.locate(m.pos_np[c] @ M.R)
+        full = np.bincount(tri.ravel(), (wt * need[:, None]).ravel(), M.m.n)
+        p = np.clip(M.near(have) / np.maximum(M.near(full), 1e-9 * max(full.max(), 1.0)), 0, 1)
+        out[:] = 0
+        out[c] = (p[tri] * wt).sum(1)
+        return m.array(out)
+
+    def slab_edges(self, pair=None):
+        """沈み込める境目の海側のマスと、そこに 700km の板がぶら下がったときの重さ kg。pair: (沈む側, 上側) だけを数える。"""
+        m, plate = self.m, self.plate.numpy()
+        nb = m.nb_np
+        c = np.flatnonzero((plate[nb] != plate[:, None]).any(1))
+        kind, age = self.kind.numpy(), self.age.numpy()
+        q = nb[c]
+        a, b = plate[c][:, None], plate[q]
+        on = (q >= 0) & (a != b) & (kind[c] == 0)[:, None] & ((kind[q] == 1) | (self.pol[a, b] > 0))
+        v = (np.cross(self.w[a] - self.w[b], m.pos_np[c][:, None]) * (m.pos_np[q] - m.pos_np[c][:, None])).sum(2) * R_KM / m.dx
+        on &= (v > -12) & (self.young[a, b] <= 0)
+        if pair is not None:
+            on &= (a == pair[0]) & (b == pair[1])
+        n = on.sum(1)
+        i = n > 0
+        per = self.slab_kg / (4 * np.pi * R_KM ** 2 / m.n) * 700.0 * m.dx_km / SIDES
+        return c[i], per * n[i] * np.sqrt(np.clip(age[c[i]], 0, 80))
+
     def velocities(self, relax=None):
         P, m = self.par, self.m
         t = wp.zeros((NP, 5), dtype=wp.int64, device=DEV)
         pair = wp.zeros((NP * NP, 6), dtype=wp.int64, device=DEV)
         stat = wp.zeros((NP * NP, 5), dtype=wp.int32, device=DEV)
         self._run(k_torque, [m.pos, m.nb, m.area, self.plate, self.kind, self.age, self.hc, self.g_pol, self.g_w,
-                             4 * np.pi / m.n, m.dx, self.f_slab, self.f_ridge, P.suction, self.rub, self.jam, self.g_young, self.tow,
+                             4 * np.pi / m.n, m.dx, self.f_slab, self.f_ridge, P.suction, self.rub, self.jam, self.g_young, self.hanging(), self.tow,
                              t, pair, stat])
         t = t.numpy() / FX
         pair = pair.numpy().reshape(NP, NP, 6) / FX
@@ -1336,6 +1372,14 @@ class Tectonics:
         if q < 0:
             return False
         self.pol[q, p], self.pol[p, q] = 1, -1
+        old = self.plate.numpy()
+        self.plate.assign(plate.astype(np.int32))
+        c1, full = self.slab_edges((q, p))                       # 折れて沈んだ縁の重さ
+        self.plate.assign(old)
+        M = self.mantle
+        if len(c1):
+            tri, wt = M.m.locate(m.pos_np[c1] @ M.R)
+            M.slab.append((self.t, np.bincount(tri.ravel(), (wt * full[:, None]).ravel(), M.m.n) * self.par.start))
         self.note("trench", "沈み込みの開始（大陸縁）", x0, why=why.trench(float(age[c]), self.old_ocean, want), luck=why.CHANCE)
         return True
 

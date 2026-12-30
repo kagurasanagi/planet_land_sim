@@ -168,3 +168,16 @@ def test_pull_of_deep_slabs_balances_their_weight():
         slip, low = np.linalg.solve(full[:2, 1:3], -up[:2])
         top = (full[2, 1] * slip + full[2, 2] * low + up[2]) * vis / A
         assert top + 2 * out[1, i] - (C / A) ** 2 * low * vis / C == pytest.approx(G0, rel=1e-3)
+
+
+def test_hanging_slabs_do_not_depend_on_how_they_are_recorded():
+    """上部マントルにある板の重さは、1百万年ごとに記録しても5百万年ごとに記録しても同じ。古い板は数えない。"""
+    M = Mantle()
+    one = np.ones(M.m.n)
+    out = []
+    for step in (1.0, 5.0):
+        M.slab = [(t, one * step) for t in np.arange(-40.0, 0.0, step)]
+        out.append(M.hanging(0.0)[0])
+    assert out[0] == pytest.approx(670 / M.par.v_slow, rel=1e-6) and out[1] == pytest.approx(out[0], rel=1e-6)
+    M.slab = [(-5.0, one)]
+    assert M.hanging(0.0) is None                              # 記録が足りない

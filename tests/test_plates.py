@@ -90,6 +90,20 @@ def test_earth_plates_move_like_the_real_ones():
     assert s["sea"] == pytest.approx(s["sea_real"], rel=0.25)
 
 
+def test_only_sunken_slabs_pull_plates():
+    """沈み込める境目でも、その場所に板が沈んでいなければ引かれない。引く力の合計は、実際に沈んでいる板の重さを超えない。"""
+    T = Tectonics(TectParams(f=32, seed=4))
+    assert (T.hanging().numpy() == 1).all()                    # 計算の始め
+    while T.t < 100:                                           # 沈み込みが一巡して落ち着くまで
+        T.step()
+    c, full = T.slab_edges()
+    h = T.hanging().numpy()
+    assert 0.2 < np.average(h[c], weights=full) < 1 and h.min() >= 0 and h.max() < 1 + 1e-5
+    assert (h[c] * full).sum() < 1.1 * T.mantle.hanging(T.t).sum()
+    T.mantle.slab = [(t - 60, w) for t, w in T.mantle.slab]     # すべての板が、深くへ落ちたあと
+    assert np.abs(T.hanging().numpy()).max() == 0
+
+
 def test_crust_smoothing_does_not_depend_on_grid():
     """地殻の凸凹のならされ方は、マスの大きさによらない。3億年で、幅の2乗が 2 × 拡散係数 × 時間 だけ増える（1方向あたり）。"""
     grew = []

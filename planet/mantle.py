@@ -41,8 +41,9 @@ class MantleParams:
     eta_low: float = 30.0
     eta: float = 4e20               # 上部マントルの粘性 Pa s（氷床がとけた後の地面の戻りから 2〜7e20。Kaufmann & Lambeck 2000, 2002）
     bulge_time: float = 0.030       # 上部マントルの粘性が 1e21 のときの、ふくらみが直る時間 Myr（粘性に比例する）
-    deep: float = 0.16              # 深い板の重さのうち、プレートを引く力として伝わる割合（今の地球のプレートの速さと向きに合わせた）
+    deep: float = 0.14              # 深い板の重さのうち、プレートを引く力として伝わる割合（今の地球のプレートの速さと向きに合わせた）
     v_up: float = 70.0              # 板の沈む速さ km/Myr。上部マントル（下部の4.4倍）
+    v_slow: float = 20.0            # これより遅く沈み込む海溝では、板が 670km に届く前にちぎれるとする km/Myr（自分で決めた値）
     v_low: float = 16.0             # 下部マントル（同上）
     hot_mass: float = 1.2e7         # 底の熱い塊の、軽さの上限 kg/m2（厚さ800km × 15kg/m3。自分で決めた値）
     hot_time: float = 150.0         # 熱がたまる・冷える時間 Myr（自分で決めた値。Evans は数億年とする）
@@ -247,6 +248,24 @@ class Mantle:
         p = self.par
         t0 = 670.0 / p.v_up
         return np.where(age < t0, age * p.v_up, 670.0 + (age - t0) * p.v_low)
+
+    def hanging(self, t):
+        """上部マントルにぶら下がっている板の重さ kg（マントルのマス目ごと）。まだ記録が足りないときは None。
+
+        遅い海溝の板は、ゆっくり沈むので長く残る（小アンティル諸島は、遅いのに板が410kmより深くまで届いている）。そこで、v_slow の速さで
+        670km 沈むのにかかる時間までさかのぼって足す。速い海溝では多く数えすぎるが、使う側で「いっぱい」を上限にする。"""
+        t0 = 670.0 / self.par.v_slow
+        if not self.slab or self.slab[0][0] > t - t0:
+            return None
+        s = np.array([x for x, _ in self.slab if x > t - t0 - 30])
+        end = np.array([min(s[s > x], default=x) for x in s])           # 1つの記録は、次の記録までの間に沈んだ分
+        part = np.clip((end - (t - t0)) / np.maximum(end - s, 1e-9), 0, 1)
+        return sum((f * w for f, (_, w) in zip(part, self.slab[len(self.slab) - len(s):]) if f > 0), np.zeros(self.m.n))
+
+    def near(self, a):
+        """となりのマスとならす（標準偏差 約400km）。"""
+        nb = self.m.nb_np
+        return (a + np.where(nb >= 0, a[nb], 0).sum(1)) / 7.0
 
     def insulate(self, dt, cover):
         """大陸の下に熱をためる。cover: マントルのマス目ごとの、大陸に覆われているか（0か1）。
