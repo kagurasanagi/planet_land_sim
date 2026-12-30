@@ -30,6 +30,32 @@ def test_sediment_budget(temp):
         assert (s.qi.numpy() > 0).mean() > 0.2
 
 
+@pytest.mark.parametrize("deep", [-250.0, -5.0])     # 土砂でほぼ埋まる海と、あふれる海
+def test_closed_sea_keeps_its_sediment(deep):
+    """外洋から切り離された海に入った土砂は、その海を埋める。外へ出るのは、海面より上へあふれた分だけ。"""
+    from planet.mesh import R_KM
+    m = get_mesh(64)
+    d = np.arccos(np.clip(m.pos_np[:, 2], -1, 1)) * R_KM
+    sea, inner = d < 500, d < 1800
+    z = np.where(sea, deep, np.where(inner, 100 + d - 500, np.where(d < 2200, 1400 - 3 * (d - 1800), -4000.0))).astype(np.float32)
+    s = Surface(m, SurfaceParams(chem=0.0, carbonate=0.0, wind=0.0, wave=0.0, min_sea_km2=0.0))
+    full = lambda v: m.array(np.full(m.n, v, np.float32))
+    dz, dep = s.step(m.array(z), 0.0, 5e5, full(1.0), full(15.0), m.array(z), m.zeros(wp.vec3), full(1.0), full(0.0), ice_iters=2, marine_iters=40, wind_iters=2)
+    a, dz, dep = s.area.numpy().astype(np.float64), dz.numpy(), dep.numpy() - 2.0e-6 * 5e5
+    to = s.flow.rec.numpy()
+    to = np.where(to < 0, np.arange(m.n), to)
+    for _ in range(12):
+        to = to[to]                                    # 川の行き着く先
+    into, kept = -(dz * a)[(d < 2200) & ~sea & sea[to]].sum(), ((dep + dz) * a)[sea].sum()
+    lost, all_sea = -(dz * a)[(d < 2200) & ~sea].sum(), ((dep + dz) * a)[sea | (d >= 2200)].sum()
+    assert into > 0 and all_sea == pytest.approx(lost, rel=0.03)
+    assert (z + dep)[sea].max() < 10
+    if deep < -100:
+        assert kept == pytest.approx(into, rel=0.03)
+    else:
+        assert kept < 0.7 * into
+
+
 def island(f, depth=-4000.0, U=3e-5, steps=0, dt=2e6, valley=None):
     """一様に隆起する丸い大陸。落ち着いたあとの平均の高さと、1ステップの陸の変化を返す。"""
     from planet.mesh import R_KM

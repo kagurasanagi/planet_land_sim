@@ -41,7 +41,7 @@ class MantleParams:
     eta_low: float = 30.0
     eta: float = 4e20               # 上部マントルの粘性 Pa s（氷床がとけた後の地面の戻りから 2〜7e20。Kaufmann & Lambeck 2000, 2002）
     bulge_time: float = 0.030       # 上部マントルの粘性が 1e21 のときの、ふくらみが直る時間 Myr（粘性に比例する）
-    deep: float = 0.25              # 深い板の重さのうち、プレートを引く力として伝わる割合（今の地球のプレートの速さと向きに合わせた）
+    deep: float = 0.16              # 深い板の重さのうち、プレートを引く力として伝わる割合（今の地球のプレートの速さと向きに合わせた）
     v_up: float = 70.0              # 板の沈む速さ km/Myr。上部マントル（下部の4.4倍）
     v_low: float = 16.0             # 下部マントル（同上）
     hot_mass: float = 1.2e7         # 底の熱い塊の、軽さの上限 kg/m2（厚さ800km × 15kg/m3。自分で決めた値）
@@ -132,7 +132,9 @@ def advance(n, I, dt, t_bulge):
 # ---- マントルの流れがプレートの底を引く力 -----------------------------------
 @functools.lru_cache(maxsize=8)
 def traction(eta_low, lmax=12):
-    """深さ・次数ごとの、1 kg/m2 の重さがプレートの底を引く強さ Pa。表を止めて、流れが表を引く力を解く（Ricard & Vigny 1989 の考え方）。"""
+    """深さ・次数ごとの、1 kg/m2 の重さがプレートの底を引く強さ Pa。表を止めて、流れが表を引く力を解く（Ricard & Vigny 1989 の考え方）。
+
+    1 kg/m2 は、真上の地表の面積あたりで数える。深い所ほど球の面積が小さいので、その場所の面積あたりの重さは (A/rs)^2 倍になる。"""
     d = np.linspace(0, (A - C) / 1e3, 30)
     out = np.zeros((lmax + 1, len(d)))
     vis = 1e21
@@ -140,7 +142,7 @@ def traction(eta_low, lmax=12):
         full = _prop(l, C, A, 1.0, eta_low)
         for i, x in enumerate(d):
             rs = max(A - x * 1e3, C)
-            up = _prop(l, rs, A, 1.0, eta_low) @ np.array([0, 0, rs * G0 / vis, 0])
+            up = _prop(l, rs, A, 1.0, eta_low) @ np.array([0, 0, rs * G0 / vis * (A / rs) ** 2, 0])
             vh, sc = np.linalg.solve(full[:2, 1:3], -up[:2])       # 表では縦にも横にも動かない
             out[l, i] = (full[3, 1] * vh + full[3, 2] * sc + up[3]) * vis / A
     return d, out

@@ -17,7 +17,7 @@ import numpy as np
 import warp as wp
 
 from .flow import Flow
-from .label import drop_small
+from .label import drop_small, label
 from .mesh import DEV, R_KM, Mesh
 
 wp.set_module_options({"enable_backward": False})
@@ -38,6 +38,7 @@ class SurfaceParams:
     chem: float = 4.0e-6             # 化学的風化 m/年（降水1m/年、15℃）
     carbonate: float = 2.0e-5        # 石灰岩のたまり方 m/年
     min_sea_km2: float = 4.0e5       # これより小さく切り離された水域は湖とみなす
+    closed_km2: float = 1.0e7        # 外洋から切り離された、これより小さい海は、土砂が外へ出ずに中で積もり、埋まれば平野になる（自分で決めた値。地中海は約250万km2）
     shelf_slope: float = 0.5         # 大陸棚の傾き m/km
     fan_km: float = 185.0            # 深海へ流れ下る土砂の量が 1/e になる距離 km（自分で決めた値）
 
@@ -250,12 +251,15 @@ def k_coastdist(pos: wp.array(dtype=wp.vec3), nb: wp.array2d(dtype=wp.int32), a:
     b[c] = s
 
 
+PLAIN = 3.0                        # 埋まった海にできる平野の高さ m（自分で決めた値）
+
+
 @wp.kernel
 def k_marine(z: wp.array(dtype=wp.float32), base: wp.array(dtype=wp.int32), nb: wp.array2d(dtype=wp.int32),
              pos: wp.array(dtype=wp.vec3), area: wp.array(dtype=wp.float32), dist: wp.array(dtype=wp.float32),
              s0: wp.array(dtype=wp.float32), s1: wp.array(dtype=wp.float32), dep: wp.array(dtype=wp.float32),
              new: wp.array(dtype=wp.float32), to: wp.array(dtype=wp.int32), sea: wp.float32, slope: wp.float32,
-             phi: wp.float32, fall: wp.float32):
+             phi: wp.float32, fall: wp.float32, shut: wp.array(dtype=wp.int32)):
     """土砂を1マス先へ。置ける量だけ置いて、残りは低い方へ流す。
 
     dep は隣のマスも読むので、書く先は new に分ける（同じ配列に書くと、計算の順番で結果が変わる）。"""
@@ -271,6 +275,8 @@ def k_marine(z: wp.array(dtype=wp.float32), base: wp.array(dtype=wp.int32), nb: 
         return
     h = z[c] + dep[c] * phi
     top = sea - 12.0 - slope * dist[c]                 # 大陸棚の面（波で均される深さ）
+    if shut[c] >= 0:
+        top = sea + PLAIN                              # 閉じた海は、海面の上まで埋まる
     room = wp.max(top - h, 0.0)
     b = int(-1)
     lo = float(1.0e9)
@@ -374,6 +380,7 @@ class Surface:
         (self.runoff, self.ice, self.temp, self.q, self.qi, self.kq, self.ga, self.z1, self.z2, self.qs, self.dz,
          self.mar, self.dep, self.dep2, self.t0, self.t1, self.t2, self.gam, self.zs) = (m.zeros() for _ in range(19))
         self.to = m.zeros(wp.int32)
+        self.room = m.zeros()
         self.lat = m.array(m.lat)
         self.budget = {}
 
@@ -455,16 +462,21 @@ class Surface:
             a, b = b, a
         dist, s1 = a, b
         self.dep.zero_()
+        shut, seas = self.closed_seas()
         self._run(k_carb, [z, base, self.temp, sea, P.carbonate, dt, self.lat, self.dep, phi_sea])
         for _ in range(marine_iters):
             self._run(k_marine, [z, base, m.nb, m.pos, self.area, dist, self.mar, s1, self.dep, self.dep2, self.to, sea,
-                                 P.shelf_slope, phi_sea, 1.0 - np.exp(-m.dx_km / P.fan_km)])
+                                 P.shelf_slope, phi_sea, 1.0 - np.exp(-m.dx_km / P.fan_km), shut])
             self.dep, self.dep2 = self.dep2, self.dep
             self._run(k_marine_move, [m.nb, self.to, s1, self.mar])
-        # まだ運ばれている途中の分は、海の中に薄く広げる
-        tot = wp.zeros(2, dtype=wp.int64, device=DEV)
-        self._run(k_rest, [z, base, self.mar, self.area, sea, phi_sea, self.dep, tot])
+        # まだ運ばれている途中の分は、海の中に薄く広げる。閉じた海の分はその中に積み、あふれた分だけを外洋へ出す
+        tot, pond = wp.zeros(2, dtype=wp.int64, device=DEV), wp.zeros((max(seas, 1), 2), dtype=wp.float64, device=DEV)
+        self._run(k_rest, [z, base, self.mar, self.area, sea, phi_sea, self.dep, tot, shut, self.room, pond])
         left, deep = tot.numpy() / 1024.0
+        if seas:
+            have, room = pond.numpy().T
+            left += np.maximum(have - room, 0).sum()
+            self._run(k_pond, [shut, self.room, wp.array(np.minimum(have / np.maximum(room, 1e-9), 1).astype(np.float32), dtype=wp.float32, device=DEV), self.dep])
         if deep > 0:
             self._run(k_blanket, [z, base, sea, float(left / deep), self.dep])
         a, b = self.dep, s1
@@ -473,6 +485,17 @@ class Surface:
             a, b = b, a
         wp.copy(self.t1, a)
         return self.dz, self.t1
+
+    def closed_seas(self):
+        """外洋から切り離された海の番号（それ以外は -1）と、その数。"""
+        m, base = self.m, self.base.numpy()
+        lab = label(m, self.base).numpy()
+        size = np.bincount(lab[base != 0], self.area.numpy()[base != 0], m.n)
+        ids = np.flatnonzero((size > 0) & (size < self.par.closed_km2))
+        ids = ids[ids != size.argmax()]
+        no = np.full(m.n, -1, np.int32)
+        no[ids] = np.arange(len(ids))
+        return m.array(np.where(base != 0, no[lab], -1).astype(np.int32), wp.int32), len(ids)
 
     def denudation(self, dt):
         """陸の平均の削剥 mm/年 と、海へ出る土砂 km3/年。"""
@@ -485,10 +508,15 @@ class Surface:
 @wp.kernel
 def k_rest(z: wp.array(dtype=wp.float32), base: wp.array(dtype=wp.int32), mar: wp.array(dtype=wp.float32),
            area: wp.array(dtype=wp.float32), sea: wp.float32, phi: wp.float32, dep: wp.array(dtype=wp.float32),
-           tot: wp.array(dtype=wp.int64)):
-    """まだ運ばれている途中の土砂。水面の下に収まる分だけ置き、残りは濁った水として沖へ出す。"""
+           tot: wp.array(dtype=wp.int64), shut: wp.array(dtype=wp.int32), room: wp.array(dtype=wp.float32), pond: wp.array2d(dtype=wp.float64)):
+    """まだ運ばれている途中の土砂。水面の下に収まる分だけ置き、残りは濁った水として沖へ出す。閉じた海では、海ごとに集計する（k_pond で中に積む）。"""
     c = wp.tid()
     if base[c] == 0:
+        return
+    if shut[c] >= 0:
+        room[c] = wp.max(sea + PLAIN - z[c] - dep[c] * phi, 0.0) / phi
+        wp.atomic_add(pond, shut[c], 0, wp.float64(mar[c]))
+        wp.atomic_add(pond, shut[c], 1, wp.float64(room[c] * area[c]))
         return
     s = mar[c] / area[c]
     put = wp.min(s, wp.max(sea - 5.0 - z[c] - dep[c] * phi, 0.0) / phi)
@@ -497,6 +525,14 @@ def k_rest(z: wp.array(dtype=wp.float32), base: wp.array(dtype=wp.int32), mar: w
     wp.atomic_add(tot, 0, wp.int64((s - put) * area[c] * 1024.0))
     if z[c] < sea - 2000.0:
         wp.atomic_add(tot, 1, wp.int64(area[c] * 1024.0))
+
+
+@wp.kernel
+def k_pond(shut: wp.array(dtype=wp.int32), room: wp.array(dtype=wp.float32), share: wp.array(dtype=wp.float32), dep: wp.array(dtype=wp.float32)):
+    """閉じた海に残った土砂を、深い所ほど厚く積む。"""
+    c = wp.tid()
+    if shut[c] >= 0:
+        dep[c] = dep[c] + share[shut[c]] * room[c]
 
 
 @wp.kernel

@@ -155,3 +155,16 @@ def test_plate_drag_is_a_real_resistance():
         assert np.ptp(r) < 0.06 * np.mean(r)
         per.append(np.mean(r))
     assert per[1] < 0.8 * per[0]
+
+
+def test_pull_of_deep_slabs_balances_their_weight():
+    """深く沈んだ重さと、地表・核の境で支える力が釣り合う（次数1）。深い所の面積の縮みを数え忘れると合わない。"""
+    from planet.mantle import A, C, G0, _prop, traction
+    d, out = traction(30.0)
+    full, vis = _prop(1, C, A, 1.0, 30.0), 1e21
+    for i in (5, 15, 29):
+        rs = max(A - d[i] * 1e3, C)
+        up = _prop(1, rs, A, 1.0, 30.0) @ [0, 0, rs * G0 / vis * (A / rs) ** 2, 0]      # 地表の面積あたり 1 kg/m2
+        slip, low = np.linalg.solve(full[:2, 1:3], -up[:2])
+        top = (full[2, 1] * slip + full[2, 2] * low + up[2]) * vis / A
+        assert top + 2 * out[1, i] - (C / A) ** 2 * low * vis / C == pytest.approx(G0, rel=1e-3)

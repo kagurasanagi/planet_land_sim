@@ -50,6 +50,7 @@ class TectParams:
     dt: float = 1.0
     n_plates: int = 14               # 目標の枚数（大・中のプレート）
     cont_frac: float = 0.40          # 大陸地殻の面積（大陸棚を含む。地球は約40%）
+    crust_km: float = 34.3           # 大陸地殻の平均の厚さ km（堆積物を含む）。地球の体積 72億km3 ÷ 広さ 2.10億km2（Cogley 1984、要旨と表の引用だけ確認）
     water_km3: float = 1.362e9       # 海水と、氷床になっている水の合計（地球と同じ）
     slab_c: float = 0.15             # スラブの重さのうち、プレートを引く割合（今の地球のプレートの速さ・向き・縮む面積に合わせた。Clennett 2023 は 0.2-0.25）
     suction: float = 0.25            # 上側プレートが海溝へ引かれる力（スラブの引きに対する比）
@@ -69,6 +70,7 @@ class TectParams:
     rift_km: float = 80.0            # 大陸が割れるとき、引き伸ばされて薄くなる幅 km（標準偏差。自分で決めた値）
     insulate: float = 0.35           # 大陸の下にこもった熱の、割れやすさへの効き方（底の熱い塊を1として）
     rift_cold: float = 0.08          # 底に熱のない大陸の割れやすさ（熱が十分なときは 2〜4）
+    fill: float = 0.8                # 大陸の中で止まった裂け目が、マグマと土砂で埋まる速さ km/Myr（自分で決めた値）
     n_hotspots: int = 36
     erosion_every: int = 2           # 何ステップごとに侵食を計算するか
     mantle: MantleParams = field(default_factory=MantleParams)      # マントル（真の極移動、大陸を引き寄せる流れ）
@@ -614,7 +616,7 @@ def k_squeeze(kind: wp.array(dtype=wp.int32), hc: wp.array(dtype=wp.float32), dt
 @wp.kernel
 def k_thicken(pos: wp.array(dtype=wp.vec3), nb: wp.array2d(dtype=wp.int32), kind: wp.array(dtype=wp.int32), btype: wp.array(dtype=wp.int32),
               hc: wp.array(dtype=wp.float32), dtr: wp.array(dtype=wp.float32), vtr: wp.array(dtype=wp.vec2),
-              hot: wp.array(dtype=wp.vec4), hrad: wp.array(dtype=wp.float32), arc: wp.float32, eat: wp.float32,
+              hot: wp.array(dtype=wp.vec4), hrad: wp.array(dtype=wp.float32), arc: wp.float32, eat: wp.float32, fill: wp.float32,
               gain: wp.array(dtype=wp.float32), cut: wp.array(dtype=wp.float32), scale: wp.float32, dt: wp.float32,
               dh: wp.array(dtype=wp.float32), er: wp.array(dtype=wp.float32)):
     c = wp.tid()
@@ -641,7 +643,7 @@ def k_thicken(pos: wp.array(dtype=wp.vec3), nb: wp.array2d(dtype=wp.int32), kind
             if o >= 0 and kind[o] == 1:
                 n += 1
         if n >= 4:
-            s += 0.8
+            s += fill
     dh[c] = dh[c] + s * dt
     er[c] = e * dt
 
@@ -673,15 +675,32 @@ def k_apply(p: Parts, dh: wp.array(dtype=wp.float32), er: wp.array(dtype=wp.floa
         p.prov[i] = NEW
 
 
+# 大陸の、堆積物を除いた地殻の厚さ km → 海水の重さを除いた標高 m。今の地球の CRUST1.0 と地形から求めた平均（南極とグリーンランドを除く）。
+# 古い大陸は、下のマントルも冷えて重いので、地殻の厚さだけで計算したほどには高くならない（Zoback & Mooney 2003）
+CRUST_HEIGHT = np.array([(4, -3690), (11.5, -2620), (14.5, -2240), (18, -1740), (22, -1360), (26, -940), (30, -420), (34, -50), (38, 170), (42, 350), (46, 740), (51, 1610),
+                         (57, 3270), (70, 4480), (90, 7330)], np.float32)
+
+
+@wp.func
+def crust_height(h: wp.float32, tab: wp.array(dtype=wp.vec2)):
+    n = tab.shape[0]
+    i = int(0)
+    while i < n - 2 and h > tab[i + 1][0]:
+        i += 1
+    a = tab[i]
+    b = tab[i + 1]
+    return a[1] + (b[1] - a[1]) * (h - a[0]) / (b[0] - a[0])
+
+
 @wp.kernel
 def k_elev(kind: wp.array(dtype=wp.int32), hc: wp.array(dtype=wp.float32), sed: wp.array(dtype=wp.float32),
            age: wp.array(dtype=wp.float32), btype: wp.array(dtype=wp.int32), nb: wp.array2d(dtype=wp.int32),
            orog: wp.array(dtype=wp.float32), sea: wp.float32, pos: wp.array(dtype=wp.vec3), shift: wp.mat33,
-           trench: wp.float32, z: wp.array(dtype=wp.float32)):
+           trench: wp.float32, tab: wp.array(dtype=wp.vec2), z: wp.array(dtype=wp.float32)):
     c = wp.tid()
     up = wp.dot(pos[c], shift @ pos[c])                   # 極移動による、その場所の海面のずれ
     if kind[c] == 1:
-        h = ((RHO_M - RHO_C) * (hc[c] - 38.0) + (RHO_M - RHO_S) * sed[c]) / RHO_M * 1000.0 + 350.0 - up
+        h = crust_height(hc[c], tab) + (RHO_M - RHO_S) * sed[c] / RHO_M * 1000.0 - up
         if h < sea:                                       # 海の下では水の重さが加わる
             h = sea + (h - sea) * RHO_M / (RHO_M - RHO_W)
         z[c] = h
@@ -777,6 +796,7 @@ class Tectonics:
         self.tmp, self.tmp2 = [m.zeros() for _ in range(6)], [m.zeros(wp.vec2) for _ in range(2)]
         self.left = m.zeros(wp.int64)                      # 削り尽くされた大陸の縁の残り。次のステップで内側に付ける
         self.er = m.zeros()
+        self.tab = wp.array(CRUST_HEIGHT, dtype=wp.vec2, device=DEV)
         self.z = m.zeros()
         self.flag = wp.zeros(1, dtype=i32, device=DEV)
         self.sea = self.tpw_rate = 0.0
@@ -794,8 +814,8 @@ class Tectonics:
         self.f_slab = P.slab_c * d_rho * 9.8 * 7e5 * min(h80, 1e5) * m.dx_km * 1e3 / unit
         self.rub, self.jam = (F * m.dx_km * 1e3 / (EDGES * unit * v) for F, v in ((P.friction, 62.0), (P.collide, 45.0)))
         self.slab_kg = 2 * d_rho * np.sqrt(1e-6 * 3.156e13 / np.pi) * cell    # 1マスの板の重さ ÷ √年齢（冷却の理論解）
-        # 海嶺の押し: 全体で g d_rho k A。年齢1Myrの差あたりの力 × マスの幅
-        self.f_ridge = 9.8 * d_rho * 1.035 * 1e-6 * 3.156e13 * m.dx_km * 1e3 / unit
+        # 海嶺の押し: 全体で g d_rho k A。年齢1Myrの差あたりの力 × マスの広さ ÷ マスの幅（六角形なので 0.866 × 幅）
+        self.f_ridge = 9.8 * d_rho * 1.035 * 1e-6 * 3.156e13 * cell / (m.dx_km * 1e3) / unit
         self._init_world()
 
     # ---- 初期状態 -------------------------------------------------------
@@ -817,7 +837,14 @@ class Tectonics:
             d = np.minimum(d, np.where(nb >= 0, d[nb], 1e9).min(1) + m.dx_km)
         age = np.clip(d / 28.0, 0, 170)
         k = m.n
-        hc = np.where(cont, 37.0 + 3.5 * fbm(pts, rng, 4.0, 5) + 4 * np.clip((n - thr) * 2, 0, 1) - 3.0, 7.0)
+        # 大陸は縁が薄く、奥が厚い（CRUST1.0 で集計した、大陸の縁からの距離ごとの平均。堆積物の 0.5km を除く）
+        into = np.where(cont, 1e9, 0.0)
+        for _ in range(int(2600 / m.dx_km)):
+            into = np.minimum(into, np.where(nb >= 0, into[nb], 1e9).min(1) + m.dx_km)
+        hc = np.where(cont, np.interp(into, [0, 75, 225, 450, 800, 1250, 2200], [17.0, 21.4, 29.7, 34.6, 36.5, 38.8, 42.3]) + 3.5 * fbm(pts, rng, 4.0, 5), 7.0)
+        hc = np.where(cont, np.clip(hc, 7, 50), 7.0)
+        for _ in range(4):                                 # 平均の厚さ（堆積物の 0.5km を含む）を地球の値にそろえる
+            hc = np.where(cont, np.clip(hc + P.crust_km - 0.5 - np.average(hc[cont], weights=m.area_np[cont]), 7, 50), hc)
         fd = np.cross(rng.normal(size=3), pts)
         init = dict(pos=pts, cell=np.arange(k), plate=plate, kind=cont.astype(np.int32), hc=np.clip(hc, 7, 50),
                     sed=np.where(cont, 0.5, np.clip(age * 0.004, 0, 0.6)), age=age,
@@ -1073,11 +1100,10 @@ class Tectonics:
         v1.zero_()
         self._run(k_axpy, [a, v0, v1])
         self._run(k_axpy, [a, self.relax(self.hc, d1, v1), self.hc])     # 地殻の流動。差分だけを粒子へ戻す
-        # 大陸地殻の総量がほぼ釣り合うように、作られる量と削り取られる量を面積に応じて変える
+        # 大陸地殻の総量（堆積物を含む）が地球の量に釣り合うように、作られる量と削り取られる量を変える
         # （顕生代の大陸地殻は、火山弧での生成と沈み込みでの消失がほぼ同じ量だった。Clift & Vannucchi 2004）
-        vol = float((self.hc.numpy() * self.kind.numpy() * m.area_np).sum())
-        self.vol0 = getattr(self, "vol0", vol)
-        grow = float(np.clip(1.0 - (vol / self.vol0 - 1.02) / 0.10, 0.25, 1.8))
+        vol = float(((self.hc.numpy() + self.sed.numpy()) * self.kind.numpy() * m.area_np).sum())
+        grow = float(np.clip(1.0 - (vol / (P.crust_km * P.cont_frac * m.area_np.sum()) - 1.0) / 0.05, 0.25, 1.8))
         self._hotspots(dt)
         act = self.hot_age < self.hot_life
         # 生まれたばかりのプルームは巨大な溶岩台地を作る
@@ -1088,7 +1114,7 @@ class Tectonics:
         gain, cut = (float((x.numpy() * m.area_np).sum()) for x in (v0, v1))
         self._run(k_thicken, [m.pos, m.nb, self.kind, self.btype, self.hc, d0, q0,
                               wp.array(hot, dtype=wp.vec4, device=DEV),
-                              wp.array(rad.astype(np.float32), dtype=wp.float32, device=DEV), P.arc_rate * grow, P.eat / grow / m.dx_km,
+                              wp.array(rad.astype(np.float32), dtype=wp.float32, device=DEV), P.arc_rate * grow, P.eat / grow / m.dx_km, P.fill,
                               v0, v1, cut / max(gain, 1e-12), dt, a,
                               self.er])
         self._run(k_apply, [self.p, a, self.er, self.btype, self.nrm, self.left, dt], self.cap)
@@ -1130,7 +1156,7 @@ class Tectonics:
             self.old_ocean = float((self.age.numpy()[oc] > 150).mean()) if oc.any() else 0.0
         for _ in range(2):
             self._run(k_elev, [self.kind, self.hc, self.sed, self.age, self.btype, m.nb, self.orog, self.sea, m.pos,
-                               mat33(self.mantle.sea_shift()), 2600.0 * min(1.0, 45.0 / m.dx_km), self.z])   # 海溝の幅は約45km。粗いマスでは平均の深さ
+                               mat33(self.mantle.sea_shift()), 2600.0 * min(1.0, 45.0 / m.dx_km), self.tab, self.z])   # 海溝の幅は約45km。粗いマスでは平均の深さ
             z = self.z.numpy()
             self.sea = sea_level(z, m.area_np, self.par.water_km3 - self.ice_km3)
 

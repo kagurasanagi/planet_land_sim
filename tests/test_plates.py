@@ -22,9 +22,9 @@ def test_boundary_forces_add_up_to_the_boundary_length(f):
 
 
 def test_continents_do_not_appear_from_nothing():
-    """火山弧や削り取りを止めれば、大陸地殻の総量は変わらない（衝突、海溝の背後の縮み、分裂では、場所が移るだけ）。"""
+    """火山弧、削り取り、止まった裂け目の埋め立てを止めれば、大陸地殻の総量は変わらない（衝突、海溝の背後の縮み、分裂では、場所が移るだけ）。"""
     from planet.tectonics import Tectonics, TectParams
-    T = Tectonics(TectParams(f=64, seed=2, arc_rate=0.0, eat=0.0, sink=0.0, keep_sed=0.0))     # 海底の土砂が大陸に付く分も止める
+    T = Tectonics(TectParams(f=64, seed=2, arc_rate=0.0, eat=0.0, sink=0.0, keep_sed=0.0, fill=0.0))     # 海底の土砂が大陸に付く分も止める
     T.hot_flux[:] = 0
 
     def total():
@@ -38,6 +38,46 @@ def test_continents_do_not_appear_from_nothing():
     assert v == pytest.approx(v0, rel=0.01)
     assert n < n0 * 1.02
 
+
+
+def test_amount_of_continental_crust_is_that_of_the_earth():
+    """初めの大陸の平均の厚さは crust_km。多すぎれば火山弧での生成が減って削り取りが増え、少なすぎればその逆になる。"""
+    from planet.tectonics import Tectonics, TectParams
+    for seed in (2, 5):
+        T = Tectonics(TectParams(f=64, seed=seed))
+        k = T.kind.numpy() == 1
+        a = T.m.area_np[k]
+        assert np.average((T.hc.numpy() + T.sed.numpy())[k], weights=a) == pytest.approx(T.par.crust_km, rel=0.01)
+        assert a.sum() / T.m.area_np.sum() == pytest.approx(T.par.cont_frac, rel=0.03)
+
+
+def test_continents_are_thin_at_the_edge_and_thick_inside():
+    """初めの大陸は、地球と同じように縁が薄く奥が厚い。格子の細かさによらない。"""
+    out = []
+    for f in (64, 128):
+        T = Tectonics(TectParams(f=f, seed=3))
+        m, k = T.m, T.kind.numpy() == 1
+        d = np.where(k, 1e9, 0.0)
+        for _ in range(int(2000 / m.dx_km)):
+            d = np.minimum(d, np.where(m.nb_np >= 0, d[m.nb_np], 1e9).min(1) + m.dx_km)
+        h = T.hc.numpy() + T.sed.numpy()
+        out.append([np.average(h[q], weights=m.area_np[q]) for q in (k & (d <= 225), k & (d > 500) & (d < 1000), k & (d > 1300))])
+    for edge, mid, core in out:
+        assert edge < 31 and edge + 5 < mid < core - 1
+    assert np.allclose(out[0], out[1], atol=2.0)
+
+
+def test_height_follows_crust_as_on_earth():
+    """地殻の厚さから決まる標高が、厚いほど高く、地球の平均的な大陸（39km、うち堆積物1.6km）で約600m になる。"""
+    from planet.tectonics import CRUST_HEIGHT, RHO_M, RHO_S
+    h, z = CRUST_HEIGHT.T
+    assert (np.diff(h) > 0).all() and (np.diff(z) > 0).all()
+    assert np.interp(39 - 1.6, h, z) + (RHO_M - RHO_S) / RHO_M * 1600 == pytest.approx(600, abs=100)
+    T = Tectonics(TectParams(f=32, seed=1))
+    k = (T.kind.numpy() == 1) & (T.btype.numpy() != 1)
+    up = T.z.numpy() - (np.interp(T.hc.numpy(), h, z) + (RHO_M - RHO_S) / RHO_M * 1000 * T.sed.numpy())
+    dry = k & (T.z.numpy() > T.sea)
+    assert dry.sum() > 100 and np.abs(up[dry]).max() < 60                       # 残りは、自転軸の動きによる海面のずれ
 
 
 def test_earth_plates_move_like_the_real_ones():
@@ -66,3 +106,29 @@ def test_crust_smoothing_does_not_depend_on_grid():
         grew.append(width(h.numpy()) ** 2 - w0 ** 2)
         assert abs(grew[-1] / (2 * T.par.smear * 300) - 1) < 0.15
     assert abs(grew[0] / grew[1] - 1) < 0.1
+
+
+def test_ridge_push_matches_theory():
+    """海嶺の押しは、海底の年齢の傾きに、マスの広さ（六角形なので 0.866 × 間隔²）をかけた大きさになる。"""
+    from planet.tectonics import RHO_M, UNIT
+    T = Tectonics(TectParams(f=64, seed=1))
+    m, x = T.m, T.m.pos_np
+    age = 50 + 30 * x[:, 2]
+    nb = np.maximum(m.nb_np, 0)
+    d = x[nb] - x[:, None]
+    d -= x[:, None] * (d * x[:, None]).sum(2, keepdims=True)
+    d /= np.maximum(np.linalg.norm(d, axis=2, keepdims=True), 1e-9)
+    push = (d * (age[nb] - age[:, None])[:, :, None] * (m.nb_np >= 0)[:, :, None]).sum(1) / 3 * T.f_ridge
+    cell = 4 * np.pi * (R_KM * 1e3) ** 2 / m.n
+    want = 9.8 * RHO_M * 3e-5 * 1300 * 1.035e-6 * 3.156e13 * 30 / (R_KM * 1e3) * np.sqrt(1 - x[:, 2] ** 2) * cell / (UNIT * cell * 1e3 / 3.156e13)
+    assert np.linalg.norm(push, axis=1).sum() == pytest.approx(want.sum(), rel=0.02)
+
+
+def test_check_options_reach_the_model():
+    """check.py --set の係数は、計算の用意のときに使われるものにも効く。"""
+    from planet.pipeline import make_tectonics
+    a, b = (make_tectonics(32, 1, 10.0, run_in=0, tune=o) for o in (None, dict(slab_c=0.26, friction=0.0, deep=0.1)))
+    assert b.par.slab_c == 0.26 and b.rub == 0 and b.mantle.par.deep == 0.1 and a.rub > 0
+    assert np.abs(a.w - b.w).max() > 0
+    with pytest.raises(ValueError):
+        make_tectonics(32, 1, 10.0, run_in=0, tune=dict(nothing=1.0))

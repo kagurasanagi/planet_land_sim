@@ -68,7 +68,7 @@ class CoarseSurface:
     """地殻変動の時代の侵食。気候は数百万年ごとに簡易版で更新する。"""
 
     def __init__(self, T: Tectonics, every=6.0):
-        self.s = Surface(T.m, SurfaceParams(k_river=SurfaceParams.k_river * HERE.erosion))
+        self.s = Surface(T.m, SurfaceParams(k_river=SurfaceParams.k_river * HERE.erosion, min_sea_km2=0.0))    # 小さな水域にも土砂を積もらせる
         self.clim = Climate(here(64))
         self.every, self.last, self.axis, self.done = every, -1e9, None, False
         self.log = []                                          # この2000万年の気候の条件（出来事の理由を書くため）
@@ -154,7 +154,7 @@ class CoarseSurface:
         phi = (RHO_M - RHO_C) / RHO_M                        # 削った分の86%は浮き上がりで戻る
         phi_sea = (RHO_M - RHO_S) / (RHO_M - RHO_W)
         dz, dep = self.s.step(T.z, T.sea, dt * 1e6, self.p, self.t, self.tz, self.u, self.h, self.sm, phi, phi_sea,
-                              ice_iters=24, marine_iters=max(8, int(1200 / m.dx_km)), wind_iters=max(8, int(1000 / m.dx_km)))
+                              ice_iters=24, marine_iters=max(8, int(4000 / m.dx_km)), wind_iters=max(8, int(1000 / m.dx_km)))
         wp.launch(k_split, n, [dz, dep, T.sed, self.dsed, self.dbase], device=DEV)
         a, b = self.s.t0, self.s.t1
         wp.copy(a, T.sed)
@@ -186,13 +186,19 @@ def make_tectonics(f: int, seed: int, total: float, run_in=RUN_IN, watch=None, t
     """計算を用意する。適当に置いた大陸とプレートから始めるので、マントルに沈んだ板が行きわたるまで慣らしてから、時刻0とする。
 
     watch(T): 慣らしの1ステップごとの呼び出し（途中経過の表示用）。begin(T): 動き出す前の呼び出し。tune: 係数の名前と値（check.py で試すとき）。"""
-    T = Tectonics(TectParams(f=f, seed=seed, t_total=total, t_start=-run_in, n_plates=HERE.plates, cont_frac=HERE.continents, n_hotspots=HERE.hotspots,
-                             water_km3=TectParams.water_km3 * HERE.water, mantle=MantleParams(eta_low=HERE.stiff)))
+    P = TectParams(f=f, seed=seed, t_total=total, t_start=-run_in, n_plates=HERE.plates, cont_frac=HERE.continents, n_hotspots=HERE.hotspots,
+                   water_km3=TectParams.water_km3 * HERE.water, mantle=MantleParams(eta_low=HERE.stiff))
+    tune = dict(tune or {})
+    for o in (P, P.mantle):                                # 用意のときに使う係数もあるので、先に入れる
+        for k in [k for k in tune if hasattr(o, k)]:
+            setattr(o, k, type(getattr(o, k))(tune.pop(k)))
+    T = Tectonics(P)
     T.surface, T.life, T.perils, T.volcano, T.wear = CoarseSurface(T), Life(total), Perils(seed), 1.0, 1.0
     T.ages = earth_ages(total)
-    for k, v in (tune or {}).items():
-        o = next(o for o in (T.par, T.mantle.par, T.surface.s.par) if hasattr(o, k))
-        setattr(o, k, v)
+    for k, v in tune.items():
+        if not hasattr(T.surface.s.par, k):
+            raise ValueError(f"係数 {k} はありません")
+        setattr(T.surface.s.par, k, v)
     T.surface.climate(T)
     T.ages.settle(T.t, to_mesh(T.z.numpy() - T.sea, f, 64), T.surface.rain)
     if begin:
