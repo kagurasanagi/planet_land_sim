@@ -2,7 +2,7 @@
 //
 // {"shots": [{"a": 始まりの秒, "b": 終わりの秒, "fade": 前の場面から溶け替わる秒数, "ch": "earth",
 //             "keys": [{"s": 秒, "t": 百万年（ほかの章は "pos"）, "lon":, "lat":, "dist":, "pitch":, "heading":, "hour":}],
-//             "layers": [[秒, 番号], …], "look": {"map":, "star":, "path":, "plateline":, "axis":, "marks":, "grid":, "names":, "drain":, "sea":, "season":},
+//             "layers": [[秒, 番号], …], "look": {"map":, "star":, "path":, "plateline":, "axis":, "marks":, "grid":, "names":, "drain":, "sea":, "season":, "stars": 星空の明るさ},
 //             "date": 年代を出す, "news": 起きたばかりの出来事を出す, "state": 国の番号,
 //             "event": [{"kind": "impact", "t": 時刻, "a": 押す秒, "b": 閉じる秒}], "notes": [{"lon":, "lat":, "text":, "a":, "b":}],
 //             "graph": {"rows": ["temp", "co2"], "a":, "b":}}]}
@@ -56,7 +56,7 @@ static Shot shotAt(App& A, const Shot& base, const Json& q, float t, int layer) 
     s.pos = s.ch == CH_EARTH ? A.frameAt(along(k, "t", t, 0)) : along(k, "pos", t, 0);
     s.look.map = l["map"].n() > 0;
     s.cam = {along(k, "lon", t, 0), along(k, "lat", t, 0), along(k, "dist", t, s.look.map ? 6 : 2.7f, true), along(k, "pitch", t, 0), along(k, "heading", t, 0)};
-    s.look.star = l["star"].n() > 0; s.look.hour = along(k, "hour", t, 9); s.look.season = l["season"].f(0);
+    s.look.star = l["star"].n() > 0; s.look.stars = l["stars"].f(1); s.look.hour = along(k, "hour", t, 9); s.look.season = l["season"].f(0);
     s.look.path = l["path"].n() > 0; s.look.plateLine = l["plateline"].n() > 0; s.look.axis = l["axis"].n(1) > 0; s.look.marks = l["marks"].n(1) > 0;
     s.look.grid = l["grid"].n() > 0; s.look.names = l["names"].n(1) > 0; s.look.drain = l["drain"].n() > 0; s.look.sea = along(k, "sea", t, 0);
     return s;

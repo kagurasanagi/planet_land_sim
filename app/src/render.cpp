@@ -481,12 +481,14 @@ bool Renderer::setWorld(Planet& p) {
 int Renderer::nationAt(V3 d) const { return rl.map.empty() ? 0 : rl.map[world.at(d, rl.mapN)]; }
 void Renderer::Drift::go(int t, int cells, const uint32_t* at, const uint16_t* cell, const uint16_t* val, int most, int add) {
     if (step < 0 || t < step) { now.assign(cells, 0); was = now; when.assign(cells, -1000); step = -1; }
+    int s = std::max(step, 0);                                              // その変化が起きた時期。飛ばして進んだときも、古い変化を今のことにしない
     for (uint32_t k = step < 0 ? 0 : at[step + 1]; k < at[t + 1]; k++) {
+        while (k >= at[s + 1]) s++;
         int c = cell[k], f = val[k];
         if (c >= cells || f >= most) continue;
         bool first = add && !now[c];
         was[c] = now[c]; now[c] = (uint16_t)(f + add);
-        when[c] = first ? -1000 : t * 5;                                  // 早送りのときも、おおよその時期でよい
+        when[c] = first ? -1000 : s * 5;
     }
     step = t;
 }
