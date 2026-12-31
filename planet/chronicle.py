@@ -143,6 +143,21 @@ class Chronicle:
             self.creed.append(self.N.faith(self.tongues[int(self.tongue[R.folk[k]])], self.N.rng(9, k), R.up[k] > 0))
 
     # ---- 国 --------------------------------------------------------------
+    def compass(self, k, others):
+        """都 k が others の都（の真ん中）から見てどの方角か。合う順に、nouns.COMPASS の語を並べる。"""
+        P = self.st.L.m.pos_np
+        c = P[others].mean(0)
+        c = c / np.linalg.norm(c)
+        e = np.cross((0.0, 0.0, 1.0), c)
+        e = e / max(np.linalg.norm(e), 1e-9)
+        n = np.cross(c, e)
+        x, y = (P[k] - c) @ e, (P[k] - c) @ n
+        r, s = np.hypot(x, y), 0.5**0.5
+        far = max(np.linalg.norm(P[q] - c) for q in others)
+        mid = nouns.COMPASS[-1:] if len(others) > 2 and r < 0.4 * far or r < 1e-6 else []     # 3つ以上に分かれたときの、真ん中の国
+        fit = [(x * a + y * b, w) for (a, b), w in zip(((1, 0), (-1, 0), (0, -1), (0, 1), (s, s), (s, -s), (-s, -s), (-s, s)), nouns.COMPASS)]
+        return mid + [w for q in (fit[:4], fit[4:]) for v, w in sorted(q, reverse=True) if v > 0.5 * r]
+
     def state_names(self):
         st = self.st
         self.sname, used, until = {}, set(), {}                               # 番号 → [(年, 名)]、使った名、名 → 使われなくなる年
@@ -156,7 +171,36 @@ class Chronicle:
         self.caps, self.forms = caps, forms
         self.renamed = []
         folks = {n.text for n in self.fname}
+        born, lived = {}, {}                                                  # 年 → その年にできた国、もとの名 → {国: (滅びた年, 広さ, 都)}
+        for u, q in st.states.items():
+            born.setdefault(q[0], []).append(u)
         past, place = {}, {}                                                  # 民族 → 国の [(最大の広さ, 滅びた年, もとの名)]、都のマス → 同
+
+        def heir(e, k, y):
+            kin = {}
+            for t, z, n in past.get(e, []) + place.get(k, []):                 # 同じ民族か同じ都の国で、栄えて、滅びてから1000年たっていないもの
+                if t >= 12 and y - 1000 < z <= y:
+                    kin[n.text] = max(kin.get(n.text, (0,))[0], t), n
+            return [n for _, n in sorted(kin.values(), key=lambda q: -q[0])[:3]]
+
+        def crowd(kin, u, k, y):
+            """同じ名を使う国が同時にあるとき、その名 → 都の方角の語（合う順）。"""
+            out, twin = {}, {}
+            if not (self.plain and kin):
+                return out
+            if y == st.states[u][0]:                                           # 同じ年にできて、同じ名を継ぐ国。継ぐかどうかは、land の最初の乱数と同じ値で先に見る
+                for v in born[y]:
+                    if v != u:
+                        q = st.states[v][3]
+                        c = caps[v][0][1]
+                        h = heir(q if q >= 0 else self.folk_at(c, y), c, y)
+                        if h and self.N.rng(4, v).random() < 0.5:
+                            twin.setdefault(h[0].text, []).append(c)
+            for n in kin:
+                now = [(t, c) for v, (z, t, c) in lived.get(n.text, {}).items() if v != u and z > y]
+                if now or n.text in twin:
+                    out[n.text] = self.compass(k, [max(now)[1]] if now else [k] + twin[n.text])
+            return out
         for u in sorted(st.states):
             y, d, up, e, by, top = st.states[u]
             g = self.N.rng(4, u)
@@ -165,15 +209,12 @@ class Chronicle:
 
             def make(e, k, y):
                 living = {x for x, z in until.items() if z > y - 100}
-                kin = {}
-                for t, z, n in past.get(e, []) + place.get(k, []):             # 同じ民族か同じ都の国で、栄えて、滅びてから1000年たっていないもの
-                    if t >= 12 and y - 1000 < z <= y:
-                        kin[n.text] = max(kin.get(n.text, (0,))[0], t), n
-                kin = [n for _, n in sorted(kin.values(), key=lambda q: -q[0])[:3]]
-                n = self.N.land(self.tongues[int(self.tongue[e])], g, self.fname[e], self.town_at(k, y), used if top >= 3 or self.plain else living, living, kin, folks)
+                kin = heir(e, k, y)
+                n = self.N.land(self.tongues[int(self.tongue[e])], g, self.fname[e], self.town_at(k, y), used if top >= 3 or self.plain else living, living, kin, folks, crowd(kin, u, k, y))
                 base = next((q for q in kin if n.mean == f"昔の{q.text}を継ぐ国"), n)
                 for q in (past.setdefault(e, []), place.setdefault(k, [])):
                     q.append((top, d if d >= 0 else 1 << 30, base))
+                lived.setdefault(base.text, {})[u] = d if d >= 0 else 1 << 30, top, k
                 if top >= 3:
                     used.add(n.text)
                 until[n.text] = max(until.get(n.text, 0), d if d >= 0 else 1 << 30)

@@ -22,6 +22,7 @@ SIDE = "北:きた 南:みなみ 東:ひがし 西:にし 上:かみ 下:しも 
 LOOK = "赤い:あかい 青い:あおい 白い:しろい 黒い:くろい 黄色い:きいろい 丸い:まるい 踊る:おどる 歌う:うたう 笑う:わらう 眠れる:ねむれる 空飛ぶ:そらとぶ 光る:ひかる 幻の:まぼろしの 伝説の:でんせつの 七色の:なないろの".split()
 REALM = "原:はら 野:の 台:だい ヶ丘:がおか 島:じま 山:やま 川:がわ 谷:だに 浜:はま 里:さと 森:もり 沢:さわ".split()                     # 国の名にする語が足りないとき
 AGAIN = "新:しん 後:ご 帰ってきた:かえってきた 元祖:がんそ 本家:ほんけ 続:ぞく".split()      # 前にあった国の名を受けつぐとき。「第2」の次
+COMPASS = "東:ひがし 西:にし 南:みなみ 北:きた 北東:ほくとう 南東:なんとう 南西:なんせい 北西:ほくせい 中央:ちゅうおう".split()  # 同じ名の国が同時にあるときは、番号ではなく、都の方角を付ける
 LATER = range(5, 10)                                                         # 「第3」は「第3帝国」になるので使わない。続きは第5から第9まで。その先は飾りの語を付ける
 
 
@@ -149,12 +150,20 @@ class NounNamer(Namer):
                 return n
         return other(g, n, used)
 
-    def land(self, t, g, folk, town, used=(), living=(), kin=(), folks=()):
-        """国の名。民族の名、都の名、ほかの名詞のどれか。kin は、名を受けつげる滅びた国の名（栄えた順）、folks は民族の名で、自分の民族の名しか使わない。"""
+    def land(self, t, g, folk, town, used=(), living=(), kin=(), folks=(), side={}):
+        """国の名。民族の名、都の名、ほかの名詞のどれか。kin は、名を受けつげる滅びた国の名（栄えた順）、folks は民族の名で、自分の民族の名しか使わない。
+
+        side は、同じ名をいまほかの国が使っている（または同じ年に使う）ときの、その名 → 付ける方角の語。番号は、国が順に続いたときだけ付ける。
+        """
         own = folk.text if folk is not None else ""
         busy = lambda n: n.text in used or n.text in living or n.text in AVOID or n.text in FAMOUS or n.text in folks and n.text != own
         if kin and g.random() < 0.5:                                          # 昔の国の権威を借りる
             for n in kin:
+                if n.text in side:                                            # 方角の名は、前に使った国が滅びて100年たてば、また使える
+                    x = next((x for x in (put(n, a) for a in side[n.text]) if x.text not in {*living, *folks, *AVOID, *FAMOUS}), None)
+                    if x:
+                        return x._replace(mean=f"昔の{n.text}を継ぐ国")
+                    continue
                 back = [put(n, "", "第2:だいに")] + [put(n, a) for a in AGAIN] + [put(n, "", f"第{i}") for i in LATER]
                 x = next((x for x in back if not busy(x)), None)
                 if x:

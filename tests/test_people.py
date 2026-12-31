@@ -262,6 +262,31 @@ def test_names_from_nouns(history, monkeypatch):
     assert revolt.any() and {text[i] for i in B["ev_c"][revolt]} <= set(folk)
 
 
+def test_same_name_at_the_same_time_uses_directions(history, monkeypatch):
+    """昔の国の名を継ぐとき、同じ名の国が同時にあれば方角を、なければ番号などを付ける。"""
+    from planet.chronicle import Chronicle
+    from planet.nouns import COMPASS
+    from planet.setting import HERE
+    monkeypatch.setattr(HERE, "naming", 1)
+    C, W = Chronicle(history, 1, lambda *a: None), history
+    way = tuple(w.split(":")[0] for w in COMPASS)
+    end = lambda u: W.states[u][1] if W.states[u][1] >= 0 else 1 << 30
+    use = [(u, y, C.sname[u][i + 1][0] if i + 1 < len(C.sname[u]) else end(u), n.mean[2:-4] if n.mean.startswith("昔の") else n.text, n) for u in C.sname for i, (y, n) in enumerate(C.sname[u])]
+    seen = 0
+    for u, y, z, base, n in use:
+        if n.mean.startswith("昔の"):
+            with_me = [v for v, a, b, q, _ in use if v != u and q == base and (a < y < b or a == y)]
+            assert bool(with_me) == (n.text in [w + base for w in way]), (n.text, base, with_me)
+            seen += bool(with_me)
+    print("方角の名", seen, "継いだ名", sum(n.mean.startswith("昔の") for *_, n in use))
+    P = W.L.m.pos_np
+    at = lambda lon, lat: int(np.argmax(P @ [np.cos(np.radians(lat)) * np.cos(np.radians(lon)), np.cos(np.radians(lat)) * np.sin(np.radians(lon)), np.sin(np.radians(lat))]))
+    o = at(105, 6)
+    assert [C.compass(at(*q), [o])[0][0] for q in ((125, 6), (85, 6), (105, -14), (105, 26))] == list("東西南北")
+    three = [at(90, 0), at(105, 1), at(120, 0)]
+    assert [C.compass(k, three)[0][:2] for k in three] == ["西:", "中央", "東:"]
+
+
 def test_faiths_spread_and_are_recorded(history):
     """宗教の記録をたどると、最後の分布になる。国教と分派の番号にも食い違いがない。"""
     from planet.chronicle import Chronicle
