@@ -99,7 +99,7 @@ class Cause:
         return "草原の民が、攻め取った土地に建てた" if self.W.form[a] == KHAN else "町どうしの争いで勝った側が、まわりをまとめた"
 
     def _称帝(self, y, a, b, c, v, h):
-        return f"領土が約{self.W.area[self.W.own == a].sum() / 1e4:.0f}万km²に広がり、異民族が人口の{self.W.foreign[a]:.0%}になった"
+        return f"領土が約{self.W.area[self.W.own == a].sum() / 1e4:.0f}万km²に広がり、異民族が人口の{self.W.foreign[a]:.0%}になった。3000km以内に、肩を並べる皇帝はいなかった"
 
     def _議会(self, y, a, b, c, v, h):
         return "貴族の力が王を上回り、法の制度が広まっていた"

@@ -27,6 +27,9 @@ KINDS = ["建国", "滅亡", "即位", "幼君", "女王", "王朝交代", "共�
          "言語消滅", "宮廷語", "改名", "議会", "侵入", "鎮圧", "離脱", "内乱終結", "統一", "革命", "開教", "国教", "分派"]
 KIND = {k: i for i, k in enumerate(KINDS)}
 
+CROWN = 120                                              # 皇帝を名のれる広さ（マス。約150万km2）。3分の1より小さくなると、王国に戻ることがある
+SPHERE = np.cos(3000 / 6371)                             # 都どうしがこの距離（3000km）より近いと、同じ世界とみなす。どちらも自分で決めた値
+
 
 class Nations:
     S = 768                                                                  # 同時にある国の上限（マス2つ以上）
@@ -386,7 +389,10 @@ class Nations:
             self.set_form(s, KING, y)
             if self.n[s] >= 5:
                 self.event(y, "政体", s, cell=self.cap[s], val=KING, hint=f"{self.hold[s]:.0f}年まとまりが続き、王をいただく国になった")
-        for s in a[(f == KING) & (n >= 60) & (self.leg[a] > 0.5) & (self.foreign[a] > 0.25) & (u < 0.03)]:
+        for s in a[(f == KING) & (n >= CROWN) & (self.leg[a] > 0.5) & (self.foreign[a] > 0.25) & (u < 0.03)]:
+            e = a[(self.form[a] == EMPIRE) & (self.n[a] > 0.5 * self.n[s])]
+            if len(e) and (self.pos[self.cap[e]] @ self.pos[self.cap[s]]).max() > SPHERE:      # 近くに、見劣りしない皇帝がいる間は名のれない
+                continue
             self.set_form(s, EMPIRE, y)
             if self.rulers.succ[s] in (2, 3) and g.random() < 0.6:
                 self.rulers.succ[s] = 1
@@ -399,7 +405,7 @@ class Nations:
             self.rulers.succ[s] = 1 if g.random() < 0.5 else 3
             if self.n[s] >= 12:
                 self.event(y, "政体", s, cell=self.cap[s], val=KING, hint="都が農耕地にあり、40年以上たって定住の国になった")
-        for s in a[(f == EMPIRE) & (n < 15) & (u < 0.02)]:
+        for s in a[(f == EMPIRE) & (n < CROWN / 3) & (u < 0.02)]:
             self.set_form(s, KING, y)
         for s in a[(f == REPUBLIC) & (n > 15) & (u < 0.01 * n / 15)]:
             self.set_form(s, KING, y)

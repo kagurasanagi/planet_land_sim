@@ -215,3 +215,59 @@ def test_borders_follow_rivers():
     side = np.where(x[:, 1] > 0.10, 0, 1)
     ok = near & ~river
     assert (l[ok] == side[ok]).mean() > 0.97
+
+
+def test_people_and_crops_cross_a_wide_sea():
+    """2400km ほどの海の向こうの大陸にも、5000年前からの船で人が住み、作物が届く。船で運ぶ年数より早くは着かない。"""
+    from planet.people import SAIL, Land, People
+    m = get_mesh(32)
+    x = m.pos_np[:, 0]
+    L, rng = toy(32)
+    L.land = (x > 0.55) | (x < 0.2) & (x > -0.2) & (m.pos_np[:, 1] > 0)            # 一番大きい、出発点の丸い大陸と、海の向こうの大陸
+    L.crop, L.biome = np.where(L.land, .6, 0), np.where(L.land, 3, 0)
+    L.landf = L.bridge = L.land.astype(float)
+    L.bio[4], L.bio[6], L.bio[7] = 4000, .55, 500
+    L.graph = types.MethodType(Land.graph, L)
+    P = People.__new__(People)
+    P.L, P.rng, P.say = L, rng, print
+    P.disperse()
+    P.farming()
+    near, far = x > 0.55, L.land & (x < 0.2)
+    assert P.arrive[near].min() > 5000 and (P.arrive[far] > 0).mean() > .9 and (P.farm[far] > 0).mean() > .5
+    gap = (np.arccos(0.2) - np.arccos(0.55)) * 6371
+    assert P.arrive[far].max() < 5000 - 0.8 * gap / SAIL and P.farm[far].max() < 5000 - 0.8 * gap / SAIL
+    ok = far & (P.farm > 0)
+    assert (P.farm_src[ok] >= 0).all() and (P.farm[ok] <= P.arrive[ok] + 1).all()
+
+
+def test_no_second_emperor_nearby():
+    """近くに見劣りしない皇帝がいる間は、王は帝を名のれない。いなければ名のれる。"""
+    from planet.forms import EMPIRE, KING
+    from planet.nations import CROWN
+    for rival in (True, False):
+        W, _ = world(seed=2)
+        for y in range(60):
+            W.step(y)
+        a = np.flatnonzero(W.alive & (W.n >= 3))
+        s, e = a[0], a[(W.pos[W.cap[a]] @ W.pos[W.cap[a[0]]]).argsort()[-2]]             # 一番近い国
+        W.form[a] = KING
+        W.form[e] = EMPIRE if rival else KING
+        got = False
+        for y in range(60, 260):
+            W.alive[:] = False
+            W.alive[[s, e]] = True
+            W.n[s], W.n[e], W.leg[s], W.foreign[s], W.foreign[e] = CROWN, CROWN, .9, .5, 0
+            W.govern(y)
+            got |= W.form[s] == EMPIRE
+        assert got != rival
+
+
+def test_worst_harvest_is_zero():
+    """寒さが極端でも、収穫・歳入・国庫は負にならない。"""
+    W, _ = world(seed=3)
+    for y in range(80):
+        W.step(y)
+    W.eco.cold = 5.0
+    W.step(80)
+    a = W.alive
+    assert W.eco.harvest.min() == 0 and (W.eco.rev[a] >= 0).all() and (W.eco.gold[a] >= 0).all()

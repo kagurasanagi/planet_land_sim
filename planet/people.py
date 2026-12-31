@@ -48,6 +48,9 @@ def k_parent(p: wp.array(dtype=wp.vec3), start: wp.array(dtype=wp.int32), pos: w
     out[i] = nearest_cell(p[i], start[i], pos, nb)
 
 
+SAIL = 3.0                                              # 船で広がる速さ km/年。ラピタの人々は年7〜9kmほど（約4500kmを500〜600年。Kirch & Hunt 1988）。それより控えめに、自分で決めた値
+
+
 class Land:
     """粗い格子にまとめた土地の情報。"""
 
@@ -294,9 +297,9 @@ class People:
         t = 60000 - d1 / 1.8                                             # 草原で年に1.8km。山や砂漠では何分の1かになる
         # 5000年前から、船で遠い島へ
         known = L.land & (t > 5000)
-        cost2 = np.where(L.land, L.walk * 1.5, np.where(coast, 1.0, 1.8))
+        cost2 = np.where(L.land, L.walk * SAIL / 1.8, 1.0)             # 陸では、はじめと同じ速さ
         d2, pred2, src = dijkstra(L.graph(cost2), indices=np.flatnonzero(known), min_only=True, return_predecessors=True)
-        t2 = 5000 - d2 / 2.0
+        t2 = 5000 - d2 / SAIL
         late = L.land & ~known
         self.pred = np.where(known, pred, pred2)
         self.arrive = np.where(known, t, np.where(late, t2, -1))
@@ -345,7 +348,16 @@ class People:
             b = a > t
             t[b], src[b] = a[b], k
             bp -= rng.uniform(300, 1000)
-        self.farm = np.where(L.land & (L.crop > 0.06) & (self.arrive > 0), t, -1)
+        # 5000年前から、農耕民が作物と家畜を船で運ぶ。海の向こうの陸では、着いた岸からまた歩いて広がる
+        old = np.flatnonzero(L.land & (L.crop > 0.06) & (self.arrive > 0) & (t > 150))
+        if len(old):
+            year = L.graph(np.where(L.land, cost / 1.6, 1 / SAIL), lambda i, j: np.where(L.land[i] & L.land[j], 1 + np.abs(temp[i] - temp[j]) / 1.5, 1.0)).tocoo()
+            wait = 5000 - np.minimum(t[old], 5000) + 1e-3                # その土地が農耕を始めるまで待つ。全部の土地へ、1つの出発点から線を引いて解く
+            d, pred = dijkstra(coo_matrix((np.r_[year.data, wait], (np.r_[year.row, np.full(len(old), m.n)], np.r_[year.col, old])), shape=(m.n + 1, m.n + 1)).tocsr(), indices=m.n, return_predecessors=True)
+            for c in np.argsort(d[:-1]):                                 # 近い順に、どの起源の作物かを受けつぐ
+                if np.isfinite(d[c]) and pred[c] != m.n and 5000 - d[c] > t[c]:
+                    t[c], src[c] = 5000 - d[c], src[pred[c]]
+        self.farm = np.where(L.land & (L.crop > 0.06) & (self.arrive > 0), np.minimum(t, self.arrive), -1)     # 人より先には着かない
         self.farm[self.farm < 150] = -1
         self.farm_src = np.where(self.farm > 0, src, -1)
         self.say(f"農耕の起源 {len(self.centers)} か所。農耕民の土地 {L.area[self.farm > 0].sum() / L.area[L.land].sum():.0%}")

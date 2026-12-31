@@ -138,8 +138,7 @@ class Economy:
         self.cold *= 0.6
         lat = np.abs(W.pos[:, 2])
         h = 1 + 0.13 * self.vary * (self.B @ g.normal(size=24).astype(np.float32)) + 0.05 * (self.B @ self.long.astype(np.float32)) - self.cold * (0.4 + lat)
-        self.harvest = h
-        self.harvest = h
+        self.harvest = h = np.maximum(h, 0)                                   # 寒さと不作が重なっても、収穫は0より下がらない
         # 人口
         N, cap = self.N, self.capa * (1 - 0.5 * self.dmg)
         farm = W.ok & (W.farm >= W.start - y)
