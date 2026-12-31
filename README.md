@@ -50,7 +50,7 @@ Windows 11 で動くアプリです。惑星名を入力して生成を開始す
 
 1. [uv](https://docs.astral.sh/uv/getting-started/installation/) をインストールします。計算に使う Python の環境を用意するためのツールです
 2. [Visual Studio Build Tools](https://visualstudio.microsoft.com/ja/downloads/) をインストールします。インストーラーでは「C++ によるデスクトップ開発」を選びます
-3. このリポジトリを取得します。GitHub の「Code」→「Download ZIP」でも取得できます
+3. このリポジトリを取得します。[Releases](https://github.com/kagurasanagi/planet_land_sim/releases) の「Source code (zip)」をダウンロードして展開しても構いません
 4. 取得したフォルダーでコマンドプロンプトを開き、次の2つのコマンドを順に実行します
 
 ```
