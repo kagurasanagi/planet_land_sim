@@ -1,6 +1,6 @@
 """名前づけの別の方式: 日本語の一般名詞から、民族・国・町・地形・君主・宗教の名を作る（初期設定の naming = 1）。
 
-表は data/nouns.txt（手書き）。語族に大分類（食べ物、日用品、…）、言語に小分類（和食、文房具、…）を割り当てる。
+表は data/nouns.txt（手書き）と data/japan.txt（日本の旧国名・都道府県名・市区町村名。大分類の1つ「日本の地名」になる）。語族に大分類（食べ物、日用品、…）、言語に小分類（和食、文房具、…）を割り当てる。
 君主の名は、国の名とは別の大分類から選ぶ。歯ブラシ帝国で、コロッケが即位する。
 名前は歴史の計算の後で付けるので、どちらの方式でも、同じ惑星の同じ歴史になる。
 """
@@ -11,9 +11,10 @@ from pathlib import Path
 
 import numpy as np
 
-from .names import AVOID, FAMOUS, Name, Namer
+from .names import AVOID as REAL, FAMOUS, Name, Namer
 from .tongues import Style, Tongue
 
+PLACE = "日本の地名"                                                           # この大分類は、君主の名には使わない
 PEOPLE = "民族"                                                               # 民族の名の後ろに付ける語（ふつうの方式では「人」）
 TOWN = {"港": "港:みなと 浜:はま 浦:うら 岬:みさき 津:つ", "川": "橋:ばし 川原:がわら 瀬:せ 渡し:わたし", "山": "峠:とうげ 坂:ざか 谷:だに 山:やま", "野": "原:はら 野:の 台:だい ヶ丘:がおか"}
 ANY = "町:まち 村:むら 城:じょう 市場:いちば 本町:ほんまち 宿:じゅく".split()
@@ -28,7 +29,7 @@ LATER = range(5, 10)                                                         # �
 def table():
     """{大分類: {小分類: [(語, よみ)]}}。漢字のない語のよみは空。"""
     out = {}
-    for line in (Path(__file__).parent / "data" / "nouns.txt").read_text(encoding="utf8").splitlines():
+    for line in [x for f in ("nouns.txt", "japan.txt") for x in (Path(__file__).parent / "data" / f).read_text(encoding="utf8").splitlines()]:
         if line.startswith("["):
             big = out[line.strip("[]")] = {}
         elif line and line[0] != "#":
@@ -44,6 +45,9 @@ def cut(w):
 
 def pick(g, xs):
     return xs[int(g.integers(len(xs)))]
+
+
+AVOID = REAL - {a for v in table()[PLACE].values() for a, _ in v}              # 日本の地名は、この方式では使ってよい
 
 
 def put(n, a="", b=""):
@@ -63,7 +67,8 @@ def assign(tree, tongues, folk_pop, seed):
     size = {b: sum(map(len, s.values())) for b, s in T.items()}
     left, big, family = dict(size), {}, {}
     head = [str(b) for b in g.permutation(list(T))]
-    rich = [b for b in head if size[b] >= 90][:3]                               # 国の多い、大きな語族には、語の多い大分類を当てる
+    rich = [b for b in head if size[b] >= 90 and b != PLACE][:2]                # 国の多い、大きな3つの語族には、語の多い大分類を当てる。1つは必ず日本の地名
+    rich.insert(int(g.integers(3)), PLACE)
     head = rich + [b for b in head if b not in rich]
     for i, r in enumerate(order):                                             # 話し手の多い語族から1つずつ。なくなったら、語の残りが多い大分類を分け合う
         big[r] = head[i] if i < len(head) else max(left, key=left.get)
@@ -83,7 +88,7 @@ def assign(tree, tongues, folk_pop, seed):
         ends = np.cumsum([len(T[big[r]][s]) for s in subs]) / size[big[r]]
         for i, k in enumerate(ks):
             kin[k] = subs[min(int(np.searchsorted(ends, (i + 0.5) / len(ks))), len(subs) - 1)]
-    royal = {r: pick(g, [b for b in T if b != big[r]]) for r in order}
+    royal = {r: pick(g, [b for b in T if b not in (big[r], PLACE)]) for r in order}
     out, taken = {}, set()
     for k in sorted(tongues, key=lambda k: (-folk_pop[k], k)):                 # 飾りのない語は、話し手の多い言語から
         r = int(tree.root[k])
@@ -95,7 +100,7 @@ def assign(tree, tongues, folk_pop, seed):
         taken.add(n.text)
         t = out[k] = Tongue(k, n.text + "語", b, {}, {}, (1, 1), Style(), "", "一般名詞")
         t.noun, t.sub = n, q[1] if q else s
-        t.near, t.wide = pool[b, t.sub], [w for x in T[b] for w in pool[b, x]]
+        t.near, t.wide = pool[b, t.sub], [w for x in T[b] for w in pool[b, x] * (4 if x in ("旧国名", "都道府県名") else 1)]      # 旧国名と都道府県名は数が少ないので、選ばれやすくする
         c = royal[r]
         t.names, t.more = pool[c, pick(g, list(T[c]))], [w for x in T[c] for w in pool[c, x]]
     return out, family
@@ -131,8 +136,8 @@ class NounNamer(Namer):
         for _ in range(20):
             n = self.noun(t, g)
             r = g.random()
-            if r > 0.2:
-                n = put(n, "", pick(g, TOWN[kind].split() if r > 0.55 else ANY))
+            if r > (0.7 if t.family == PLACE else 0.2):                       # 日本の地名は、そのまま町の名にすることが多い
+                n = put(n, "", pick(g, TOWN[kind].split() if g.random() < 0.55 else ANY))
             if n.text not in used and n.text not in AVOID:
                 return n
         return other(g, n, used)

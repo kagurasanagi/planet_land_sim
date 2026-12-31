@@ -303,7 +303,7 @@ static void newForm(App& A) {
     tip("その土地の言語の単語を組み合わせる");
     SameLine(0, 18 * K);
     if (RadioButton("一般名詞から", n.naming == 1)) n.naming = 1;
-    tip("日本語の一般名詞を使う。例: 歯ブラシ帝国でコロッケが即位。歴史の流れは「言語から」と同じ");
+    tip("日本語の一般名詞を使う。1つの語族は日本の地名になる。例: 歯ブラシ帝国でコロッケが即位。歴史の流れは「言語から」と同じ");
     Spacing();
     if (TreeNodeEx("詳細設定", ImGuiTreeNodeFlags_SpanAvailWidth)) {
         const float V = W;

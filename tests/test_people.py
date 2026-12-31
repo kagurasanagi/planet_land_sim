@@ -160,21 +160,23 @@ def test_names_follow_the_people(history):
 def test_noun_table_is_clean():
     """一般名詞の表: 重なりがなく、漢字の語にはよみがあり、使わない名が入っていない。"""
     from planet.names import AVOID, FAMOUS, SECTS
-    from planet.nouns import table
+    from planet.nouns import PLACE, table
     T = table()
+    J = {a for v in T[PLACE].values() for a, _ in v}
+    assert {"薩摩", "長野", "横浜"} <= J and not J & {"琉球", "日本", "中央", "北"} and len(J) > 1500
     w = [x for s in T.values() for v in s.values() for x in v]
     assert len(T) >= 12 and min(len(v) for s in T.values() for v in s.values()) >= 12
     assert len({a for a, _ in w}) == len(w)
     for a, y in w:
-        assert re.fullmatch("[ァ-ヴー一-鿿々ぁ-ん]+", a) and bool(re.search("[一-鿿々]", a)) == bool(y) and re.fullmatch("[ぁ-んー]*", y), a
-        assert not {a, y} & {*AVOID, *FAMOUS, *SECTS}, a
+        assert re.fullmatch("[ァ-ヶー一-鿿々ぁ-ん]+", a) and bool(re.search("[一-鿿々]", a)) == bool(y) and re.fullmatch("[ぁ-んー]*", y), a
+        assert a in J or not {a, y} & {*AVOID, *FAMOUS, *SECTS}, a
 
 
 def test_names_from_nouns(history, monkeypatch):
     """一般名詞から名を付けても歴史は変わらず、同じ時代に同じ名の国はない。君主の名は、国の名とは別の分類から選ぶ。"""
     from planet.chronicle import Chronicle
     from planet.names import AVOID, FAMOUS
-    from planet.nouns import table
+    from planet.nouns import PLACE, table
     from planet.setting import HERE
     a = Chronicle(history, 1, lambda *a: None)
     monkeypatch.setattr(HERE, "naming", 1)
@@ -189,7 +191,8 @@ def test_names_from_nouns(history, monkeypatch):
         n = [b.name_at(u, y).text for u, r in history.states.items() if r[0] <= y and (r[1] < 0 or r[1] > y)]
         assert len(n) == len(set(n))
     names = {n.text for h in b.sname.values() for _, n in h}
-    assert not names & {*AVOID, *FAMOUS} and not any("第3" in n for n in names) and any(n.endswith("第2") for n in names)
+    J = {w for v in table()[PLACE].values() for w, _ in v}
+    assert not (names - J) & {*AVOID, *FAMOUS} and not any("第3" in n for n in names) and any(n.endswith("第2") for n in names)
     folk = [n.text for n in b.fname]
     old, heirs = {}, 0
     for u in sorted(b.sname):                                                 # 昔の国の名は、同じ民族か同じ都の国だけが受けつぐ。ほかの民族の名は使わない
@@ -201,10 +204,11 @@ def test_names_from_nouns(history, monkeypatch):
         if n.mean.startswith("昔の"):
             heirs += 1
             base = n.mean[2:-4]
-            assert any(z >= 0 and y - 1000 < z <= y and t >= 12 and (e == q or k == c) and base in m for z, t, q, c, m in old.values()), n.text
+            assert any(z >= 0 and y - 1000 < z <= y and t >= 12 and (e in q or k in c) and base in m for z, t, q, c, m in old.values()), n.text
         else:
             assert not n.text.endswith("第2"), n.text
-        old[u] = (d, top, e, k, " ".join(x.text for _, x in b.sname[u]))
+        turn = [(q, c) for v, _, q, c in history.rulers.dynasty if v == u]      # 途中で支配する民族が替わって、名を変えることがある
+        old[u] = (d, top, {e} | {q for q, _ in turn}, {k} | {c for _, c in turn}, " ".join(x.text for _, x in b.sname[u]))
     assert heirs
     for i, r in enumerate(history.rulers.reign):                               # 君主は「名・家名」。王朝の名は家名
         nm, house = b.rname[i]
@@ -215,6 +219,8 @@ def test_names_from_nouns(history, monkeypatch):
     from planet.names import Name, label
     assert label(Name("化粧水", "けしょうすい", "", "", "", "", 0), "川") == "化粧水川"
     T = table()
+    place = [t for t in b.tongues.values() if t.family == PLACE]               # 日本の地名は、どれか1つの語族で使う
+    assert place and names & J and {w for t in b.tongues.values() for w, _ in t.more}.isdisjoint(J)
     for t in b.tongues.values():
         assert not {w for w, _ in t.more} & {w for w, _ in t.wide} and {w for w, _ in t.near} <= {w for w, _ in t.wide} and t.family in T
     assert (ma["people"], mb["people"]) == ("人", "民族") and len(ma["says"]) == len(mb["says"])
