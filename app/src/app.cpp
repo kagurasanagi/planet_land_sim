@@ -280,6 +280,31 @@ float App::ground(V3 d, const Shot& s) {
     else if (s.ch >= CH_PEOPLE && s.ch <= CH_NOW && R.world.n) h = R.world.z[R.world.at(d, R.world.n)] * 2.0f;
     return std::fmax(h, s.look.drain ? -9000 : s.ch == CH_NOW ? s.look.sea : 0.0f) * s.look.exag / 6.371e6f;
 }
+// d のまわり reach（ラジアン）の点を、地面に固定した約10kmおきの格子で順に渡す。視点が動いても、点の場所は変わらない
+template <class F> static void around(V3 d, float reach, F f) {
+    const float step = 2.0f / 1024, x = std::fabs(d.x), y = std::fabs(d.y), z = std::fabs(d.z);
+    const int k = x >= y && x >= z ? 0 : y >= z ? 1 : 2;
+    const float c[3] = {d.x, d.y, d.z}, m = c[k] > 0 ? 1.0f : -1.0f, u = c[(k + 1) % 3] / std::fabs(c[k]), v = c[(k + 2) % 3] / std::fabs(c[k]), r = reach * 3.1f;      // 面の隅では、格子が最大3倍に延びる
+    for (int j = (int)std::ceil((v - r) / step); j <= (v + r) / step; j++) for (int i = (int)std::ceil((u - r) / step); i <= (u + r) / step; i++) {
+        float p[3]; p[k] = m; p[(k + 1) % 3] = i * step; p[(k + 2) % 3] = j * step;
+        V3 q = normalize(V3{p[0], p[1], p[2]});
+        float a = length(q - d);
+        if (a < reach) f(q, a);
+    }
+}
+// 視点の高さの基準。1地点の高さを使うと、尾根と谷を通るたびに画面が跳ねるので、見えている範囲に応じてならす
+float App::level(V3 d, const Shot& s, float dist) {
+    const float reach = clampf(dist * 0.45f, 0.006f, 0.05f);
+    float sum = 0, w = 0;
+    around(d, reach, [&](V3 q, float a) { float k = 1 - a * a / (reach * reach); k *= k; sum += k * ground(q, s); w += k; });
+    return w > 0 ? sum / w : ground(d, s);
+}
+// 視点がこれより下がると、近くの山に入る高さ。離れた山ほど低く見積もるので、動いても跳ばない
+float App::crest(V3 d, const Shot& s) {
+    float h = 0;
+    around(d, 0.03f, [&](V3 q, float a) { h = std::fmax(h, ground(q, s) - 1.5f * std::fmax(a - 0.002f, 0)); });
+    return h;
+}
 bool App::compose(const Shot& s, View& v, int w, int h, bool wait) {
     const Look& l = s.look;
     v = View();
@@ -328,7 +353,7 @@ bool App::compose(const Shot& s, View& v, int w, int h, bool wait) {
     V3 e{1, 0, 0}, n{0, 1, 0}, u{0, 0, 1}, at;
     float p = s.cam.pitch * PI / 180, a = s.cam.heading * PI / 180;
     V3 d = fromLonLat(s.cam.lon, s.cam.lat);
-    float g = v.birth ? 0 : ground(d, s) * clampf(1.5f - dist, 0, 1);
+    float g = v.birth || dist >= 1.5f ? 0 : level(d, s, dist) * clampf(1.5f - dist, 0, 1);
     if (v.map) {
         float half = std::tan(v.fov / 2), fit = PI / 2 / half;                       // 上下の端で止める
         dist = std::fmin(dist, fit * 1.04f);
@@ -345,8 +370,8 @@ bool App::compose(const Shot& s, View& v, int w, int h, bool wait) {
     v.eye = at - v.fwd * dist;
     if (!v.map && !v.birth && dist < 0.8f) {                                         // 山の中へ入らないように
         V3 q = normalize(v.eye);
-        float low = 1 + ground(q, s) + 0.0015f;
-        if (length(v.eye) < low) v.eye = q * low;
+        float low = 1 + crest(q, s) + 0.0015f, len = length(v.eye), soft = 0.15f * dist, gap = soft - std::fabs(len - low);
+        v.eye = q * (std::fmax(len, low) + (gap > 0 ? gap * gap / (4 * soft) : 0));      // 境目でも、なめらかに持ち上げる
     }
     v.zn = std::fmax(dist * 0.03f, 0.0004f); v.zf = 60;
 

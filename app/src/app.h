@@ -96,6 +96,8 @@ public:
     std::string when(const Shot& s);                         // 年代
     std::string status();                                    // いま計算しているもの（計算していないときは空）
     float ground(V3 d, const Shot& s);                       // その場所の高さ（強調ずみ、惑星の半径を1とする）
+    float level(V3 d, const Shot& s, float dist);            // まわりをならした高さ。視点の基準
+    float crest(V3 d, const Shot& s);                        // 視点が山に入らない高さ
     bool pick(float x, float y, int w, int h, const View& v, const Shot& s, V3& d);
     std::vector<std::pair<std::string, std::string>> place(V3 d, const Shot& s);     // その場所の説明
     void say(const std::string& t, float sec = 4) { message = t; messageUntil = time + sec; }
