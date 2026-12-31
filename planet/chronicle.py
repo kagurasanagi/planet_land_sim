@@ -155,6 +155,8 @@ class Chronicle:
             dyn.setdefault(u, []).append((y, e, c))
         self.caps, self.forms = caps, forms
         self.renamed = []
+        folks = {n.text for n in self.fname}
+        past, place = {}, {}                                                  # 民族 → 国の [(最大の広さ, 滅びた年, もとの名)]、都のマス → 同
         for u in sorted(st.states):
             y, d, up, e, by, top = st.states[u]
             g = self.N.rng(4, u)
@@ -163,7 +165,15 @@ class Chronicle:
 
             def make(e, k, y):
                 living = {x for x, z in until.items() if z > y - 100}
-                n = self.N.land(self.tongues[int(self.tongue[e])], g, self.fname[e], self.town_at(k, y), used if top >= 3 else living, living)
+                kin = {}
+                for t, z, n in past.get(e, []) + place.get(k, []):             # 同じ民族か同じ都の国で、栄えて、滅びてから1000年たっていないもの
+                    if t >= 12 and y - 1000 < z <= y:
+                        kin[n.text] = max(kin.get(n.text, (0,))[0], t), n
+                kin = [n for _, n in sorted(kin.values(), key=lambda q: -q[0])[:3]]
+                n = self.N.land(self.tongues[int(self.tongue[e])], g, self.fname[e], self.town_at(k, y), used if top >= 3 or self.plain else living, living, kin, folks)
+                base = next((q for q in kin if n.mean == f"昔の{q.text}を継ぐ国"), n)
+                for q in (past.setdefault(e, []), place.setdefault(k, [])):
+                    q.append((top, d if d >= 0 else 1 << 30, base))
                 if top >= 3:
                     used.add(n.text)
                 until[n.text] = max(until.get(n.text, 0), d if d >= 0 else 1 << 30)
@@ -202,10 +212,11 @@ class Chronicle:
 
     # ---- 君主 -----------------------------------------------------------
     def ruler_names(self):
-        """rname: 行ごとの (名, 王朝の名)。同じ国で同じ名が2度目からは「〇世」。中国語・韓国語などでは廟号を付ける。"""
+        """rname: 行ごとの (名, 王朝の名)。同じ国で同じ名が2度目からは「〇世」。中国語・韓国語などでは廟号を付ける。
+        一般名詞の名では「名・家名」とし、家名は王朝の間ずっと同じで、王朝の名にもなる。選ばれた元首や教主は、人ごとに違う家名を持つ。"""
         R = self.st.rulers
         self.rname, self.rows = [], {}
-        count, first, sur, temple, line, houses = {}, {}, {}, {}, {}, set()
+        count, first, sur, temple, line, houses, clan = {}, {}, {}, {}, {}, set(), {}
         for i, r in enumerate(R.reign):
             u, dyn, y, y2, age, sex = r[:6]
             how, gen, e, form = r[12], r[14], r[15], r[16]
@@ -227,6 +238,20 @@ class Chronicle:
             if t.style.sur:
                 s0 = sur.setdefault(dyn, s)
                 x = (s0 + x[len(s):]) if form not in (REPUBLIC, THEO) else x
+            given, crown = x, form not in (REPUBLIC, THEO)
+            if self.plain:
+                c = clan.get(dyn) if crown else None
+                for _ in range(20):
+                    if c and c != x:
+                        break
+                    if c:
+                        given = x = self.N.person(t, g, bool(sex))[0]
+                    elif (q := self.N.person(t, g)[0]) != x and (u, q) not in houses:
+                        c = q
+                c = c or self.N.person(t, g)[0]
+                if crown:
+                    clan[dyn] = c
+                x = f"{x}・{c}"
             new = dyn not in first
             han = t.seat in ("中国語", "広東語", "韓国語", "ベトナム語") and form in (KING, EMPIRE) and not sex
             if han:
@@ -239,11 +264,11 @@ class Chronicle:
             else:
                 k = count[(u, x)] = count.get((u, x), 0) + 1
                 if not t.style.sur:
-                    line.setdefault((u, "names"), []).append(x)
+                    line.setdefault((u, "names"), []).append(given)
                 nm = x + (number(k) + "世" if k > 1 and form not in (REPUBLIC, THEO) and not t.style.sur else "")
             if new:
                 first[dyn] = i
-                houses.add((u, sur[dyn] if t.style.sur else x))
+                houses.add((u, sur[dyn] if t.style.sur else clan.get(dyn, x)))
                 if form in (REPUBLIC, THEO):
                     house = ""
                 elif t.style.sur:
@@ -254,6 +279,8 @@ class Chronicle:
                     house = x + "朝"
             else:
                 house = self.rname[first[dyn]][1]
+            if self.plain:                                                      # 政体が替わると、同じ王朝の番号のまま選ばれた元首になることがある
+                house = clan[dyn] + "朝" if crown else ""
             line[dyn] = nm
             self.rname.append((nm, house))
 

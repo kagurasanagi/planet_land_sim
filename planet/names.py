@@ -170,8 +170,8 @@ class Namer:
             return self.make(t, mod, "", w, "", True, "", "", of(mod) + "人々" if mod != "民" else "人々", g)
         return self.fit(make, used, 7)
 
-    def land(self, t, g, folk, town, used=(), living=()):
-        """国の名（後ろに「王国」などを付けて表示する）。used はこれまでに使った名、living はそのうち今ある国の名（こちらとは決して重ねない）。"""
+    def land(self, t, g, folk, town, used=(), living=(), kin=(), folks=()):
+        """国の名（後ろに「王国」などを付けて表示する）。used はこれまでに使った名、living はそのうち今ある国の名（こちらとは決して重ねない）。kin と folks は nouns.py だけが使う。"""
         S = t.style
 
         def make():

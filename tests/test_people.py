@@ -191,6 +191,26 @@ def test_names_from_nouns(history, monkeypatch):
     names = {n.text for h in b.sname.values() for _, n in h}
     assert not names & {*AVOID, *FAMOUS} and not any("第3" in n for n in names) and any(n.endswith("第2") for n in names)
     folk = [n.text for n in b.fname]
+    old, heirs = {}, 0
+    for u in sorted(b.sname):                                                 # 昔の国の名は、同じ民族か同じ都の国だけが受けつぐ。ほかの民族の名は使わない
+        _, d, _, e, _, top = history.states[u]
+        k = b.caps[u][0][1]
+        e = e if e >= 0 else b.folk_at(k, b.sname[u][0][0])
+        y, n = b.sname[u][0]
+        assert n.text == folk[e] or n.text not in folk, n.text
+        if n.mean.startswith("昔の"):
+            heirs += 1
+            base = n.mean[2:-4]
+            assert any(z >= 0 and y - 1000 < z <= y and t >= 12 and (e == q or k == c) and base in m for z, t, q, c, m in old.values()), n.text
+        else:
+            assert not n.text.endswith("第2"), n.text
+        old[u] = (d, top, e, k, " ".join(x.text for _, x in b.sname[u]))
+    assert heirs
+    for i, r in enumerate(history.rulers.reign):                               # 君主は「名・家名」。王朝の名は家名
+        nm, house = b.rname[i]
+        assert nm.count("・") == 1, nm
+        if house and r[12] != 6:
+            assert house[:-1] in nm, (nm, house)
     assert len(set(folk)) == len(folk) and len(set(t.name for t in b.tongues.values())) == len(b.tongues)
     from planet.names import Name, label
     assert label(Name("化粧水", "けしょうすい", "", "", "", "", 0), "川") == "化粧水川"
