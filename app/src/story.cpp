@@ -81,6 +81,7 @@ bool Story::load(Planet& p) {
     }
     auto words = [&](const char* k, std::vector<std::string>& o) { for (auto& x : js[k].arr) o.push_back(x.s()); };
     words("families", family); words("forms", forms); words("titles", titles); words("queens", queens); words("stance", stance); words("goals", goals); words("pacts", pacts); words("hows", hows); words("exits", exits); words("says", says); words("kinds", kinds); words("creeds", creeds);
+    if (js["people"].type == Json::Str) people = js["people"].s();
     for (auto& x : js["tongues"].arr) tongue.push_back({x["name"].s(), x["words"].s(), x["seat"].s(), (int)x["family"].n(), (int)x["up"].n(-1), x["age"].f(), x["speakers"].n()});
     for (auto& r : js["world"].arr) { std::array<float, 6> v{}; for (int i = 0; i < 6; i++) v[i] = r[i].f(); world.push_back(v); }
     static const std::map<std::string, Kind> look = {

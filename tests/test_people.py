@@ -157,6 +157,52 @@ def test_names_follow_the_people(history):
     assert want <= set(meta["families"])
 
 
+def test_noun_table_is_clean():
+    """一般名詞の表: 重なりがなく、漢字の語にはよみがあり、使わない名が入っていない。"""
+    from planet.names import AVOID, FAMOUS, SECTS
+    from planet.nouns import table
+    T = table()
+    w = [x for s in T.values() for v in s.values() for x in v]
+    assert len(T) >= 12 and min(len(v) for s in T.values() for v in s.values()) >= 12
+    assert len({a for a, _ in w}) == len(w)
+    for a, y in w:
+        assert re.fullmatch("[ァ-ヴー一-鿿々ぁ-ん]+", a) and bool(re.search("[一-鿿々]", a)) == bool(y) and re.fullmatch("[ぁ-んー]*", y), a
+        assert not {a, y} & {*AVOID, *FAMOUS, *SECTS}, a
+
+
+def test_names_from_nouns(history, monkeypatch):
+    """一般名詞から名を付けても歴史は変わらず、同じ時代に同じ名の国はない。君主の名は、国の名とは別の分類から選ぶ。"""
+    from planet.chronicle import Chronicle
+    from planet.names import AVOID, FAMOUS
+    from planet.nouns import table
+    from planet.setting import HERE
+    a = Chronicle(history, 1, lambda *a: None)
+    monkeypatch.setattr(HERE, "naming", 1)
+    b, c = (Chronicle(history, 1, lambda *a: None) for _ in range(2))
+    order = np.array(sorted(a.sname))
+    (ma, A), (mb, B) = a.pack(order), b.pack(order)
+    for k in A:                                                               # 名前のほかは、同じ記録になる
+        if k[:3] in ("st_", "fm_", "cp_", "sr_", "wr_", "pc_", "sf_", "fc_", "fh_") or k in ("rg_from", "rg_to", "rg_age", "fk_born", "fk_pop", "ft_y"):
+            assert np.array_equal(A[k], B[k]), k
+    assert b.sname == c.sname and b.rname == c.rname                          # 何度作っても同じ名
+    for y in range(0, 1501, 100):
+        n = [b.name_at(u, y).text for u, r in history.states.items() if r[0] <= y and (r[1] < 0 or r[1] > y)]
+        assert len(n) == len(set(n))
+    names = {n.text for h in b.sname.values() for _, n in h}
+    assert not names & {*AVOID, *FAMOUS} and not any("第3" in n for n in names) and any(n.endswith("第2") for n in names)
+    folk = [n.text for n in b.fname]
+    assert len(set(folk)) == len(folk) and len(set(t.name for t in b.tongues.values())) == len(b.tongues)
+    from planet.names import Name, label
+    assert label(Name("化粧水", "けしょうすい", "", "", "", "", 0), "川") == "化粧水川"
+    T = table()
+    for t in b.tongues.values():
+        assert not {w for w, _ in t.more} & {w for w, _ in t.wide} and {w for w, _ in t.near} <= {w for w, _ in t.wide} and t.family in T
+    assert (ma["people"], mb["people"]) == ("人", "民族") and len(ma["says"]) == len(mb["says"])
+    text = bytes(B["text"]).decode("utf8").split("\n")
+    revolt = B["ev_kind"] == mb["kinds"].index("離反")
+    assert revolt.any() and {text[i] for i in B["ev_c"][revolt]} <= set(folk)
+
+
 def test_faiths_spread_and_are_recorded(history):
     """宗教の記録をたどると、最後の分布になる。国教と分派の番号にも食い違いがない。"""
     from planet.chronicle import Chronicle

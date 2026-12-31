@@ -174,7 +174,7 @@ void App::statePanel() {
     const int e = g >= 0 && S.rg_folk[g] >= 0 ? S.rg_folk[g] : folk;
     if (e >= 0 && e < S.folks) {
         auto& t = S.tongue[S.fk_tongue[e]];
-        row("支配民族", std::string(S.text(S.fk_name[e])) + "人" + (S.fk_mean[e] ? "「" + std::string(S.text(S.fk_mean[e])) + "」" : ""));
+        row("支配民族", std::string(S.text(S.fk_name[e])) + S.people + (S.fk_mean[e] ? "「" + std::string(S.text(S.fk_mean[e])) + "」" : ""));
         row("言語", t.name + "（" + S.family[t.family] + "）");
     }
     if (int q = S.faithAt(u, y)) {

@@ -15,6 +15,7 @@ public:
     bool ready = false;
     int start = 5000, end = 5000, count = 0;                              // 始まり（年前）、終わり（始まりからの年数）、国の数
     std::vector<Tongue> tongue;
+    std::string people = "人";                                           // 民族の名の後ろに付ける語
     std::vector<std::string> family, forms, titles, queens, stance, goals, pacts, hows, exits, says, kinds, creeds;
     std::vector<uint32_t> folkRgb, familyRgb;
     std::vector<V3> spot;                                                 // マスごとの、町を置く場所

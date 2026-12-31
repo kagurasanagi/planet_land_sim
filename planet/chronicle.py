@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import numpy as np
 
+from . import nouns
 from .economy import TECH
 from .faith import KIND as CREED
 from .forms import CHIEF, EMPIRE, FORMS, KHAN, KING, REPUBLIC, THEO
 from .names import STAY, TEMPLE, Namer, number
 from .nations import KINDS
+from .setting import HERE
 from .rulers import EXIT, HOW, SUCC
 from .tongues import assign
 from .wars import CB, PACT, STANCE
@@ -66,8 +68,12 @@ class Chronicle:
             for q in np.flatnonzero(r > 1e-6):
                 pos[int(q)] = s[q] / r[q]
         self.tree, self.tongues, self.family = assign(F.par_, F.age_, self.tongue, self.size, pos, self.seed)
-        self.N = Namer(self.tongues, self.seed)
         self.speak = np.bincount(self.tongue, self.size, len(F.par_))
+        self.say, self.plain = SAY, bool(HERE.naming)
+        if self.plain:                                                         # 日本語の一般名詞から名を付ける
+            self.tongues, self.family = nouns.assign(self.tree, self.tongues, self.speak, self.seed)
+            self.say = nouns.words(SAY)
+        self.N = (nouns.NounNamer if self.plain else Namer)(self.tongues, self.seed)
         self.town_used, self._town = set(), {}
         self.kind = np.where(st.coast, "港", np.where(st.river, "川", np.where((st.L.relief[st.cell] > 260) | (st.L.elev[st.cell] > 1500), "山", "野")))
         self.folk_names()
@@ -322,6 +328,9 @@ class Chronicle:
                     c = f"{self.creed[st.faith.up[int(val)]][0]}から{c}"
             elif k == "宮廷語":
                 c = self.tongues[int(self.tongue[int(val)])].name
+            if self.plain and k in ("離反", "独立"):                            # 反乱した民族
+                e = st.states[a][3]
+                c = self.fname[e if e >= 0 else self.folk_at(self.caps[a][0][1], y)].text
             if k not in SAY or (k == "侵入" and b < 0):
                 continue
             out.append((y, SAYS.index(k), a, b, cell, c, int(n), *why, size))
@@ -414,7 +423,7 @@ class Chronicle:
         tongues = [dict(name=x.name, family=int(f), kind=x.kind, seat=x.seat, up=ti.get(int(self.tree.par[t]), -1), age=round(float(self.tree.age[t])), speakers=round(float(self.speak[t])),
                         words=" ".join(f"{c}={kana_of(x, c)}" for c in "山川海水日人" if c in x.words)) for t, x, f in ((t, self.tongues[t], f) for t, f in zip(ids, fam))]
         meta = dict(start=st.start, end=self.end, tongues=tongues, families=[(self.family.get(r) or self.tongues[max(fams[r], key=lambda t: self.speak[t])].name[:-1]) + "語族" for r in fo],
-                    says=list(SAY.values()), kinds=SAYS, forms=[SUFFIX[i] for i in range(len(FORMS))], titles=[TITLE[i] for i in range(len(FORMS))], queens=[QUEEN.get(i, TITLE[i]) for i in range(len(FORMS))],
+                    says=list(self.say.values()), people=nouns.PEOPLE if self.plain else "人", kinds=SAYS, forms=[SUFFIX[i] for i in range(len(FORMS))], titles=[TITLE[i] for i in range(len(FORMS))], queens=[QUEEN.get(i, TITLE[i]) for i in range(len(FORMS))],
                     stance=STANCE, goals=CB, pacts=PACT, creeds=CREED, hows=HOW, exits=EXIT, strings=len(S.all))
         A["text"] = np.frombuffer("\n".join(S.all).encode("utf8"), np.uint8)
         return meta, A

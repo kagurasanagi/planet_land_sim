@@ -33,7 +33,7 @@ extern const char* LUCK_HELP;
 struct NewPlanet {
     char name[64] = "", seed[64] = "";
     float total = 1000, continents = 0.40f, water = 1, erosion = 1, stiff = 30, star = 1, tilt = 23.44f;
-    int plates = 14, hotspots = 36, quality = 1;
+    int plates = 14, hotspots = 36, quality = 1, naming = 0;   // naming: 0 = 言語の単語から、1 = 日本語の一般名詞から
     std::string json() const;
     float minutes() const;                                   // 所要時間の目安
 };

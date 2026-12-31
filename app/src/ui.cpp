@@ -298,6 +298,12 @@ static void newForm(App& A) {
     SetCursorPosX(W * K);
     if (RadioButton("低（60 km → 15 km）", n.quality == 0)) n.quality = 0;
     tip("地殻変動 約60 km、生成結果 約15 km。計算は速いが、標準とは別の結果になる");
+    label("名前の付け方", "国・民族・町・地形・君主・宗教の名前", W);
+    if (RadioButton("言語から", n.naming == 0)) n.naming = 0;
+    tip("その土地の言語の単語を組み合わせる");
+    SameLine(0, 18 * K);
+    if (RadioButton("一般名詞から", n.naming == 1)) n.naming = 1;
+    tip("日本語の一般名詞を使う。例: 歯ブラシ帝国でコロッケが即位。歴史の流れは「言語から」と同じ");
     Spacing();
     if (TreeNodeEx("詳細設定", ImGuiTreeNodeFlags_SpanAvailWidth)) {
         const float V = W;
@@ -311,7 +317,7 @@ static void newForm(App& A) {
         knob("恒星の明るさ", &n.star, 0.85f, 1.15f, "太陽 ×%.3f", def.star, "最終時点の明るさ。過去は太陽と同じ割合で暗くなる", V);
         knob("地軸の傾き", &n.tilt, 0, 60, "%.1f 度", def.tilt, "大きいほど季節差が大きい", V);
         TextColored(SUB, "地球の値から離れるほど精度は下がる");
-        if (Button("地球の値に戻す")) { NewPlanet k; k.quality = n.quality; k.total = n.total; memcpy(k.name, n.name, sizeof k.name); memcpy(k.seed, n.seed, sizeof k.seed); n = k; }
+        if (Button("地球の値に戻す")) { NewPlanet k; k.quality = n.quality; k.naming = n.naming; k.total = n.total; memcpy(k.name, n.name, sizeof k.name); memcpy(k.seed, n.seed, sizeof k.seed); n = k; }
         TreePop();
     }
     Spacing(); Separator(); Spacing();

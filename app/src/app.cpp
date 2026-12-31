@@ -82,8 +82,8 @@ static std::string quote(const std::string& s) {
 }
 std::string NewPlanet::json() const {
     return "{\"name\":" + quote(name) + ",\"seed\":" + quote(seed) +
-           fmt(",\"total\":%g,\"plates\":%d,\"continents\":%g,\"water\":%g,\"hotspots\":%d,\"erosion\":%g,\"stiff\":%g,\"star\":%g,\"tilt\":%g,\"f\":%d,\"fine\":%d,\"every\":%d}", total, plates, continents, water, hotspots, erosion,
-               stiff, star, tilt, quality ? 256 : 128, quality ? 1024 : 512, quality ? 4 : 2);
+           fmt(",\"total\":%g,\"plates\":%d,\"continents\":%g,\"water\":%g,\"hotspots\":%d,\"erosion\":%g,\"stiff\":%g,\"star\":%g,\"tilt\":%g,\"naming\":%d,\"f\":%d,\"fine\":%d,\"every\":%d}", total, plates, continents, water, hotspots, erosion,
+               stiff, star, tilt, naming, quality ? 256 : 128, quality ? 1024 : 512, quality ? 4 : 2);
 }
 float NewPlanet::minutes() const { return quality ? 8 + (total + 150) * 0.85f / 60 : 6 + (total + 150) * 0.55f / 60; }
 bool App::create(const NewPlanet& n) {
@@ -415,7 +415,7 @@ std::vector<std::pair<std::string, std::string>> App::place(V3 d, const Shot& s)
                     int f = c < (int)R.folks().size() ? R.folks()[c] - 1 : -1;
                     if (f >= 0 && s.ch == CH_NATION) {
                         auto& t = S.tongue[S.fk_tongue[f]];
-                        r.push_back({"民族", std::string(S.text(S.fk_name[f])) + "人"});
+                        r.push_back({"民族", std::string(S.text(S.fk_name[f])) + S.people});
                         r.push_back({"言語", t.name + "（" + S.family[t.family] + "）"});
                         if (int q = c < (int)R.creeds().size() ? R.creeds()[c] : 0; S.faiths) r.push_back({"宗教", S.text(S.ft_name[q])});
                     }
