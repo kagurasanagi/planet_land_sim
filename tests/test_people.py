@@ -250,7 +250,7 @@ def test_names_from_nouns(history, monkeypatch):
             assert house[:-1] in nm, (nm, house)
     assert len(set(folk)) == len(folk) and len(set(t.name for t in b.tongues.values())) == len(b.tongues)
     from planet.names import Name, label
-    assert label(Name("化粧水", "けしょうすい", "", "", "", "", 0), "川") == "化粧水川"
+    assert label(Name("化粧水", "けしょうすい", "", "", "", "", 0), "川") == "化粧水川" and label(Name("白川", "しらかわ", "", "", "", "", 0), "川") == "白川"
     T = table()
     place = [t for t in b.tongues.values() if t.family == PLACE]               # 日本の地名は、どれか1つの語族で使う
     assert place and names & J and {w for t in b.tongues.values() for w, _ in t.more}.isdisjoint(J)

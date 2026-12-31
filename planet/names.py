@@ -49,6 +49,8 @@ DIG = "〇一二三四五六七八九"
 def label(n, suffix):
     """地形の名の表示。黒河＋川 → 黒河、大山＋山脈 → 大山脈。"""
     t = n.text
+    if not n.head and len(t) > 1 and t.endswith(suffix):                     # 白川＋川 → 白川
+        return t
     if n.yomi and n.head and t[-1] in SAME.get(suffix, ""):                   # 一般名詞の名（主な語がない）は、そのまま後ろに付ける
         return t if suffix in ("川", "湖", "海", "島", "山", "湾") else t[:-1] + suffix
     return t + suffix
