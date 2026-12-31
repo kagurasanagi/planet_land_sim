@@ -116,6 +116,7 @@ public:
     void ui();                                               // 画面の部品（ui.cpp）
     std::function<void(ImDrawList*, Canvas&)> paint;         // 文字を描き先へ重ねる（main.cpp が入れる）
     bool panels = true, wantNew = false, wantMovie = false, quit = false;
+    bool shown = true; double peekUntil = 0;                 // 前のコマで部品が出ていたか。隠した画面に「UI表示」のボタンを出しておく時刻
     View view;                                               // いま画面に出ているもの
     std::string lastError;
 

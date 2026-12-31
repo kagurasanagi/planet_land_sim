@@ -554,7 +554,23 @@ void App::ui() {
         End();
         return;
     }
-    if (!panels) return;
+    if (shown && !panels) { say("Hキーか、マウスを動かすと出る「UI表示」で再表示"); peekUntil = time + 3; }
+    shown = panels;
+    if (!panels) {                                               // 隠している間は、マウスを動かしたときだけ、元に戻すボタンを出す
+        ImVec2 m = GetIO().MouseDelta;
+        if ((m.x || m.y) && !IsAnyMouseDown()) peekUntil = time + 3;
+        if (time >= peekUntil) return;
+        float w = CalcTextSize("UI表示").x + 20 * K;
+        SetNextWindowPos({S.x - 10 * K - w, 7 * K}); SetNextWindowBgAlpha(0);
+        PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
+        Begin("show", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing);
+        if (pill("UI表示", false, true, {w, 0})) panels = true;
+        if (IsItemHovered()) peekUntil = time + 3;
+        tip("Hキー");
+        End();
+        PopStyleVar();
+        return;
+    }
 
     // 上の帯
     const float top = 46 * K, side = 200 * K, right = 312 * K;
@@ -576,7 +592,7 @@ void App::ui() {
     } else if (any && !P.done && P.settled() && P.meta) { AlignTextToFramePadding(); TextColored(SUB, "計算未完了の記録"); }
     float x = S.x - 10 * K;
     auto rightButton = [&](const char* t, bool on, const char* help) { float w = CalcTextSize(t).x + 20 * K; x -= w; SameLine(x); bool r = pill(t, on, true, {w, 0}); tip(help); x -= 6 * K; return r; };
-    if (rightButton("UI非表示", false, "Hキーで再表示")) { panels = false; say("HキーでUIを再表示"); }
+    if (rightButton("UI非表示", false, "Hキー")) panels = false;
     if (rightButton("動画", wantMovie, "MP4で書き出し")) wantMovie = !wantMovie;
     if (rightButton("画像", false, "PNGで保存（UIなし）")) {
         auto p = outDir + L"\\" + safeName(title()) + L"-" + stamp() + L".png";

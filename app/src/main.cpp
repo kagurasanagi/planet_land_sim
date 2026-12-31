@@ -4,6 +4,7 @@
 #include <windowsx.h>
 #include <shellapi.h>
 #include <dwmapi.h>
+#include <imm.h>
 #include <algorithm>
 #include "imgui.h"
 #include "imgui_impl_dx11.h"
@@ -44,6 +45,12 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     return DefWindowProcW(h, m, w, l);
 }
 
+// 文字を入力している間だけ、日本語入力を使えるようにする。オンのままだと、HやMなどのキーが変換に取られて届かない
+static void ime(HWND h, bool on) {
+    static bool now = true;
+    if (on != now) { ImmAssociateContextEx(h, nullptr, on ? IACE_DEFAULT : 0); now = on; }
+}
+
 static void style(App& a, float k) {
     ImGui::GetStyle() = ImGuiStyle();
     ImGui::StyleColorsDark();
@@ -82,6 +89,7 @@ static void fonts(App& a) {
 static void control(App& a, HWND h, float dt) {
     ImGuiIO& io = ImGui::GetIO();
     Camera& g = a.goal;
+    ime(h, io.WantTextInput);
     if (!io.WantTextInput) {
         if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) a.playing = !a.playing;
         if (ImGui::IsKeyPressed(ImGuiKey_H, false)) a.panels = !a.panels;
@@ -206,12 +214,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
         if (opt.count(L"shot")) {
             const bool ui = num(L"ui", 0) > 0;
             float q[4]; const bool drag = opt.count(L"drag") && swscanf_s(opt[L"drag"].c_str(), L"%f,%f,%f,%f", q, q + 1, q + 2, q + 3) == 4;      // 試験用: 押して、なぞって、離す
+            const bool press = num(L"press", 1) > 0; a.panels = num(L"panels", 1) > 0;                    // 試験用: 押さずに動かすだけ、部品を隠して始める
             double t0 = nowSec();
             for (int i = 0; i < (drag ? 9 : ui ? 4 : 1); i++) {
                 if (drag) {
                     auto& io = ImGui::GetIO();
                     io.AddMousePosEvent(q[i < 4 ? 0 : 2], q[i < 4 ? 1 : 3]);
-                    if (i == 3) io.AddMouseButtonEvent(0, true); if (i == 6) io.AddMouseButtonEvent(0, false);
+                    if (press && i == 3) io.AddMouseButtonEvent(0, true); if (press && i == 6) io.AddMouseButtonEvent(0, false);
+                    a.time += num(L"step", 0);
                     tell(fmt("%d: ch %d pos %.3f %s", i, a.ch, a.pos[a.ch], a.playing ? "playing" : "stopped"));
                 }
                 bool ok = file.empty() || a.compose(a.now(), a.view, a.R.screen.w, a.R.screen.h, true);
