@@ -2,7 +2,7 @@
 
 単位: 1石 = 1人が1年に食べる穀物。生産 y = 2.1-0.8x 石/人（x = 人口/収容力）。だから人口が増えるほど、1人あたりの余りと税が減る
 （Turchin & Nefedov の構造人口動態の簡単な形）。係数の多くは、次の値に合うように手で決めた。
-  歳入/生産 : 明の最大8.6%、清2.1%（Broadberry & Guan 2021）   軍費/歳入 : カスティーリャ 39〜72%（Drelichman & Voth）
+  歳入/生産 : 明の最大8.6%、清2.1%（Broadberry, Guan & Li 2021）   軍費/歳入 : カスティーリャ 39〜72%（Drelichman & Voth）
   世界人口  : HYDE 3.2（Klein Goldewijk et al. 2017）           増加率 0.015/年（Turchin–Korotayev モデル）
 """
 from __future__ import annotations

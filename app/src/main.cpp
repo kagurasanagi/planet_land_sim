@@ -136,7 +136,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
         else file = s;
     }
     auto num = [&](const wchar_t* k, float d) { auto i = opt.find(k); return i == opt.end() ? d : (float)_wtof(i->second.c_str()); };
-    const bool batch = opt.count(L"shot") || opt.count(L"movie") || opt.count(L"bench");
+    const bool batch = opt.count(L"shot") || opt.count(L"movie") || opt.count(L"bench") || opt.count(L"at");
     int W = 1600, H = 960;
     if (opt.count(L"size")) swscanf_s(opt[L"size"].c_str(), L"%dx%d", &W, &H);
     WNDCLASSEXW wc{sizeof wc, CS_HREDRAW | CS_VREDRAW, proc, 0, 0, inst, LoadIconW(inst, MAKEINTRESOURCEW(1)), LoadCursorW(nullptr, IDC_ARROW), nullptr, nullptr, L"PlanetAtlas", nullptr};
@@ -239,9 +239,20 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
             }
             if (!a.R.capture(a.R.screen, opt[L"shot"])) code = 3;
         }
+        if (opt.count(L"scene") && !a.loadScene(opt[L"scene"])) { tell("台本を読めません"); if (log) fclose(log); return 5; }
+        if (a.scene && opt.count(L"at")) {                                      // 台本の、書いた秒の絵だけを PNG にする。--at=3,12.5 --shots=フォルダー
+            a.base = a.now(); a.R.prepare(a.R.film, W, H, true);
+            std::wstring s = opt[L"at"];
+            for (size_t i = 0; i < s.size();) {
+                size_t e = std::min(s.find(L',', i), s.size()); std::wstring one = s.substr(i, e - i); i = e + 1;
+                frame(); a.drawScene((float)_wtof(one.c_str()), W, H); ImGui::EndFrame();
+                if (!a.R.capture(a.R.film, opt[L"shots"] + L"\\" + one + L".png")) code = 3;
+            }
+        }
         if (opt.count(L"movie")) {
             MoviePlan p; p.path = opt[L"movie"]; p.w = W & ~1; p.h = H & ~1; p.fps = (int)num(L"fps", 30); p.quality = (int)num(L"quality", 1); p.turn = num(L"turn", 4); p.text = num(L"text", 0) > 0;
             for (auto& q : p.part) { q.sec = num(names[q.ch], 0); q.on = q.sec > 0; }
+            if (a.scene) { a.sceneFrom = num(L"from", 0); p.sceneSec = num(L"to", a.sceneEnd()) - a.sceneFrom; }
             if (!a.startMovie(p, err)) { tell(err); code = 4; }
             while (a.filming) { frame(); a.stepMovie(500); ImGui::EndFrame(); tell(fmt("%d / %d", a.filmAt, a.filmCount)); }
             tell(a.message);

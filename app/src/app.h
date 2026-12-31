@@ -43,6 +43,7 @@ struct MoviePlan {
     int w = 1920, h = 1080, fps = 30, quality = 1;
     float turn = 4;                                          // 1秒に回す角度
     bool text = false, names = true;
+    float sceneSec = 0;                                      // 台本どおりに撮るときの秒数
     std::wstring path;
 };
 
@@ -103,7 +104,11 @@ public:
     void stepMovie(float ms);                                // 与えた時間ぶん、動画のコマを描く
     void endMovie(bool cancel);
     bool filming = false; int filmAt = 0, filmCount = 0; double filmFrom = 0;
-    MoviePlan plan;
+    MoviePlan plan; Shot base;
+    bool loadScene(const std::wstring& path);                // 台本どおりの撮影（scene.cpp）
+    float sceneEnd();
+    void drawScene(float t, int w, int h);
+    Json scene; float sceneFrom = 0;                         // 台本、書き出しを始める秒
 
     int year(const Shot& s) { return s.ch == CH_NATION ? std::min((int)s.pos, S.end) : S.end; }      // 国の歴史の年（始まりからの年数）
     int stateAt(V3 d, const Shot& s);                        // その場所の国の番号（0=なし）
@@ -125,8 +130,9 @@ private:
     std::vector<Label> live; int liveYear = -1, liveLayer = -1; std::map<int, V3> livePos;      // 年ごとに変わる札（国、民族、都）
     void grab(bool flush);
     bool labelsReady = false, dated = false;
+    bool quiet = false;                                      // 起きたばかりの出来事を画面に出さない
+    Canvas film2;                                            // 溶け替わりの、もう一方の絵
     Birth birth;
-    Shot base;
     Com<ID3D11Texture2D> ring[3]; int ringAt = 0, ringOut = 0;
 };
 std::string fmt(const char* f, ...);

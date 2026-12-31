@@ -23,7 +23,7 @@ foreach(s terrain:vs:vs terrain:ps:ps terrain:rvs:vs terrain:rps:ps sky:sky:ps p
 endforeach()
 
 set(IM third_party/imgui)
-add_executable(planet WIN32 src/main.cpp src/app.cpp src/ui.cpp src/birth.cpp src/render.cpp src/movie.cpp src/planet.cpp src/engine.cpp src/story.cpp src/ui_story.cpp src/util.cpp ${SHADERS}
+add_executable(planet WIN32 src/main.cpp src/app.cpp src/ui.cpp src/birth.cpp src/render.cpp src/movie.cpp src/scene.cpp src/planet.cpp src/engine.cpp src/story.cpp src/ui_story.cpp src/util.cpp ${SHADERS}
   ${IM}/imgui.cpp ${IM}/imgui_draw.cpp ${IM}/imgui_tables.cpp ${IM}/imgui_widgets.cpp ${IM}/imgui_impl_win32.cpp ${IM}/imgui_impl_dx11.cpp)
 target_include_directories(planet PRIVATE src ${IM} ${SH})
 target_compile_options(planet PRIVATE /utf-8 /W3 /wd4244 /wd4267 /wd4305 /wd4838)

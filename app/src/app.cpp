@@ -706,7 +706,7 @@ void App::overlay(ImDrawList* d, const Shot& s, const View& v, int w, int h, flo
         }
     }
     // 起きたばかりの出来事
-    if (s.ch == CH_EARTH && (l.marks || movie)) {
+    if (s.ch == CH_EARTH && (l.marks || movie) && !quiet) {
         float t = timeAt(s.pos), best = -1; const Json* e = nullptr;
         const Wander go = wander(s.pos);
         float foot = h - (movie ? 60 : bottom + 65) * k;                               // 下から順に積む
@@ -743,6 +743,7 @@ bool App::startMovie(const MoviePlan& p, std::string& err) {
     plan = p;
     float sec = 0;
     for (auto& q : plan.part) { q.on = q.on && have(q.ch) && q.sec > 0; if (q.on) sec += q.sec; }
+    if (scene) sec = p.sceneSec;
     filmCount = (int)std::lround(sec * p.fps);
     if (filmCount < 1) { err = "収録する章がありません"; return false; }
     static const float bits[3] = {0.07f, 0.14f, 0.28f};
@@ -774,6 +775,12 @@ void App::stepMovie(float ms) {
     double until = nowSec() + ms / 1000;
     while (filming && filmAt < filmCount && nowSec() < until) {
         float t = filmAt / (float)plan.fps, q = t;
+        auto send = [&] {
+            R.context()->CopyResource(ring[ringAt % 3].Get(), R.film.out.t.Get());
+            ringAt++; filmAt++;
+            grab(false);
+        };
+        if (scene) { drawScene(sceneFrom + t, plan.w, plan.h); send(); continue; }
         const MoviePart* p = nullptr;
         for (auto& x : plan.part) if (x.on) { p = &x; if (q < x.sec) break; q -= x.sec; }
         float u = clampf(q / p->sec, 0, 1);
@@ -796,9 +803,7 @@ void App::stepMovie(float ms) {
         if (plan.text) date(&d, s, 48 * k, plan.h - 84 * k, k * 1.3f);
         if (edge < 0.45f) d.AddRectFilled({0, 0}, {(float)plan.w, (float)plan.h}, IM_COL32(0, 0, 0, (int)(255 * (1 - clampf(edge / 0.45f, 0, 1)))));
         paint(&d, R.film);
-        R.context()->CopyResource(ring[ringAt % 3].Get(), R.film.out.t.Get());
-        ringAt++; filmAt++;
-        grab(false);
+        send();
     }
     if (filming && filmAt >= filmCount) endMovie(false);
 }
@@ -809,7 +814,7 @@ void App::endMovie(bool cancel) {
     filming = false;
     bool ok = M.close();
     for (auto& r : ring) r.Reset();
-    R.film = Canvas();
+    R.film = film2 = Canvas();
     if (cancel) { DeleteFileW(plan.path.c_str()); say("動画の書き出しを中止しました"); }
     else say(ok ? fmt("動画を保存（%d秒、処理時間 %.0f秒）: ", (int)std::lround((float)filmCount / plan.fps), nowSec() - filmFrom) + narrow(plan.path) : "動画の書き出しに失敗しました: " + M.error, 12);
 }
