@@ -157,6 +157,39 @@ def test_names_follow_the_people(history):
     assert want <= set(meta["families"])
 
 
+def test_wars_need_a_cause(history):
+    """国境・征服・資源・朝貢の戦争は、口実を整えるか、前の口実を使うか、大義のないまま始める。口実には1年以上かかる。"""
+    from planet.nations import KINDS
+    from planet.wars import CB
+    W, made, seen = history, {}, set()
+    for (y, k, a, b, cell, val, size), why in zip(W.events, W.whys):
+        k = KINDS[k]
+        if k == "正当化":
+            assert CB[int(val)] not in ("奪回", "同胞", "聖戦", "独立", "内戦", "連合")
+            made[a, b] = y
+        elif k == "宣戦" and CB[int(val)] in ("国境", "征服", "資源", "朝貢"):
+            m = re.match(r"(\d+)年かけて口実を整えた|(前に整えた口実を使った)|(大義のないまま攻めこんだ)", why[0])
+            assert m, why
+            seen.add(m.lastindex)
+            if m[1]:
+                assert 1 <= int(m[1]) <= 10
+                if (a, b) in made:                                            # 小さい国どうしのものは、年表に残さない
+                    assert y - made[a, b] == int(m[1])
+    assert seen == {1, 2, 3} and len(made) > 100
+
+
+def test_claims_run_out():
+    """整えた口実は、期限の年まではすぐ宣戦に使え、過ぎると作り直しになる。"""
+    from types import SimpleNamespace as Bag
+    from planet.wars import CLAIM, Wars
+    for y, direct in ((CLAIM, True), (CLAIM + 1, False)):
+        began = []
+        w = Bag(W=Bag(uid=np.array([7, 9]), n=np.array([9, 9]), rulers=Bag(eff=np.zeros((2, 6))), form=np.zeros(2, int), event=lambda *a, **k: None), rng=np.random.default_rng(0),
+                claim={(7, 9): CLAIM}, plot={}, gr=np.zeros((2, 2)), choose=lambda *a: ("国境", np.array([3])), begin=lambda *a: began.append(a[-1]))
+        Wars.aim(w, 0, 1, y, 1.0)                                             # 力の差が小さいので、大義のないまま攻めることはない
+        assert bool(began) == direct and bool(w.plot) != direct
+
+
 def test_noun_table_is_clean():
     """一般名詞の表: 重なりがなく、漢字の語にはよみがあり、使わない名が入っていない。"""
     from planet.names import AVOID, FAMOUS, SECTS

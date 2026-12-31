@@ -169,7 +169,16 @@ class Cause:
         t = pick([(np.exp(1.1 * np.clip(np.log(ratio), -2, 2)), f"国力が相手の{ratio:.1f}倍"), (np.exp(0.8 * float(r[a, 3])), "君主の野心が強い"), (np.exp(w.gr0), "過去に領土を奪われた恨み"),
                   (np.exp(-1.5 * min(w.fr0, 0)), "もともと仲が悪い"), (1.65 * (W.hand[b] >= y - 1 or self.b["civ"][b] > 0), "相手の代替わりや内乱の隙"),
                   (np.exp(0.4 * float(W.faith.clash(W.faith.sf[a], W.faith.sf[b]))), "宗教の対立"), (2.0 * (w.stance[a] == 0), "拡張の方針")], 1.2, 3)
-        return (t, CHANCE) if t else (NONE, DICE)
+        return ("。".join(x for x in (h, t) if x), CHANCE) if t or h else (NONE, DICE)
+
+    def _正当化(self, y, a, b, c, v, h):
+        W = self.W
+        w = W.wars
+        w.gr0, w.fr0 = float(w.gr[a, b]), float(w.fr[a, b])
+        return self._宣戦(y, a, b, c, v, "")
+
+    def _断念(self, y, a, b, c, v, h):
+        return h
 
     def _参戦(self, y, a, b, c, v, h):
         return h
@@ -189,7 +198,7 @@ class Cause:
         return "同じ君主をいただいて60年以上たち、国が一つになった"
 
     def _同盟(self, y, a, b, c, v, h):
-        return "同じ国をおそれていた"
+        return h or "同じ国をおそれていた"
 
     def _連合(self, y, a, b, c, v, h):
         g = float(self.W.wars.grow[b]) if hasattr(self.W.wars, "grow") else 0

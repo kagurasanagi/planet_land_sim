@@ -2,6 +2,8 @@
 
 合わせた数字: 列強が戦争をしている年の割合 約48%、長さの平均 約3.4年（Woods & Baltzly 1915）、始めた側の勝ち 約55%（Lindley & Schildkraut）、
 同盟が守られる割合 約75%（Leeds 2003）、1年に切れる割合 約7%（Jackson & Nei）。重みの多くは、ここで決めた値。
+宣戦には大義がいる。国境・征服・資源・朝貢の戦争は、先に何年かかけて口実を整える（正当化）。しくみは歴史戦略ゲーム（Hearts of Iron IV の正当化、
+Europa Universalis IV の請求権、Victoria 3 の開戦前の譲歩）を参考にした。年数や率は、ここで決めた値。
 戦争で取ったマスは「占領」で、持ち主が変わるのは講和の時。だから国境は毎年ちらつかず、何年に誰がどこを得たかが残る。
 """
 from __future__ import annotations
@@ -16,6 +18,8 @@ CB = ["国境", "征服", "奪回", "同胞", "朝貢", "独立", "内戦", "継
 CBI = {k: i for i, k in enumerate(CB)}
 PACT = ["同盟", "朝貢", "属国", "合同"]
 EASY = np.array([1.3, 0.7, 1.2, 1.1, 1.2, 0.6, 0.5, 0.8, 0.9, 1.2, 0.8])          # 終わりやすさ
+JUST = ("奪回", "同胞", "聖戦")                                             # はじめから大義のある目的
+CLAIM = 25                                                                # 整えた口実が通用する年数
 W_MAX = 2000
 
 
@@ -45,6 +49,7 @@ class Wars:
         self.val = np.zeros(W.K)
         self.lost = np.full(W.K, -1)                                         # 前の持ち主（uid）と、失った年
         self.lost_y = np.zeros(W.K, int)
+        self.plot, self.claim = {}, {}                                       # 口実を作っている国の席 → 中身、(国, 相手) → 口実が通用する最後の年
 
     def active(self):
         return len(self.id)
@@ -107,6 +112,11 @@ class Wars:
             self.open[(k[0], min(a, b), max(a, b)) if k[0] == "同盟" else (k[0], a, b)] = y
         self.pay = [tuple(new if i in (0, 2) and v == old else v for i, v in enumerate(p)) for p in self.pay]
         self.lost[self.lost == old] = new
+        for p in self.plot.values():
+            for k in ("ua", "ud"):
+                if p[k] == old:
+                    p[k] = new
+        self.claim = {tuple(new if v == old else v for v in k): z for k, z in self.claim.items()}
 
     def bind(self, s, lord, kind, y):
         """従属: 1 朝貢、2 属国、3 同君連合。"""
@@ -134,7 +144,7 @@ class Wars:
         self.lord[s], self.lordk[s] = -1, 0
 
     # ---- 戦争の始まり --------------------------------------------------------
-    def begin(self, a, d, y, cb, goal):
+    def begin(self, a, d, y, cb, goal, why=""):
         W, g = self.W, self.rng
         if a == d or self.war[a, d] or not self.free or not len(goal):
             return 0
@@ -156,7 +166,7 @@ class Wars:
         W.atwar[[a, d]] = True
         civil = cb in ("内戦", "独立")
         if not civil and max(W.n[a], W.n[d]) >= 5:
-            W.event(y, "宣戦", a, d, cell=int(goal[0]), val=CBI[cb])
+            W.event(y, "宣戦", a, d, cell=int(goal[0]), val=CBI[cb], hint=why)
         # 味方
         for side, lead, other, p0 in (("B", d, a, 0.75), ("A", a, d, 0.30)):
             m = [(int(t), p0) for t in np.flatnonzero(self.ally[lead])] + [(int(t), 1.0) for t in np.flatnonzero((self.lord == lead) & (self.lordk >= 2))]
@@ -448,6 +458,8 @@ class Wars:
         lo = self.lord[B]
         hs2 = np.where(lo >= 0, P[np.maximum(lo, 0)] * 0.7, 0)
         r = P[A] * self.reachto(A, W.cap[B]) / (P[B] + 0.5 * hs[B] + hs2)
+        if self.plot:
+            self.scheme(y, dict(zip(zip(A.tolist(), B.tolist()), r.tolist())))
         st = np.array([0.7, 0, -1.5, -1.0, -0.6])[self.stance[A]]
         amb = W.rulers.eff[A, 3]
         want = np.bincount(np.maximum(W.own[W.cs], 0), W.eco.res[W.cs][:, [0, 1, 3, 4]].sum(1), S)
@@ -460,12 +472,93 @@ class Wars:
         done = set()
         for i in k[np.argsort(-u[k])]:
             a, d = int(A[i]), int(B[i])
-            if a in done or not W.alive[a] or not W.alive[d] or self.war[a, d]:
+            if a in done or a in self.plot or not W.alive[a] or not W.alive[d] or self.war[a, d] or self.ally[a, d] or self.lord[d] == a or self.lord[a] == d:
                 continue
             done.add(a)
             self.aim(a, d, y, float(r[i]))
 
     def aim(self, a, d, y, r):
+        """戦争を決めた国が、すぐ宣戦するか、先に口実を整えるか。"""
+        W, g = self.W, self.rng
+        cb, goal = self.choose(a, d, y, r)
+        amb, dip = float(W.rulers.eff[a, 3]), float(W.rulers.eff[a, 2])
+        if cb in JUST:
+            self.begin(a, d, y, cb, goal, "大義は、" + dict(奪回="奪われた土地を取り返すこと", 同胞="同じ民族の住む土地を取りもどすこと", 聖戦="教えを守ること")[cb])
+        elif self.claim.get((int(W.uid[a]), int(W.uid[d])), -1) >= y:
+            self.begin(a, d, y, cb, goal, "前に整えた口実を使った")
+        elif r > 1.2 and g.random() < np.clip(0.10 + 0.08 * amb - 0.04 * dip + 0.25 * (W.form[a] == KHAN), 0, 0.5):      # 大義のないまま攻める。正統性が下がり、まわりにうらまれる
+            if self.begin(a, d, y, cb, goal, "大義のないまま攻めこんだ"):
+                W.leg[a] = max(W.leg[a] - 0.06, 0.05)
+                for t in self.neighbors(a):
+                    if t != d:
+                        self.gr[t, a] = min(self.gr[t, a] + 0.10, 1)
+                        self.fr[t, a] = self.fr[a, t] = max(self.fr[a, t] - 0.15, -1)
+        elif r >= 0.75:                                                         # 勝ち目がなければ、計画も始めない
+            n = 1.6 + 0.6 * (cb == "征服") - 0.5 * (cb == "朝貢") - 0.4 * dip - 0.8 * float(self.gr[a, d]) + 0.5 * (W.n[d] > W.n[a]) + g.exponential(0.7)
+            self.plot[a] = dict(d=d, ua=int(W.uid[a]), ud=int(W.uid[d]), cb=cb, y=y, due=y + int(np.clip(round(n), 1, 5)), known=False)
+            if max(W.n[a], W.n[d]) >= 5:
+                W.event(y, "正当化", a, d, cell=int(goal[0]), val=CBI[cb])
+
+    def scheme(self, y, odds):
+        """口実づくりの1年。相手に知られると、仲が悪くなり、相手は味方を探すか、戦わずに従う。"""
+        W, g = self.W, self.rng
+        for a in sorted(self.plot):
+            p = self.plot[a]
+            d = p["d"]
+            if W.uid[a] != p["ua"] or W.uid[d] != p["ud"] or not W.alive[a] or not W.alive[d]:
+                del self.plot[a]
+                continue
+            r = odds.get((a, d), 0.0)
+            self.flow[a] -= 0.03 * W.eco.rev[a]                               # 使者、証文、味方の買収
+            free = self.lord[a] < 0 and self.lord[d] < 0
+            drop = "相手と同盟を結んだ" if self.ally[a, d] else "主従の関係になった" if self.lord[a] == d or self.lord[d] == a or not free and self.lord[a] == self.lord[d] else "すでに相手と戦っている" if self.war[a, d] else \
+                "国境が離れた" if r <= 0 else "国が乱れた" if W.civ[a] > 0 else "君主が代わり、計画を引きつがなかった" if W.hand[a] == y and W.rulers.eff[a, 3] < 0.3 and g.random() < 0.5 else ""
+            if not drop and not p["known"] and g.random() < np.clip(0.40 + 0.12 * W.rulers.eff[d, 2], 0.1, 0.8):
+                p["known"] = True
+                self.fr[a, d] = self.fr[d, a] = min(self.fr[a, d], -0.3)
+                self.gr[d, a] = min(self.gr[d, a] + 0.1, 1)
+                self.trd[a, d] = self.trd[d, a] = 0
+                if free and r > 2.0 and g.random() < np.clip(0.12 + 0.20 * (self.stance[d] == 2) - 0.08 * W.rulers.eff[d, 3], 0, 0.5):
+                    self.bind(d, a, 1, y)
+                    if self.lord[d] == a:
+                        if max(W.n[a], W.n[d]) >= 8:
+                            W.event(y, "朝貢", d, a, cell=W.cap[d], hint=f"戦争の口実を突きつけられ、戦わずに従った。相手の国力は{r:.1f}倍")
+                        del self.plot[a]
+                        continue
+                if self.lord[d] < 0 and self.ally[d].sum() < 3:
+                    m = [t for t in self.neighbors(d) if t != a and self.foe[t] == a and self.lord[t] < 0 and not self.ally[t, d] and not self.war[t, d] and self.ally[t].sum() < 3]
+                    if m and g.random() < 0.35:
+                        t = max(m, key=lambda t: (self.fr[t, d], t))
+                        self.ally[t, d] = self.ally[d, t] = True
+                        self.fr[t, d] = self.fr[d, t] = max(self.fr[t, d], 0.2)
+                        self.pact("同盟", t, d, y, True)
+                        self.pairs = np.nonzero(self.ally)
+                        if min(W.n[t], W.n[d]) >= 8:
+                            W.event(y, "同盟", d, t, cell=W.cap[d], hint="攻めこむ口実を作っている国に、ともに備えた")
+            if not drop and y >= p["due"]:
+                self.claim[p["ua"], p["ud"]] = y + CLAIM
+                if r < 0.6:
+                    drop = f"相手との力の差が縮んだ（国力は相手側の{r:.1f}倍）"
+                elif (W.atwar[a] or self.truce[a, d] >= y) and y < p["due"] + 5:      # ほかの戦争が終わるのを待つ
+                    continue
+                elif self.truce[a, d] >= y:
+                    drop = "休戦の約束が残っていた"
+                else:
+                    cb, goal = self.choose(a, d, y, r)
+                    if cb not in JUST:
+                        cb = p["cb"] if p["cb"] != "資源" or cb == "国境" else cb
+                        goal = W.cells_of(d) if cb == "征服" else goal
+                    self.begin(a, d, y, cb, goal, f"{y - p['y']}年かけて口実を整えた")
+                    del self.plot[a]
+                    continue
+            if drop:
+                if max(W.n[a], W.n[d]) >= 5:
+                    W.event(y, "断念", a, d, cell=W.cap[a], hint=drop)
+                del self.plot[a]
+        if y % 25 == 0:
+            self.claim = {k: z for k, z in self.claim.items() if z >= y}
+
+    def choose(self, a, d, y, r):
         """戦争の目的と、狙う土地。"""
         W, g = self.W, self.rng
         c = W.cells_of(d)
@@ -500,7 +593,7 @@ class Wars:
             s = self.value(c) * near * (1 + 1.0 * res)
             goal = c[np.argsort(-s)[:min(k, near.sum())]]
             cb = "資源" if res[np.isin(c, goal)].sum() > 0.8 else "国境"
-        self.begin(a, d, y, cb, goal)
+        return cb, goal
 
     # ---- 戦い ------------------------------------------------------------
     def fight(self, y):
