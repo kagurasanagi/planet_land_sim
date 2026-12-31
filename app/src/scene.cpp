@@ -6,6 +6,7 @@
 //             "date": 年代を出す, "news": 起きたばかりの出来事を出す, "state": 国の番号,
 //             "event": [{"kind": "impact", "t": 時刻, "a": 押す秒, "b": 閉じる秒}], "notes": [{"lon":, "lat":, "text":, "a":, "b":}],
 //             "graph": {"rows": ["temp", "co2"], "a":, "b":}}]}
+// 全体に "text": 1.3 と書くと、地名や札の文字がその倍になる（初めは1）
 // 秒は、どれも動画の始まりからの秒数
 #include "app.h"
 #include <windows.h>
@@ -162,7 +163,7 @@ void App::drawScene(float t, int w, int h) {
     auto& shots = scene["shots"].arr;
     int i = 0;
     while (i + 1 < (int)shots.size() && t >= shots[i + 1]["a"].f()) i++;
-    const float k = h / 1080.0f;
+    const float k = h / 1080.0f * scene["text"].f(1);
     auto list = [&](ImDrawList& d) { d._ResetForNewFrame(); d.PushTexture(ImGui::GetIO().Fonts->TexRef); d.PushClipRect({0, 0}, {(float)w, (float)h}); };
     auto over = [&](Canvas& c, float a) {                                            // R.film の上に、薄めて重ねる
         ImDrawList d(ImGui::GetDrawListSharedData()); list(d);
