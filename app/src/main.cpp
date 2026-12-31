@@ -164,11 +164,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
         ImGui_ImplDX11_RenderDrawData(&dd);
     };
     auto frame = [&] { ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); if (batch) ImGui::GetIO().DisplaySize = {(float)a.R.screen.w, (float)a.R.screen.h}; ImGui::NewFrame(); };
-    auto finish = [&](bool vsync) {
+    auto finish = [&](int every) {                                              // every: 何回目の垂直同期で画面に出すか。0 は待たない
         ImGui::Render();
         a.R.context()->OMSetRenderTargets(1, a.R.screen.out.rtv.GetAddressOf(), nullptr);
         ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
-        if (!batch) a.R.present(vsync);
+        if (!batch) a.R.present(every);
     };
     int code = 0;
 
@@ -207,7 +207,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
                 if (a.ch == CH_EARTH) a.pos[a.ch] += 0.1f;
                 if (a.ch == CH_BIRTH) a.pos[a.ch] = std::fmin(a.pos[a.ch] + 0.0003f, 1);
                 a.compose(a.now(), a.view, a.R.screen.w, a.R.screen.h, true); a.R.draw(a.view, a.R.screen);
-                frame(); a.ui(); finish(false); a.R.present(false);
+                frame(); a.ui(); finish(0); a.R.present(0);
             }
             tell(fmt("%.2f ms/frame, %d patches, %d rivers, %s", (nowSec() - t0) * 1000 / n, a.R.patches, a.R.riverCount, a.R.gpuName.c_str()));
         }
@@ -235,7 +235,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
                     ImDrawList* d = ImGui::GetBackgroundDrawList();
                     a.overlay(d, a.now(), a.view, a.R.screen.w, a.R.screen.h, a.scale, false);
                 }
-                finish(false);
+                finish(0);
             }
             if (!a.R.capture(a.R.screen, opt[L"shot"])) code = 3;
         }
@@ -274,19 +274,50 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
         a.speed = num(L"speed", 1);
         double before = nowSec();
         float idle = 0.36f;
+        // 描く回数。変わらない画面を描き続けると、GPU がいつも全力になる。操作や動きがあるときだけ速く描く
+        double drawn = 0, woke = nowSec(); int version = -1; POINT mouse{}; bool calm = false;
+        auto pace = [&](double t) {
+            if (a.filming || t - woke < 0.6) return 1 / 75.0;                    // 60Hz のモニターでは、垂直同期がそのまま効く
+            if (a.P.path.empty()) return GetForegroundWindow() == h ? 1 / 30.0 : 0.25;
+            if (a.gliding() && !a.turning) return a.E.running() || GetForegroundWindow() != h ? 1 / 30.0 : 1 / 75.0;      // 計算中は、GPU を計算に回す
+            return a.moving() ? 1 / 30.0 : 0.25;                                 // 再生や自転は、毎秒30回で足りる
+        };
+        int every = 1; double asked = -9, step = 1 / 30.0;                       // 毎秒30回のときに、何回目の垂直同期で出すか。間隔がそろい、動きがなめらかになる
+        auto beat = [&](double t) {
+            if (t - asked > 2) {
+                asked = t; MONITORINFOEXW mi; mi.cbSize = sizeof mi; DEVMODEW dm{}; dm.dmSize = sizeof dm;
+                const bool ok = GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi) && EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm);
+                const double hz = ok && dm.dmDisplayFrequency > 1 ? dm.dmDisplayFrequency : 60;
+                every = std::min(std::max((int)std::lround(hz / 30), 1), 4); step = (every - 0.5) / hz;
+            }
+            return step;                                                         // 残りの半回ぶんは、画面に出すときの垂直同期で待つ
+        };
         for (bool run = true; run;) {
             MSG m;
-            while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); if (m.message == WM_QUIT) run = false; }
+            while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
+                TranslateMessage(&m); DispatchMessageW(&m);
+                if (m.message == WM_QUIT) run = false;
+                if (m.message != WM_MOUSEMOVE && m.message != WM_NCMOUSEMOVE) { if (m.message != WM_TIMER) woke = nowSec(); }
+                else if (m.pt.x != mouse.x || m.pt.y != mouse.y) { mouse = m.pt; woke = nowSec(); }      // 動いていなくても届くことがある
+            }
             if (!run) break;
             if (IsIconic(h)) { Sleep(50); a.P.pump(); before = nowSec(); if (!a.filming) continue; }
+            RECT size; GetClientRect(h, &size);
+            if (size.right != a.R.screen.w || size.bottom != a.R.screen.h) woke = nowSec();
+            double gap = pace(nowSec()); const bool slow = gap > 0.03 && gap < 0.04;
+            if (slow) gap = beat(nowSec());
+            if (const double left = drawn + gap - nowSec(); left > 0.0005) { MsgWaitForMultipleObjectsEx(0, nullptr, (DWORD)std::ceil(left * 1000), QS_ALLINPUT, MWMO_INPUTAVAILABLE); continue; }
+            drawn = nowSec();
             float k = GetDpiForWindow(h) / 96.0f;
             if (std::fabs(k - a.scale) > 0.01f) style(a, k);
-            double t = nowSec(); float dt = (float)std::fmin(t - before, 0.1); before = t;
+            double t = nowSec(); const float real = (float)std::fmin(t - before, 0.5), dt = calm ? std::fmin(real, 1 / 60.0f) : std::fmin(real, 0.1f); before = t;      // 止めていたぶんを、一度に動かさない
             a.update(dt);
+            if (calm) { a.time += real - dt; a.still += real; }
+            if (a.P.version != version) { version = a.P.version; woke = t; }     // 計算や読み込みが進んだ
             Canvas& c = a.R.screen;
             Shot s = a.now();
             if (a.P.path.empty()) { idle += dt * 0.002f; if (idle > 0.56f) idle = 0.36f; s.ch = CH_BIRTH; s.pos = idle; a.goal.lon += dt * 2; }       // はじめの画面のうしろ
-            if (!a.filming) { a.compose(s, a.view, c.w, c.h, false); a.R.draw(a.view, c); }
+            if (!a.filming) { if (!a.compose(s, a.view, c.w, c.h, false) && !a.P.path.empty()) woke = t; a.R.draw(a.view, c); }      // 絵の用意が済むまでは待つ
             else { float z[4] = {0.01f, 0.014f, 0.022f, 1}; a.R.context()->ClearRenderTargetView(c.out.rtv.Get(), z); }
             frame();
             if (a.filming) a.stepMovie(60); else control(a, h, dt);
@@ -298,7 +329,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
                 if (snaps >= num(L"snaps", 1e9f)) break;
                 continue;
             }
-            finish(true);
+            finish(slow ? every : 1);
+            calm = pace(nowSec()) > 0.2;
         }
     }
     a.closePlanet();

@@ -176,10 +176,16 @@ std::string App::status() {
 
 Shot App::now() {
     Shot s;
-    s.ch = ch; s.pos = pos[ch]; s.layer = layerOf[ch]; s.cam = cam; s.look = look; s.time = time;
+    s.ch = ch; s.pos = pos[ch]; s.layer = layerOf[ch]; s.cam = cam; s.look = look; s.time = time - still;
     return s;
 }
 
+bool App::moving() { return filming || turning || (playing && have(ch)) || (look.star && !look.lockSun) || ch == CH_BIRTH; }
+bool App::gliding() {
+    auto turn = [](float a) { return std::fabs(a - 360 * std::floor((a + 180) / 360)); };
+    const float e = std::fmin(cam.dist, 1) * 0.002f;                        // 画素より小さい動きは、止まったとみなす
+    return turn(goal.lon - cam.lon) > e || std::fabs(goal.lat - cam.lat) > e || std::fabs(goal.dist / cam.dist - 1) > 1e-4f || std::fabs(goal.pitch - cam.pitch) > 0.01f || turn(goal.heading - cam.heading) > 0.01f;
+}
 void App::update(float dt) {
     time += dt;
     P.pump();

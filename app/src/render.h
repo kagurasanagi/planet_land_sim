@@ -85,7 +85,7 @@ public:
     const std::vector<uint16_t>& creeds() const { return creed.now; }     // 領域ごとの宗教（0=土地の信仰）
     struct { std::vector<uint32_t> at, rgb; std::vector<uint16_t> cell, own, states, cities, top, map; int steps = 0, cells = 0, mapN = 0; } rl;      // 国の移り変わり
     void draw(View& v, Canvas& c);                           // この後に、文字や操作の部品を重ねる
-    void present(bool vsync);
+    void present(int every);
     bool capture(Canvas& c, const std::wstring& path);       // PNG に書き出す
     void prepare(Canvas& c, int w, int h, bool own);         // own: 自分の絵を持つ（動画用）。画面なら false
     bool pickHistory(V3 d, uint32_t cell[2]) const;          // 大地の歴史の、その場所の値
@@ -101,7 +101,7 @@ private:
     Tex cube(int n, DXGI_FORMAT f, bool mips, bool uav, const void* data = nullptr, int pitch = 0, bool array = false);
     Tex target(int w, int h, DXGI_FORMAT f, int samples, bool srv);
     void dispatch(ID3D11ComputeShader* cs, int n, float s, std::initializer_list<std::pair<int, ID3D11ShaderResourceView*>> in, std::initializer_list<std::pair<int, ID3D11UnorderedAccessView*>> out, UINT aux = 0, float pad = 0);
-    void makeYoung(const Birth& b);
+    void makeYoung(const Birth& b, V3 eye);
     void slope(Scene& s);
     bool table(Planet& p, int f, Com<ID3D11ShaderResourceView>& out, int& n);
     void upload(Com<ID3D11Buffer>& b, Com<ID3D11ShaderResourceView>& s, const void* d, UINT stride, UINT count);
@@ -125,6 +125,7 @@ private:
     Scene now, ice, earth[2], mix, blank, young;
     int slot[2] = {-1, -1}, iceAt = -1;
     float mixAt = -1;
+    float youngAt = -1, youngMix = -1; bool youngWorld = false; V3 youngEye{};      // young を作ったときの時刻、もとの大地、視点
     bool hasWorld = false;
     Com<ID3D11Buffer> natB, cellB[2], coarseB[2], rotOldB, rotNewB, matB, palB, hitB;
     Com<ID3D11ShaderResourceView> natS, cellS[2], coarseS[2], rotOldS, rotNewS, matS, palS, tabS, tabCS, hitS;

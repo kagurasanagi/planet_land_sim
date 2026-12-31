@@ -203,7 +203,7 @@ void Renderer::prepare(Canvas& c, int w, int h, bool own) {
 }
 void Renderer::reset() {
     now = ice = mix = earth[0] = earth[1] = Scene();
-    slot[0] = slot[1] = iceAt = -1; mixAt = -1; hasWorld = false;
+    slot[0] = slot[1] = iceAt = -1; mixAt = youngAt = -1; hasWorld = false;
     hist[0].reset(); hist[1].reset();
     tabS.Reset(); tabCS.Reset(); tabNear.clear(); rl = {}; natPos = -1; world = WorldInfo(); rivV.Reset(); riverQ.clear(); riverCount = 0;
 }
@@ -607,13 +607,17 @@ void Renderer::pass(ID3D11PixelShader* ps, Tex& dst, int w, int h, std::initiali
     ctx->Draw(3, 0);
 }
 
-void Renderer::makeYoung(const Birth& b) {
+void Renderer::makeYoung(const Birth& b, V3 eye) {
     const auto F = DXGI_FORMAT_R16G16B16A16_FLOAT;
     if (!young.n) {
         young = blank; young.n = 512;
         young.H = cube(512, DXGI_FORMAT_R32_FLOAT, true, true);
         young.G = cube(512, F, true, true); young.Q = cube(512, F, false, true); young.C = cube(512, F, false, true);
     }
+    // 作り直すのは、場面が進んだときと、計算していない裏側が見えそうなほど視点が回ったときだけ。はじめの画面はごくゆっくり進むので、間をあける
+    const bool same = youngAt >= 0 && youngMix == mixAt && youngWorld == hasWorld && std::fabs(b.t - youngAt) <= (mixAt < 0 && !hasWorld ? 0.0004f : 0);
+    if (same && dot(normalize(eye), normalize(youngEye)) > 0.998f && std::fabs(length(eye) / length(youngEye) - 1) < 0.02f) return;
+    youngAt = b.t; youngMix = mixAt; youngWorld = hasWorld; youngEye = eye;
     Hit h[32] = {};
     int n = std::min((int)b.hits.size(), 32);
     std::copy(b.hits.begin(), b.hits.begin() + n, h);
@@ -626,7 +630,7 @@ void Renderer::makeYoung(const Birth& b) {
 void Renderer::draw(View& v, Canvas& c) {
     const int width = c.w, height = c.h;
     Tex &back = c.out, &msaa = c.msaa, &resolved = c.resolved, &hdr = c.hdr, *bloomT = c.bloomT;
-    if (v.birth && !young.n) makeYoung(*v.birth);
+    if (v.birth && !young.n) { makeYoung(*v.birth, v.eye); youngAt = -1; }      // ここでは入れ物を作るだけ。中身は、下で定数を送ってから作る
     Scene& S = v.birth ? young : v.chapter == CH_EARTH ? (mixAt >= 0 ? mix : blank) : v.chapter == CH_ICE ? (iceAt >= 0 ? ice : blank) : (hasWorld ? now : blank);
     FrameCB cb{};
     v.vp = viewMatrix(v.eye, v.right, v.up, v.fwd) * projMatrix(v.fov, width / (float)height, v.zn, v.zf);
@@ -659,7 +663,7 @@ void Renderer::draw(View& v, Canvas& c) {
     ctx->Unmap(cbF.Get(), 0);
     ctx->CSSetConstantBuffers(0, 1, cbF.GetAddressOf());
 
-    if (v.birth) makeYoung(*v.birth);
+    if (v.birth) makeYoung(*v.birth, v.eye);
     selectPatches(v, cb, (float)N);
     if (patches) {
         ctx->Map(instV.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &m);
@@ -731,7 +735,7 @@ void Renderer::draw(View& v, Canvas& c) {
     ctx->OMSetBlendState(nullptr, nullptr, ~0u);
     ctx->OMSetRenderTargets(1, back.rtv.GetAddressOf(), nullptr);
 }
-void Renderer::present(bool vsync) { swap->Present(vsync ? 1 : 0, 0); }
+void Renderer::present(int every) { swap->Present(every, 0); }
 
 bool Renderer::pickHistory(V3 d, uint32_t cell[2]) const {
     auto& h = hist[mixAt - std::floor(mixAt) < 0.5f ? 0 : 1];

@@ -103,6 +103,9 @@ public:
     bool startMovie(const MoviePlan& p, std::string& err);
     void stepMovie(float ms);                                // 与えた時間ぶん、動画のコマを描く
     void endMovie(bool cancel);
+    bool moving();                                           // 操作しなくても画面が変わり続けるか（main.cpp が描く回数を決める）
+    bool gliding();                                          // 視点が、向かう先へ動いている途中か
+    float still = 0;                                         // 画面を止めていた時間。海のさざ波を、その間は進めない
     bool filming = false; int filmAt = 0, filmCount = 0; double filmFrom = 0;
     MoviePlan plan; Shot base;
     bool loadScene(const std::wstring& path);                // 台本どおりの撮影（scene.cpp）
