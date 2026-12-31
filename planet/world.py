@@ -14,7 +14,8 @@ from .ages import greenhouse
 from .climate import Climate, ClimateParams, here, to_mesh
 from .flow import Flow
 from .ice import D_MAX, LAPSE, SLIDE, SOFT, k_massbal, k_sia, k_sia_d, k_sum
-from .label import drop_small, label
+from .label import drop_small
+from .lakes import balance
 from .mesh import DEV, R_KM, get_mesh
 from .refine import Transfer, smooth
 
@@ -181,6 +182,30 @@ def ice_sheet(bed: np.ndarray, clim: dict, f=256):
     return h
 
 
+def ice_cover(m, tr, z: np.ndarray, h: np.ndarray, fh: int, f: int, rise=200.0) -> np.ndarray:
+    """細かい格子（f）で氷に覆われる所。h: 格子 fh の氷の厚さ。広さは h の氷と同じにする。
+
+    氷は低い谷に沿って下り、高い尾根は氷の上に出る。そこで氷の縁（約100kmの帯）では、まわりより低い所から順に覆う。
+    rise: 高さの差が縁の帯の幅いっぱいに効く m（自分で決めた値）。"""
+    g = get_mesh(fh)
+    c = g.array((h > 10).astype(np.float32))
+    old = (tr.up(c, fh, f).numpy() > 0.5) & (z > 0)
+    if not old.any():
+        return old
+    near = tr.up(smooth(g, c, 3), fh, f).numpy()                         # 氷の内側で1、外側で0
+    low = smooth(m, m.array(np.maximum(z, 0).astype(np.float32)), 24).numpy() - z
+    i = np.flatnonzero((near > 0.02) & (z > 0))
+    v = near[i] + np.clip(low[i] / rise, -0.45, 0.45)
+    i = i[np.argsort(-v, kind="stable")]
+    out = np.zeros(m.n, np.int32)
+    out[i[:np.searchsorted(np.cumsum(m.area_np[i]), m.area_np[old].sum()) + 1]] = 1
+    for fill in (False, True):                                           # 小さな切れはしと、小さな穴をなくす
+        a = m.array(1 - out if fill else out, wp.int32)
+        drop_small(m, a, 8)
+        out = 1 - a.numpy() if fill else a.numpy()
+    return (out > 0) & (z > 0)
+
+
 def _ice(bed, clim, f, years, h0):
     m = get_mesh(f)
     gT, gP = (wp.array(np.stack([to_mesh(a, clim["f"], f) for a in clim[k]]), dtype=wp.float32, device=DEV) for k in ("T_sl", "P"))
@@ -231,48 +256,25 @@ def rivers_and_lakes(m, zs: np.ndarray, base: np.ndarray, runoff: np.ndarray, pe
     akm = fl.area_km2.numpy().astype(np.float64)
     z_g = m.array(np.where(base > 0, np.maximum(zs, 0), zs).astype(np.float32))      # 川は海底ではなく海面へ向かう
     src = m.array((runoff * akm * 1e3 / 3.156e7).astype(np.float32))          # mm/年・km2 → m3/s
+    need = np.maximum(pet * 1.15 - pmm, 20.0) * akm * 1e3 / 3.156e7           # 湖になったとき蒸発で失う水 m3/s
+    sea = base > 0
+    fl.route(z_g, m.array(base.astype(np.int32), wp.int32), fill=False)
+    ro = src.numpy().astype(np.float64)
+    ends, full = balance(z_g.numpy(), sea, fl.rec.numpy(), m.nb.numpy(), np.where(sea, 0, ro), need, min_depth)
     bs = base.astype(np.int32).copy()
-    lake = np.zeros(m.n, np.float32)
+    bs[[c for c, _, _ in ends]] = 1                                          # 蒸発で水がなくなる盆地の底を、川の終点にする
+    ro[full] -= need[full]                                                   # あふれる湖からも蒸発する
+    fl.route(z_g, m.array(bs, wp.int32))
+    q = np.maximum(fl.accumulate(m.array(ro.astype(np.float32))).numpy(), 0)
+    depth = np.where(bs == 0, fl.zfill.numpy() - zs, 0)
+    lake = np.where(depth > min_depth, depth, 0).astype(np.float32)
     salt = np.zeros(m.n, bool)
-    for it in range(4):
-        fl.route(z_g, m.array(bs, wp.int32))
-        q = fl.accumulate(src).numpy()
-        depth = np.where(base == 0, fl.zfill.numpy() - zs, 0)
-        wet = (depth > min_depth) & (base == 0)
-        lab = label(m, m.array(wet.astype(np.int32), wp.int32)).numpy()
-        ids = np.flatnonzero(wet)
-        if len(ids) == 0:
-            break
-        u, inv = np.unique(lab[ids], return_inverse=True)
-        area = np.bincount(inv, akm[ids])
-        inflow = np.zeros(len(u))
-        np.maximum.at(inflow, inv, q[ids])
-        loss = np.bincount(inv, np.maximum(pet[ids] * 1.15 - pmm[ids], 20.0) * akm[ids]) * 1e3 / 3.156e7
-        frac = inflow / np.maximum(loss, 1e-9)
-        closed = frac < 1.0
-        # 閉じた湖: 蒸発と釣り合う面積になるまで、深い所から順に水を入れる
-        o = np.lexsort((-depth[ids], inv))
-        cum = np.cumsum(akm[ids][o])
-        first = np.r_[0, np.flatnonzero(np.diff(inv[o])) + 1]
-        cum -= np.repeat(np.r_[0, cum[first[1:] - 1]], np.diff(np.r_[first, len(o)]))
-        keep = np.zeros(len(ids), bool)
-        keep[o] = cum <= np.maximum(frac[inv[o]], 0) * area[inv[o]] + 1e-6
-        full = ~closed[inv]
-        lake[:] = 0
-        lake[ids[full]] = depth[ids[full]]
-        part = keep & ~full
-        lv = np.full(len(u), -1e9)
-        np.maximum.at(lv, inv[part], zs[ids[part]])
-        lake[ids[part]] = np.maximum(lv[inv[part]] - zs[ids[part]], 0) + 1.0
-        salt[:] = False
-        salt[ids[part]] = True
-        # 一番低い点を川の終点にして、もう一度流す
-        low = ids[o[first]][closed & (area > 3 * akm.mean())]
-        new = bs.copy()
-        new[low] = 1
-        if (new == bs).all():
-            break
-        bs = new
+    # 閉じた湖: 蒸発と釣り合う面積になるまで、深い所から順に水を入れる
+    for _, water, k in ends:
+        k = k[np.cumsum(need[k]) <= water]
+        if len(k):
+            lake[k] = np.maximum(lake[k], zs[k].max() - zs[k] + 1.0)
+            salt[k] = True
     big = m.array((lake > 0).astype(np.int32), wp.int32)
     drop_small(m, big, 2)
     ok = big.numpy() > 0
@@ -332,9 +334,8 @@ def build_world(z: np.ndarray, f: int, say=print, co2=280.0) -> tuple[dict, dict
         g = get_mesh(256)
         zz = m.array(z - tr.up(g.array(dep), 256, f).numpy())
         top = tr.up(smooth(g, g.array(np.where(h > 10, bed - dep + h, bed - dep)), 1), 256, f).numpy()
-        cover = tr.up(g.array((h > 10).astype(np.float32)), 256, f).numpy() > 0.5
         gnd = zz.numpy()
-        ice = np.where(cover & (z > 0), np.maximum(top - gnd, 25.0), 0).astype(np.float32)
+        ice = np.where(ice_cover(m, tr, z, h, 256, f), np.maximum(top - gnd, 25.0), 0).astype(np.float32)
         surf = m.array(np.where(ice > 0, np.maximum(gnd + ice, 1.0), np.where(z > 0, np.maximum(gnd, z * 0.1), z)).astype(np.float32))
     base = m.array((z <= 0).astype(np.int32), wp.int32)
     drop_small(m, base, int(4e5 / (4 * np.pi * R_KM ** 2 / m.n)))

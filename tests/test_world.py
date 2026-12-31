@@ -77,3 +77,53 @@ def test_ice_sheet_reaches_balance(monkeypatch):
     assert abs(b.max() / H - 1) < 0.08
     assert (b[bed < 0] == 0).all()
     assert abs(b.sum() / a.sum() - 1) < 0.05
+
+
+def test_lakes_balance_water():
+    """湖の水の釣り合い。湧いた水 = 海へ出る水 + 川の終わる盆地の水 + あふれる湖の蒸発。大きな川が、蒸発しきれない盆地で消えない。"""
+    from planet import world
+    m = get_mesh(64)
+    rng = np.random.default_rng(3)
+    z = (700 * np.cos(m.lat * 3) + 500 * np.sin(m.lon * 4) * np.cos(m.lat) + rng.normal(0, 150, m.n) + 250).astype(np.float32)
+    base = (z <= 0).astype(np.int32)
+    ro = np.where(base == 0, 20 + 600 * np.sin(m.lat) ** 2, 0).astype(np.float32)
+    got = {}
+    keep = world.balance
+
+    def spy(*a, **k):
+        got["ends"], got["full"] = keep(*a, **k)
+        got["need"], got["src"] = a[5], a[4]
+        return got["ends"], got["full"]
+
+    world.balance = spy
+    try:
+        h = rivers_and_lakes(m, z, base, ro, np.full(m.n, 1500.0), np.full(m.n, 500.0))
+    finally:
+        world.balance = keep
+    ends, need = got["ends"], got["need"]
+    assert len(ends) > 20 and len(got["full"]) > 20
+    total = got["src"].sum()
+    for c, water, k in ends:
+        assert abs(h["q"][c] - water) < 1e-3 * max(water, 1.0)           # 川の道すじで集めた水と合う
+        assert water < need[k].sum()                                     # 終点では、来た水を全部蒸発させられる
+    r = h["rec"]
+    out = (base == 0) & (base[r] == 1) & (r != np.arange(m.n))
+    assert abs(h["q"][out].sum() + sum(e[1] for e in ends) + need[got["full"]].sum() - total) < 1e-3 * total
+    assert h["salt"].any()
+
+
+def test_ice_edge_follows_the_ground():
+    """氷の縁は、広さを変えずに、低い谷では先へ伸び、高い尾根では引っこむ。"""
+    from planet.refine import Transfer
+    from planet.world import ice_cover
+    f = 256
+    m, g = get_mesh(f), get_mesh(64)
+    z = (600 + 300 * np.sin(m.lon * 40)).astype(np.float32)
+    h = np.where(g.lat > 1.1, 1000.0, 0.0).astype(np.float32)
+    c = ice_cover(m, Transfer(), z, h, 64, f)
+    a = m.area_np
+    assert abs(a[c].sum() / g.area_np[h > 0].sum() - 1) < 0.02
+    edge = np.abs(m.lat - 1.1) < 0.03
+    low, high = edge & (z < 400), edge & (z > 800)
+    assert c[low].mean() > c[high].mean() + 0.3
+    assert c[m.lat > 1.25].all() and not c[m.lat < 0.95].any()
