@@ -206,9 +206,10 @@ R_M = R_KM * 1000.0
 @wp.kernel
 def k_sp_rhs(z0: wp.array(dtype=wp.float32), zfill: wp.array(dtype=wp.float32), w: wp.array(dtype=wp.float32),
              base: wp.array(dtype=wp.int32), qs: wp.array(dtype=wp.float32), ga: wp.array(dtype=wp.float32),
-             area: wp.array(dtype=wp.float32), phi: wp.float32, zp: wp.array(dtype=wp.float32),
+             area: wp.array(dtype=wp.float32), phi: wp.float32, lake: wp.array(dtype=wp.int32),
+             part: wp.array(dtype=wp.float32), zp: wp.array(dtype=wp.float32),
              a: wp.array(dtype=wp.float32), b: wp.array(dtype=wp.float32)):
-    """zp = z' は、土砂が積もったあと、削れる前の標高。"""
+    """zp = z' は、土砂が積もったあと、削れる前の標高。part: 湖ごとの、この間に埋まる割合。"""
     c = wp.tid()
     if base[c] != 0:
         zp[c] = z0[c]
@@ -218,16 +219,74 @@ def k_sp_rhs(z0: wp.array(dtype=wp.float32), zfill: wp.array(dtype=wp.float32), 
     dep = 0.0
     if qs[c] > 0.0:
         dep = phi * wp.min(ga[c], 0.95) * qs[c] / area[c]
-    if zfill[c] > z0[c]:                           # 湖: 水面まで埋める
-        room = zfill[c] - z0[c]
-        dep = wp.min(phi * 0.95 * wp.max(qs[c], 0.0) / area[c], room)
-        zp[c] = z0[c] + dep
+    if lake[c] >= 0:                               # 湖: 入ってきた土砂が、湖の底全体に、深さに比例して積もる
+        zp[c] = z0[c] + part[lake[c]] * (zfill[c] - z0[c])
         a[c] = zp[c]
         b[c] = 0.0
         return
     zp[c] = z0[c] + dep
     a[c] = (1.0 - w[c]) * zp[c]
     b[c] = w[c]
+
+
+TRAP = 0.95                                        # 大きな湖が、入ってきた土砂をためる割合
+
+
+@wp.kernel
+def k_lake0(z0: wp.array(dtype=wp.float32), zfill: wp.array(dtype=wp.float32), base: wp.array(dtype=wp.int32),
+            rec: wp.array(dtype=wp.int32), to: wp.array(dtype=wp.int32)):
+    """湖の中の行き先。湖の出口（次が湖でないマス）と、湖でないマスでは自分。"""
+    c = wp.tid()
+    r = rec[c]
+    to[c] = c
+    if base[c] == 0 and zfill[c] > z0[c] and base[r] == 0 and zfill[r] > z0[r]:
+        to[c] = r
+
+
+@wp.kernel
+def k_lake1(z0: wp.array(dtype=wp.float32), zfill: wp.array(dtype=wp.float32), base: wp.array(dtype=wp.int32),
+            area: wp.array(dtype=wp.float32), to: wp.array(dtype=wp.int32), lake: wp.array(dtype=wp.int32),
+            room: wp.array(dtype=wp.int64)):
+    """lake: 湖の番号（出口のマス。湖でなければ -1）。room: 湖ごとの、水面までの体積 km2・m。"""
+    c = wp.tid()
+    lake[c] = -1
+    if base[c] == 0 and zfill[c] > z0[c]:
+        lake[c] = to[c]
+        wp.atomic_add(room, to[c], wp.int64(wp.float64(zfill[c] - z0[c]) * wp.float64(area[c]) * wp.float64(FIX)))
+
+
+@wp.kernel
+def k_trap0(lake: wp.array(dtype=wp.int32), s: wp.array(dtype=wp.float32), keep: wp.array(dtype=wp.float32),
+            v: wp.array(dtype=wp.int64), w: wp.array(dtype=wp.float32)):
+    """v: 湖の外で削れた土砂。w: 下流へ渡す割合（湖の出口でだけ 1 より小さい）。"""
+    c = wp.tid()
+    v[c] = wp.where(lake[c] >= 0, wp.int64(0), wp.int64(wp.float64(s[c]) * wp.float64(FIX)))
+    w[c] = wp.where(lake[c] == c, 1.0 - keep[c], 1.0)
+
+
+@wp.kernel
+def k_trap(old: wp.array(dtype=wp.int64), w: wp.array(dtype=wp.float32), anc: wp.array(dtype=wp.int32),
+           new: wp.array(dtype=wp.int64), w2: wp.array(dtype=wp.float32)):
+    c = wp.tid()
+    r = anc[c]
+    w2[c] = 0.0
+    if r >= 0:
+        wp.atomic_add(new, r, wp.int64(wp.float64(old[c]) * wp.float64(w[c])))
+        w2[c] = w[c] * w[r]
+
+
+@wp.kernel
+def k_trap1(lake: wp.array(dtype=wp.int32), v: wp.array(dtype=wp.int64), room: wp.array(dtype=wp.int64), phi: wp.float32,
+            keep: wp.array(dtype=wp.float32), part: wp.array(dtype=wp.float32)):
+    """keep: 湖がためる割合、part: 湖が埋まる割合。水面まで埋まったら、残りは下流へ流れる。"""
+    c = wp.tid()
+    keep[c] = 0.0
+    part[c] = 0.0
+    if lake[c] == c:
+        q = wp.max(wp.float64(v[c]) * wp.float64(phi), wp.float64(1.0))
+        d = wp.max(wp.float64(room[c]), wp.float64(1.0))
+        keep[c] = wp.float32(wp.min(d / q, wp.float64(TRAP)))
+        part[c] = wp.float32(wp.min(wp.float64(TRAP) * q / d, wp.float64(1.0)))
 
 
 @wp.kernel
@@ -259,6 +318,7 @@ class Flow:
         self.flag = wp.zeros(1, dtype=wp.int32, device=DEV)
         self.anc: list[wp.array] = []
         self.base = mesh.zeros(wp.int32)
+        self.lake, self.keep, self.part = mesh.zeros(wp.int32), mesh.zeros(), mesh.zeros()
 
     def _run(self, k, args, n=None):
         wp.launch(k, n or self.m.n, args, device=DEV)
@@ -340,6 +400,32 @@ class Flow:
             a, a2, b, b2 = a2, a, b2, b
         wp.copy(out, a)
 
+    def _lakes(self, z0: wp.array):
+        """湖の番号と、水面までの体積。"""
+        a, b = self._i[0], self._i[1]
+        self._run(k_lake0, [z0, self.zfill, self.base, self.rec, a])
+        while True:
+            self.flag.zero_()
+            self._run(k_jump, [a, b, self.flag])
+            a, b = b, a
+            if self.flag.numpy()[0] == 0:
+                break
+        room = wp.zeros(self.m.n, dtype=wp.int64, device=DEV)
+        self._run(k_lake1, [z0, self.zfill, self.base, self.area_km2, a, self.lake, room])
+        self.keep.fill_(TRAP)
+        return room
+
+    def _trap(self, s: wp.array, room: wp.array, phi: float):
+        """s: 前の回に求めた、マスごとの削れた土砂。上流の湖でたまる分を引いて、湖に入る土砂と、埋まる割合を求める。"""
+        a, b = self._l
+        w, w2 = self._f[2], self._f[3]
+        self._run(k_trap0, [self.lake, s, self.keep, a, w])
+        for k in range(self.levels):
+            wp.copy(b, a)
+            self._run(k_trap, [a, w, self.anc[k], b, w2])
+            a, b, w, w2 = b, a, w2, w
+        self._run(k_trap1, [self.lake, a, room, phi, self.keep, self.part])
+
     def erode(self, z0: wp.array, kq: wp.array, ga: wp.array, gam: wp.array, dt: float, phi: float, z1: wp.array,
               qs: wp.array, iters=5):
         """河川の侵食と堆積を dt 年ぶん進める。
@@ -353,8 +439,11 @@ class Flow:
         w, a, b, s, zp = self._f[4], self._f[5], self._f[0], self._f[1], self._f[6]
         self._run(k_sp_setup, [z0, self.zfill, self.rec, self.base, self.m.pos, kq, gam, phi, dt, w])
         qs.zero_()
+        s.zero_()
+        room = self._lakes(z0)
         for _ in range(iters):
-            self._run(k_sp_rhs, [z0, self.zfill, w, self.base, qs, ga, self.area_km2, phi, zp, a, b])
+            self._trap(s, room, phi)
+            self._run(k_sp_rhs, [z0, self.zfill, w, self.base, qs, ga, self.area_km2, phi, self.lake, self.part, zp, a, b])
             self.solve(a, b, z1)
             self._run(k_sp_mean, [zp, gam, phi, dt, z1])
             self._run(k_supply, [z0, z1, self.area_km2, self.base, phi, s])

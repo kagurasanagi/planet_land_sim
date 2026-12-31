@@ -98,3 +98,34 @@ def test_erosion_conserves_mass():
     sea = qs.numpy()[base == 1].astype(np.float64).sum()
     assert lost > 0 and abs(lost - sea) / lost < 1e-3
     assert (z1.numpy()[base == 0] < z[base == 0]).mean() > 0.5
+
+
+@pytest.mark.parametrize("deep", [600.0, 4.0])      # 埋まりきらない深い湖と、すぐ埋まる浅い湖
+def test_lake_fills_over_its_whole_floor(deep):
+    """山に囲まれた湖。入った土砂の95%が、川の通り道だけでなく、湖の底全体に積もる。浅い湖は水面まで埋まり、残りは海へ出る。"""
+    m = get_mesh(64)
+    d = np.arccos(np.clip(m.pos_np[:, 2], -1, 1)) * 6371
+    rough = np.random.default_rng(1).uniform(0, 20, m.n)
+    z = np.where(d < 1500, 300 - deep, np.where(d < 3000, 300 + (d - 1500) + rough, np.where(d < 4500, 1800 - 1.2 * (d - 3000) + rough, -100.0)))
+    z[(d >= 1500) & (d < 4500) & (np.abs(m.lon) < 0.08)] = 300.0       # 湖の出口になる谷
+    z = z.astype(np.float32)
+    base = (d >= 4500).astype(np.int32)
+    fl = Flow(m)
+    z0 = m.array(z)
+    fl.route(z0, m.array(base, wp.int32))
+    acc = fl.accumulate(fl.area_km2)
+    z1, qs = m.zeros(), m.zeros()
+    fl.erode(z0, m.array(1e-6 * np.sqrt(acc.numpy() * 1e6)), m.zeros(), m.array(np.full(m.n, 2e5, np.float32)), 2e5, 1.0, z1, qs)
+    a, dz = fl.area_km2.numpy().astype(np.float64), z1.numpy().astype(np.float64) - z
+    lake, rec, q = d < 1500, fl.rec.numpy(), qs.numpy().astype(np.float64)
+    into, kept = q[~lake & lake[rec] & (base == 0)].sum(), (dz * a)[lake].sum()
+    assert into > 0
+    if deep > 100:
+        assert kept == pytest.approx(0.95 * into, rel=0.02)
+        assert dz[lake].min() > 0.9 * dz[lake].max() > 0
+    else:
+        assert (z + dz)[lake] == pytest.approx(300.0, abs=0.01)
+        assert kept < 0.9 * into
+    out = q[base == 1].sum()
+    assert out == pytest.approx(-(dz * a)[base == 0].sum(), rel=1e-3)
+    assert q[base == 1].min() > -1e-3 * out
