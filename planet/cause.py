@@ -28,7 +28,7 @@ def part(x):
 
 class Cause:
     def __init__(self, W):
-        self.W, self.b = W, {}
+        self.W, self.b, self.at = W, {}, -1                                   # at: いま数えている会戦の番号（君主の戦死の理由に使う）
 
     def snap(self):
         """年の初めの状態を覚える。出来事そのもので値が変わる前の、率を決めた値を使うため。"""
@@ -75,7 +75,12 @@ class Cause:
         return f"建国から{v:.0f}年たち、古い国ほど国号ごと替わりやすい" + ("。" + t if (t := self.fall(a)) else "")
 
     def _戦死(self, y, a, b, c, v, h):
-        return "戦争中で、君主が陣中にいた"
+        return f"会戦#{self.at}で討たれた" if self.at >= 0 else "戦争中で、君主が陣中にいた"
+
+    def _会戦(self, y, a, b, c, v, h):
+        return self.W.armies.tell(int(v))
+
+    _引き分け = _会戦
 
     def _断絶(self, y, a, b, c, v, h):
         return "君主に子がなく、継げる一族もいなかった"

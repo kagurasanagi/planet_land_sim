@@ -1,0 +1,803 @@
+"""軍の位置と会戦。大きな戦争だけが、ここで1か月ずつ計算される。
+
+国の兵は、都の守り、国境の守備、遠征軍に分かれる。遠征軍は大きな戦争のあいだだけ集められ、いるマスと率いる人を持つ。
+  動く    1か月に約300km（1日10km。荷車を連れた軍の、休みを入れた平均）。地形、季節、海で遅くなる
+  食べる  都からの荷と、その土地の蓄えで養う。足りない分だけ、病気と逃亡で減る
+  落とす  敵の土地を1マスずつ占領する。都は時間がかかる
+  戦う    敵の軍と隣り合うと、両軍の見積もりから会戦になるかを決め、6つの段階に分けて計算する
+会戦の種類（包囲、待ち伏せ、奇襲）は、地形、天気、軍の分かれ方、両軍の将軍の能力がそろったときに起きる。勝ち負けを先に決めることはない。
+
+合わせた数字: 会戦の損害は、勝った側 約5%、負けた側 約14%（Krentz 1985、古代ギリシアの重装歩兵の会戦）。行軍の速さは、全軍で1日 約15〜25km（休みの日を除く）。
+そのほかの率と重みは、ここで決めた値（出典なし）。
+"""
+from __future__ import annotations
+
+import heapq
+from math import acos, exp, log
+
+import numpy as np
+
+from .court import ATT, CUN, DEF, LEAD
+from .forms import EMPIRE, F_ATT, F_DEF, KHAN, KING
+from .mesh import R_KM
+
+BIG = (10, 30)                                                           # 大きな戦争: 両国がこの広さ（マス）以上で、大きいほうがこの広さ以上
+OWN = 20                                                                 # この広さの同盟国は、自分の軍を出す。小さい国の兵は、主な国の軍に加わる
+TWO = 90                                                                 # この広さから、軍を2つに分ける
+MODE = ["集結", "行軍", "占領", "包囲", "冬営", "休養", "退却", "守備", "解散"]
+GATHER, MARCH, TAKE, SIEGE, WINTER, REST, RETREAT, GUARD, GONE = range(9)
+TYPE = ["野戦", "包囲", "待ち伏せ", "奇襲", "城下の戦い"]
+FIELD, ROUND, AMBUSH, RAID, RELIEF = range(5)
+SKY = ["晴れ", "くもり", "雨", "霧", "雪"]
+LAND = ["平地", "丘", "山", "湿地", "川岸"]
+NEAR = 190.0                                                             # 隣のマスまでの距離の上限 km
+
+
+class Host:
+    """遠征軍。"""
+    __slots__ = ("id", "s", "w", "side", "c", "men", "full", "gen", "gid", "king", "mor", "tired", "sup", "mode", "path", "aim", "prog", "allies", "rest", "left", "seen", "last")
+
+    def __init__(self, i, s, w, side, c, men):
+        self.id, self.s, self.w, self.side, self.c, self.men, self.full = i, s, w, side, c, men, men
+        self.gen, self.gid, self.king = -1, -1, -1                          # 将軍の席、人の番号、陣中の君主（rulers.reign の行）
+        self.mor, self.tired, self.sup, self.mode = 1.0, 0.0, 1.0, GATHER
+        self.path, self.aim, self.prog, self.allies, self.rest, self.left, self.seen, self.last = [], -1, 0.0, [], 1, 0.0, None, -99
+
+
+def clip(x, a, b):
+    return a if x < a else b if x > b else x
+
+
+class Armies:
+    def __init__(self, W):
+        self.W, S = W, W.S
+        self.rng = np.random.default_rng([W.seed, 12])
+        self.at = {}                                                     # 戦争の番号 → [攻めた側の軍, 守った側の軍]
+        self.mine = {}                                                   # 戦争の番号 → (軍の番号, 会戦の番号)。戦争の記録の番号は、終わったときに決まる
+        self.field = np.zeros(S)                                         # 遠征に出ている兵
+        self.home = np.full(S, 0.66)                                     # 国に残っている兵の割合
+        self.P3 = [tuple(p) for p in W.pos.tolist()]
+        self.nb = [[j for j in r if j >= 0] for r in W.nb.tolist()]
+        self.rough, self.speed = W.rough.tolist(), W.season.speed.tolist()
+        self.sea = [[] for _ in range(W.K)]
+        for i in np.argsort(W.SD, kind="stable")[: int((W.SD < 500).sum())].tolist():
+            a, b, d = int(W.SI[i]), int(W.SJ[i]), float(W.SD[i])
+            for x, z in ((a, b), (b, a)):
+                if len(self.sea[x]) < 4:
+                    self.sea[x].append((z, d))
+        self.hosts, self.track, self.battles, self.guards = [], [], [], []      # 記録
+        self.after = []                                                  # 会戦のあとに起こすこと
+        self.pace = W.par.get("siege", 4.0)                                  # 1マスを落とすのにいる兵の、大きさ
+
+    def km(self, a, b):
+        p, q = self.P3[a], self.P3[b]
+        return acos(clip(p[0] * q[0] + p[1] * q[1] + p[2] * q[2], -1.0, 1.0)) * R_KM
+
+    # ---- 集める・解く ------------------------------------------------------
+    def raise_(self, w):
+        """戦争の始まり。大きな戦争なら、両方の国が軍を集める。"""
+        W, r = self.W, self.W.wars.id[w]
+        a, d = r["A"][0], r["B"][0]
+        n = sorted((int(W.n[a]), int(W.n[d])))
+        if n[0] < BIG[0] or n[1] < BIG[1]:
+            return
+        self.at[w], self.mine[w] = [[], []], ([], [])
+        r["bs"], r["big"] = 0.0, True
+        for k, side in (("A", 1), ("B", 2)):
+            self.muster(w, side, r[k][0], True)
+            for t in r[k][1:]:
+                self.muster(w, side, t, False)
+
+    def muster(self, w, side, s, lead):
+        """国 s が、戦争 w に兵を出す。"""
+        W = self.W
+        mine = self.at[w][side - 1]
+        all_ = float(W.wars.men[s])
+        men = max(0.55 * all_ - self.field[s], 0.15 * all_)
+        if not lead and (W.n[s] < OWN or men < 300):
+            if mine and men > 20:
+                mine[0].allies.append([s, 0.6 * men])
+                mine[0].men += 0.6 * men
+                mine[0].full += 0.6 * men
+            return
+        if men < 150:
+            return
+        parts = [1.0]
+        if W.n[s] >= TWO and (W.court.id[s, 1:5] >= 0).sum() >= 2:             # 大国は、2人の将軍に分けて進む
+            parts = [0.6, 0.4]
+        for k, p in enumerate(parts):
+            self.mine[w][0].append(len(self.hosts))
+            h = Host(len(self.hosts), s, w, side, int(W.cap[s]), men * p)
+            self.hosts.append([-1, int(W.uid[s]), side, int(W.y * 12 + W.mon), -1])
+            self.command(h)
+            if k == 0:
+                self.with_king(h)
+            mine.append(h)
+            self.field[s] += h.men
+            self.note(h)
+
+    def command(self, h):
+        """手のあいている将軍のうち、一番すぐれた者が率いる。"""
+        C, W = self.W.court, self.W
+        busy = [x.gen for v in self.at.values() for x in v[h.side - 1] + v[2 - h.side] if x.s == h.s and x is not h]
+        h.gen = C.best(h.s, [LEAD, ATT], 1, busy)
+        h.gid = int(C.id[h.s, h.gen]) if h.gen >= 0 else -1
+
+    def with_king(self, h):
+        W, R, s = self.W, self.W.rulers, h.s
+        if W.form[s] not in (KING, EMPIRE, KHAN) or not 16 <= R.age[s] <= 62 or R.row[s] < 0 or W.wars.lordk[s] == 3:
+            return
+        p = clip(0.22 + 0.12 * float(R.ab[s, 1]) + 0.08 * float(R.ab[s, 3]) + 0.25 * (W.form[s] == KHAN), 0.03, 0.75) * (0.15 if R.sex[s] else 1)
+        if self.rng.random() < p:
+            h.king = int(R.row[s])
+
+    def drop(self, w, k=-1):
+        """戦争が終わった。k: 戦争の記録の番号。"""
+        if w not in self.at:
+            return
+        for side in self.at.pop(w):
+            for h in side:
+                self.disband(h)
+        hosts, fights = self.mine.pop(w)
+        for i in hosts:
+            self.hosts[i][0] = k
+        for i in fights:
+            self.battles[i]["war"] = k
+
+    def disband(self, h):
+        h.mode = GONE
+        self.note(h)
+        r = self.hosts[h.id]
+        r[4] = self.W.y * 12 + self.W.mon
+        if self.W.alive[h.s]:
+            self.field[h.s] = max(self.field[h.s] - h.men + sum(m for _, m in h.allies), 0)
+
+    def leave(self, w, s):
+        """国 s が、戦争 w から抜けた。"""
+        for side in self.at.get(w, ()):
+            for h in [h for h in side if h.s == s]:
+                side.remove(h)
+                self.disband(h)
+            for h in side:
+                for a in [a for a in h.allies if a[0] == s]:
+                    h.allies.remove(a)
+                    h.men = max(h.men - a[1], 1.0)
+
+    def note(self, h, t=None):
+        """軍のいる所の記録。動いたとき、することが変わったとき、半年ごとに書く。"""
+        t = self.W.y * 12 + self.W.mon if t is None else t
+        now = h.c, h.mode
+        if now != h.seen or t - h.last >= 6:
+            self.track.append((h.id, t, int(self.W.cell[h.c]), int(h.men / 10 + 0.5) if h.mode != GONE else 0, h.mode, h.gid, h.king))
+            h.seen, h.last = now, t
+
+    # ---- 人 ------------------------------------------------------------
+    def skill(self, h):
+        """率いる人の (統率, 攻め, 守り, 奇襲)。君主がいれば、よいほうの指図に従う。"""
+        C, R = self.W.court, self.W.rulers
+        a = C.ab[h.s, h.gen, :4].tolist() if h.gen >= 0 else [-0.4, -0.2, -0.2, -0.2]
+        if h.king >= 0:
+            m, amb = float(R.ab[h.s, 1]), float(R.ab[h.s, 3])
+            k = [0.8 * m, 0.6 * m + 0.3 * amb, 0.6 * m - 0.2 * amb, 0.4 * m]
+            if k[0] + 0.5 * (k[1] + k[2]) > a[0] + 0.5 * (a[1] + a[2]):
+                a = k
+        return a
+
+    def quality(self, h):
+        """兵1人の強さ（給料、正統性、軍事技術、政体）。将軍の分は含まない。"""
+        W, s = self.W, h.s
+        return float((0.6 + 0.8 * W.leg[s]) * W.eco.paid[s] ** 0.5 * (1.1 if W.con[s] else 1) * (0.6 if W.civ[s] > 0 else 1) * (1 + 1.3 * W.wars.mil[s])) * (0.55 + 0.45 * h.sup) * (1 - 0.35 * h.tired) * (0.5 + 0.5 * h.mor)
+
+    def horse(self, s):
+        """騎兵の割合。"""
+        W = self.W
+        if W.form[s] == KHAN:
+            return 0.70
+        t = W.eco.T[W.cap[s]]
+        return float(0.04 + (0.05 * t[3] + 0.12 * t[5]) * W.eco.has[s, 2])
+
+    # ---- 1か月 -----------------------------------------------------------
+    def month(self, y, m):
+        W = self.W
+        wars = W.wars
+        for w in list(self.at):
+            r = wars.id.get(w)
+            if r is None:
+                continue
+            A, B = self.at[w]
+            r["bs"] *= 0.97
+            for own, foe in ((A, B), (B, A)):
+                for h in own:
+                    self.check_people(h)
+                    self.order(h, r, foe, m)
+                    self.march(h, foe, m)
+            if A and B:
+                self.contact(w, r, A, B, y, m)
+            for own, foe in ((A, B), (B, A)):
+                for h in list(own):
+                    self.take(h, w, foe, m)
+                    self.feed(h, m)
+                    if h.men < 0.12 * h.full or h.men < 80:                       # 軍がなくなった
+                        own.remove(h)
+                        self.disband(h)
+                    else:
+                        self.note(h)
+            for own, side, k in ((A, 1, "A"), (B, 2, "B")):                        # 軍を失った国は、都で集め直す
+                s = r[k][0]
+                if not own and W.alive[s] and self.rng.random() < 0.15:
+                    self.muster(w, side, s, True)
+        todo, self.after = self.after, []
+        for f in todo:
+            f()
+
+    def start_year(self, y):
+        """兵の数は年ごとに決め直される。軍のほうが多くなっていたら、軍を小さくする。"""
+        W, f = self.W, np.zeros(self.W.S)
+        men = W.wars.men
+        mine = [h for v in self.at.values() for side in v for h in side]
+        for h in mine:
+            f[h.s] += h.men - sum(m for _, m in h.allies)
+        for h in mine:
+            k = 0.85 * men[h.s] / max(f[h.s], 1)
+            if k < 1:
+                h.men *= k
+                h.allies = [[s, m * k] for s, m in h.allies]
+        self.field = np.minimum(f, 0.85 * men)
+        self.home = np.where(W.alive & (men > 0), 1 - self.field / np.maximum(men, 1), 0.66)
+        if y % 10 == 0:
+            self.guard(y)
+
+    def check_people(self, h):
+        """将軍が死んだり、君主が代わったりしていないか。"""
+        C, R = self.W.court, self.W.rulers
+        if h.gen >= 0 and C.id[h.s, h.gen] != h.gid:
+            i = int(C.id[h.s, h.gen])
+            if i >= 0 and C.people[i][19] == h.gid:                           # 国号が替わっただけで、同じ人
+                h.gid = i
+            else:
+                self.command(h)
+        elif h.gen < 0:
+            self.command(h)
+        if h.king >= 0 and R.row[h.s] != h.king:
+            h.king = -1
+
+    # ---- 動く ------------------------------------------------------------
+    def holder(self, c):
+        o = self.W.occ.item(c)
+        return o if o >= 0 else self.W.own.item(c)
+
+    def way(self, h, goal, most=900):
+        """今のマスから goal への道（A*）。よその国は避ける。"""
+        W, side, S = self.W, self.W.wars.side[h.w], self.W.S
+        reach = 250 + 0.12 * W.y
+        q, came, cost = [(0.0, h.c)], {h.c: -1}, {h.c: 0.0}
+        done = set()
+        while q and len(done) < most:
+            _, c = heapq.heappop(q)
+            if c == goal:
+                p = []
+                while c != h.c:
+                    p.append(c)
+                    c = came[c]
+                return p[::-1]
+            if c in done:
+                continue
+            done.add(c)
+            g = cost[c]
+            for j, d in [(j, 0.0) for j in self.nb[c]] + [x for x in self.sea[c] if x[1] < reach]:
+                o = self.holder(j)
+                k = 1.0 if 0 <= o < S and side[o] == h.side else 1.15 if 0 <= o < S and side[o] else 3.0 if 0 <= o < S else 1.5
+                v = g + (0.6 * d + 250 if d else 125 * self.rough[j] * k)
+                if v < cost.get(j, 1e18):
+                    cost[j], came[j] = v, c
+                    heapq.heappush(q, (v + 0.8 * self.km(j, goal), j))
+        return []
+
+    def go(self, h, goal, mode=MARCH):
+        if goal != h.aim or not h.path:
+            h.path = self.way(h, goal) if goal != h.c else []
+        h.aim, h.mode = goal, mode
+
+    def force(self, h):
+        return h.men * self.quality(h) * exp(0.16 * self.skill(h)[0])
+
+    def order(self, h, r, foes, m):
+        """この月に、どこへ向かって何をするか。"""
+        W, g = self.W, self.rng
+        if h.mode == RETREAT and h.path:
+            return
+        if h.rest > 0:
+            h.rest -= 1
+            h.mode = GATHER if h.mode == GATHER else REST
+            h.path = []
+            return
+        if h.mode in (RETREAT, REST) and (h.mor < 0.6 or h.tired > 0.5):
+            h.mode, h.path = REST, []
+            return
+        side = W.wars.side[h.w]
+        near, foe = 1e9, None
+        for f in foes:
+            d = self.km(h.c, f.c)
+            if d < near:
+                near, foe = d, f
+        mine = self.holder(h.c)
+        mine = 0 <= mine < W.S and side[mine] == h.side
+        if self.speed[m][h.c] < 0.55 and h.mode not in (SIEGE, TAKE) and near > NEAR:      # 雪や長雨のあいだは動かない
+            h.mode, h.path = WINTER, []
+            return
+        if foe is not None and near < 700:
+            a = self.skill(h)
+            x = self.force(h) / max(self.force(foe), 1)
+            at = self.holder(foe.c)
+            inside = 0 <= at < W.S and side[at] == h.side                       # 敵が自分の土地にいる
+            if x > 0.75 * exp(-0.25 * a[1]) and (inside or near < 300):
+                return self.go(h, foe.c)
+            if x < 0.45 and near < 300:
+                if mine and h.c == W.cap[h.s]:
+                    h.mode, h.path = GUARD, []
+                    return
+                return self.go(h, int(W.cap[h.s]), RETREAT)
+        if h.mode in (TAKE, SIEGE) and not mine:
+            return
+        if h.aim >= 0 and h.path and h.mode == MARCH and (W.mon + h.id) % 3:
+            return
+        c = self.target(h, r, foes)
+        if c < 0:
+            h.mode, h.path = GUARD, []
+        else:
+            self.go(h, c)
+
+    def target(self, h, r, foes):
+        """つぎに落とす敵の土地、または取り返す自分の土地。なければ、守る所。"""
+        W, S = self.W, self.W.S
+        side = W.wars.side[h.w]
+        foe = 3 - h.side
+        lead, other = (r["A"][0], r["B"][0]) if h.side == 1 else (r["B"][0], r["A"][0])
+        here = np.asarray(self.P3[h.c])
+
+        def pick(c, w=0.0):
+            d = np.arccos(np.clip(W.pos[c] @ here, -1, 1)) * R_KM
+            return int(c[np.argmax((1 + w * np.log1p(W.eco.N[c] / 3e4)) / (d + 250))])
+        lost = np.flatnonzero((W.occw == h.w) & (W.own == h.s))
+        if len(lost):
+            lost = lost[side[W.occ[lost]] == foe]
+        if h.side == 2 and len(lost):
+            return pick(lost)
+        mine = sum(x.men for x in self.at[h.w][h.side - 1])
+        his = sum(x.men for x in foes) + 0.25 * W.wars.men[other]
+        if h.side == 2 and mine < 0.9 * his:                                   # 守る側は、狙われた土地の近くで待つ
+            c = r["goal"][W.own[r["goal"]] == h.s]
+            c = pick(c) if len(c) else int(W.cap[h.s])
+            return -1 if c == h.c else c
+        c = r["goal"] if h.side == 1 else np.flatnonzero(W.own == other)
+        o = np.where(W.occ[c] >= 0, W.occ[c], W.own[c])
+        k = (o >= 0) & (o < S)
+        c, o = c[k], o[k]
+        c = c[side[o] == foe]
+        if h.side == 1 and not len(c):
+            if len(lost):
+                return pick(lost)
+            if mine > 1.3 * his and W.occ[W.cap[other]] < 0:                    # 狙った土地を取りおえ、なお優勢なら、都へ進む
+                return int(W.cap[other])
+        return pick(c, 0.5) if len(c) else -1
+
+    def march(self, h, foes, m):
+        if not h.path or h.rest > 0 or h.mode not in (MARCH, RETREAT):
+            h.left = 0.0
+            return
+        v, W, side = self.speed[m], self.W, self.W.wars.side[h.w]
+        h.left = min(h.left + 300 * (1 - 0.3 * h.tired), 700)
+        while h.path:
+            j = h.path[0]
+            d = self.km(h.c, j)
+            need = d * self.rough[j] / max(v[j], 0.2) if d < NEAR else 0.6 * d + 200
+            if h.left < need:
+                break
+            h.left -= need
+            h.c = h.path.pop(0)
+            h.prog = 0.0
+            if h.mode == MARCH:
+                o = self.holder(h.c)
+                if 0 <= o < W.S and side[o] and side[o] != h.side or any(self.km(h.c, f.c) < 60 for f in foes):      # 敵の土地は、落としてから先へ進む
+                    h.path = []
+                    break
+        if not h.path:
+            h.left = 0.0
+            if h.mode == RETREAT:
+                h.mode, h.rest = REST, 2
+
+    # ---- 占領と補給 --------------------------------------------------------
+    def take(self, h, w, foes, m):
+        """いるマスが敵の土地なら、攻め落とす。"""
+        if h.mode in (RETREAT, REST, WINTER, GATHER) or h.rest > 0:
+            return
+        W, c, side = self.W, h.c, self.W.wars.side[w]
+        o = self.holder(c)
+        if not (0 <= o < W.S and side[o] == 3 - h.side):
+            return
+        cap = W.cap[o] == c
+        inside = [f for f in foes if f.c == c and f.mode != RETREAT]
+        if inside and not cap:
+            return
+        h.mode, h.path = SIEGE if cap or W.eco.town[c] > 6e4 else TAKE, []
+        free = W.own[c] == h.s                                               # もとの自分の土地は、取り返しやすい
+        mil = W.wars.mil
+        need = self.pace * (0.25 * W.eco.N[c] + 2500) * (1 + 0.5 * float(W.def_[c]) * (1 - 0.3 * W.eco.T[c, 10])) * (4.0 if cap else 1.0) * (0.6 + 0.6 * self.home[o]) * (0.5 if free else 1) * (1 + 1.3 * mil[o]) / (1 + 1.3 * mil[h.s]) * F_DEF[W.form[o]] / F_ATT[W.form[h.s]]
+        need *= 1 + 2 * sum(f.men for f in inside) / max(h.men, 1)              # こもった軍が守る
+        h.prog += h.men * (0.4 + 0.6 * h.sup) * (1 + 0.12 * self.skill(h)[1]) * max(self.speed[m][c], 0.35) / max(float(need), 1.0)
+        if h.prog >= 1:
+            W.wars.soon[m].append((c, h.s, o, w))
+            h.prog, h.aim, h.mode = 0.0, -1, MARCH
+            for f in inside:                                                # 落ちた都から逃げる
+                self.lose(f, 0.5 * f.men)
+                f.mor, f.mode, f.rest = 0.2, REST, 3
+            h.men *= 0.97                                                    # 守備に残す
+            if cap and W.n[o] >= 5:
+                W.event(W.y, "占領", h.s, o, cell=c, hint=f"{h.men:,.0f}人の軍が囲んだ")
+                W.wars.id[w]["bs"] += 0.15 if h.side == 1 else -0.15
+
+    def feed(self, h, m):
+        """補給と、病気や逃亡による減り方。"""
+        W, c, s = self.W, h.c, h.s
+        side = W.wars.side[h.w]
+        o = self.holder(c)
+        mine = 0 <= o < W.S and side[o] == h.side
+        line = exp(-self.km(int(W.cap[s]), c) / float(W.wars.D[s])) * (1.25 if W.port_[c] else 1)
+        if mine:
+            line = max(line, 0.65)
+        food = W.season.food
+        N = max(float(W.eco.N[c]), 1.0)
+        h.sup = clip(line + 0.12 * N * float(food[c]) / max(h.men, 1), 0.05, 1)
+        food[c] = max(float(food[c]) - (1.15 - min(line, 1)) * 2 * h.men / 12 / N, 0)
+        if not mine:
+            W.eco.dmg[c] = min(W.eco.dmg[c] + 0.02, 0.8)
+        lost = h.men * (0.008 + 0.06 * (1 - h.sup) + 0.012 * (1 - self.speed[m][c]) * (not mine))
+        self.lose(h, lost)
+        spare = W.wars.men[s] - self.field[s]
+        if h.men < h.full and h.sup > 0.55 and spare > 0.3 * W.wars.men[s]:           # 国から兵を足す
+            add = min(0.06 * h.full, 0.2 * spare)
+            h.men += add
+            self.field[s] += add
+        if h.mode in (REST, WINTER, GUARD, GATHER):
+            h.tired, h.mor = max(h.tired - 0.22, 0), min(h.mor + 0.15, 1)
+        else:
+            h.tired = min(h.tired + 0.035 + 0.05 * (1 - h.sup), 1)
+            h.mor = clip(h.mor + 0.05 * (1 - h.mor) - 0.08 * max(0.6 - h.sup, 0), 0, 1)
+            if h.tired > 0.75 and h.mode == MARCH:
+                h.rest = 2
+
+    def lose(self, h, x):
+        """軍から x 人が減る。国の兵も、そのぶん減る。"""
+        men = self.W.wars.men
+        k = min(x / max(h.men, 1), 1)
+        h.men -= k * h.men
+        for a in h.allies:
+            men[a[0]] = max(men[a[0]] - k * a[1], 0)
+            x -= k * a[1]
+            a[1] *= 1 - k
+        men[h.s] = max(men[h.s] - max(x, 0), 0)
+        self.field[h.s] = max(self.field[h.s] - max(x, 0), 0)
+
+    # ---- 会戦 ------------------------------------------------------------
+    def contact(self, w, r, A, B, y, m):
+        """隣り合った両軍が、会戦になるか。"""
+        d, a, b = min(((self.km(a.c, b.c), i, j) for i, a in enumerate(A) for j, b in enumerate(B)), default=(1e9, 0, 0))
+        if d > NEAR:
+            return
+        a, b, g = A[a], B[b], self.rng
+        if a.mode == GATHER and b.mode == GATHER:
+            return
+        x = log(max(self.force(a), 1) / max(self.force(b), 1))
+        sa, sb = self.skill(a), self.skill(b)
+        # 両軍とも、相手の力をまちがえて見積もる。奇襲の上手な将軍ほど、正しく見る
+        ea, eb = x + g.normal(0, 0.4 * exp(-0.25 * sa[3])), -x + g.normal(0, 0.4 * exp(-0.25 * sb[3]))
+        sky = self.sky(a.c, m)
+        side = self.W.wars.side[w]
+        # 奇襲と待ち伏せ: 弱い側が、天気や地形を使ってしかける
+        for p, q, sp, sq, e in ((a, b, sa, sb, ea), (b, a, sb, sa, eb)):
+            if p.mode in (RETREAT, REST) or p.men < 100:
+                continue
+            o = self.holder(q.c)
+            home = 0 <= o < self.W.S and side[o] == p.side                      # しかける側の土地
+            split = len(B if p is a else A) > 1 or q.men < 0.75 * q.full or bool(q.allies)
+            raid = 0.0032 * exp(0.9 * (sp[3] - 0.6 * sq[3] - 0.3 * sq[0])) * (2.5 if sky in (2, 3) else 1.0) * (1.6 if split else 1.0) * (1.7 if e < -0.35 else 0.8) * (1.5 if q.mode in (SIEGE, TAKE, REST) else 1)
+            rough = float(self.W.def_[q.c])
+            trap = 0.014 * exp(0.8 * (sp[3] - 0.7 * sq[3])) * (2.2 if rough > 0.8 else 0.25) * (2.0 if home else 0.2) * (1.5 if q.mode == MARCH else 0.7) * (1.4 if q.allies else 1.0)
+            u = g.random()
+            if u < min(raid, 0.35):
+                return self.battle(w, r, p, q, RAID, sky, y, m)
+            if u < min(raid, 0.35) + min(trap, 0.4):
+                return self.battle(w, r, p, q, AMBUSH, sky, y, m)
+        if sky == 4 and g.random() < 0.6:
+            return
+        wa = ea + 0.25 * sa[1] + (0.5 if b.mode == SIEGE else 0) > -0.10 and a.mode not in (RETREAT, REST)
+        wb = eb + 0.25 * sb[1] + (0.5 if a.mode == SIEGE else 0) > -0.10 and b.mode not in (RETREAT, REST)
+        if not (wa or wb):
+            return
+        p, q = (a, b) if wa and (not wb or ea > eb) else (b, a)
+        if not (wa and wb):
+            if q.c == self.W.cap[q.s]:                                       # 都の壁の中にこもる。戦わずに囲まれる
+                q.mode, q.path = GUARD, []
+                return
+            stuck = q.rest > 0 or q.mode == SIEGE
+            if g.random() > (0.35 if stuck else 0.12):                          # 弱いほうは戦いを避ける
+                if not stuck and q.mode != RETREAT:
+                    self.back(q, 3)
+                return
+        self.battle(w, r, p, q, RELIEF if q.mode == SIEGE or p.c == self.W.cap[p.s] or q.c == self.W.cap[q.s] else FIELD, sky, y, m)
+
+    def sky(self, c, m):
+        P, T, u = float(self.W.season.P[m, c]), float(self.W.season.T[m, c]), self.rng.random()
+        wet = clip(P / 10, 0.03, 0.7)
+        return (4 if T < 0 else 2) if u < wet else 3 if u < wet + 0.07 else 1 if u < wet + 0.35 else 0
+
+    def back(self, h, far):
+        """都のほうへ退く。"""
+        p = self.way(h, int(self.W.cap[h.s]))
+        h.path, h.mode, h.aim, h.prog, h.left = p[:far], RETREAT if p else REST, -1, 0.0, 300.0
+        if not p:
+            h.rest = 2
+
+    def battle(self, w, r, p, q, kind, sky, y, m):
+        """会戦。p がしかけ、q が受ける。両軍の残りの兵を、6つの段階ごとに記録する。"""
+        W, g = self.W, self.rng
+        wars, C = W.wars, W.court
+        c = q.c
+        X = [[p], [q]]
+        for i, h in enumerate((p, q)):                                         # 近くの味方も加わる
+            X[i] += [o for o in self.at[w][h.side - 1] if o is not h and o.mode not in (RETREAT, REST, GATHER) and self.km(o.c, c) < NEAR]
+        sk = [self.skill(p), self.skill(q)]
+        men0 = [sum(h.men for h in v) for v in X]
+        ally = [[[*a, h] for h in v for a in h.allies] + [[h.s, h.men, h] for h in v[1:] if h.s != v[0].s] for v in X]
+        cav = [sum(h.men * self.horse(h.s) for h in v) / max(n, 1) for v, n in zip(X, men0)]
+        rough, wet = float(W.def_[c]), float(W.L.wet[W.cell[c]]) if hasattr(W.L, "wet") else 0.0
+        land = 3 if wet > 0.3 else 2 if rough > 1.5 else 1 if rough > 0.5 else 4 if W.river[c] else 0
+        plain = land in (0, 4)
+        o = self.holder(c)
+        home = 1 if 0 <= o < W.S and wars.side[w, o] == q.side else 0
+        N = [float(n) for n in men0]
+        Q = [sum(h.men * self.quality(h) for h in v) / max(n, 1) * exp(0.16 * s[0] + 0.10 * s[1 if i == 0 else 2]) * (1 + (0.25 if plain else -0.1) * (x - 0.1)) for i, (v, n, s, x) in enumerate(zip(X, men0, sk, cav))]
+        Q[1] *= 1 + 0.16 * min(rough, 3) + 0.08 * home + 0.12 * (land == 4)
+        Q = [v * exp(g.normal(0, 0.30)) for v in Q]                          # 陣形、合図、兵の勢いなど、数えていないもの
+        mor = [0.75 + 0.25 * min(h.mor for h in v) + 0.08 * (v[0].king >= 0) for v in X]
+        dead = [0, 0]                                                          # 1 将軍の戦死、2 将軍が捕らわれる、4 君主の戦死
+        turn, flip, routed = -1, -1, -1                                           # 寝返った国、包囲した側、崩れた側
+        hit = [1.0, 1.0]                                                       # 相手に与える損害の倍率
+        if kind == RAID:
+            Q[1] *= 0.30 + 0.05 * sk[1][0]
+            mor[1] -= 0.25
+            if g.random() < 0.22 * exp(0.4 * sk[0][3]):                           # 本陣に届いた
+                dead[1] |= self.fall(X[1][0], 0.75)
+                mor[1] -= 0.55
+        elif kind == AMBUSH:
+            Q[1] *= 0.42 + 0.05 * sk[1][0]
+            hit[0] *= 2.2
+            mor[1] -= 0.2
+        steps = [(100, 100)]
+        for t in range(6):
+            f = [max(n, 1) * v for n, v in zip(N, Q)]
+            for i in (0, 1):
+                e = 1 - i
+                x = min(0.015 * (f[e] / f[i]) ** 0.5 * hit[e] * exp(g.normal(0, 0.3)), 0.35)
+                N[i] *= 1 - x
+                mor[i] -= 5.0 * x + 0.06 * clip(log(f[e] / f[i]), -0.5, 1.5) + g.normal(0.02, 0.09)
+            if t == 2 and flip < 0 and kind in (FIELD, RELIEF):                   # 包囲: 平地で、騎兵に勝り、相手が強引に攻める
+                for i in (0, 1):
+                    e = 1 - i
+                    rash = sk[e][1] - sk[e][2]
+                    pr = 0.30 * exp(0.8 * sk[i][0] + 0.3 * sk[i][3]) * max(rash, 0) * plain * clip((cav[i] - cav[e]) * 6, 0, 1.5)
+                    if g.random() < min(pr, 0.5):
+                        flip, kind = i, ROUND
+                        hit[i] *= 6
+                        mor[e] -= 0.3
+                        break
+            if t in (2, 3) and turn < 0:                                         # 寝返り
+                for i in (0, 1):
+                    for a in ally[i]:
+                        s, n = a[0], a[1]
+                        L = X[i][0].s
+                        pr = 0.012 * (3 if wars.fr[s, L] < -0.1 else 1) * (2 if f[1 - i] > 1.3 * f[i] else 0.6) * (1.6 if wars.lord[s] == L else 1) * (0.2 if wars.kin[s, L] > 0.3 else 1) * exp(0.5 * sk[1 - i][3]) * (2 if kind == AMBUSH and i == 1 else 1)
+                        if turn < 0 and s != L and g.random() < pr:
+                            turn = s
+                            N[i], N[1 - i] = max(N[i] - n, 1), N[1 - i] + n
+                            men0[i], men0[1 - i] = max(men0[i] - n, 1), men0[1 - i] + n
+                            mor[i] -= 0.35
+                            self.after.append(lambda s=s, L=L, w=w, k=len(self.battles): self.turned(s, L, w, k))
+            steps.append(tuple(int(round(100 * n / max(z, 1))) for n, z in zip(N, men0)))
+            low = [i for i in (0, 1) if mor[i] <= 0]
+            if low:
+                routed = min(low, key=lambda i: mor[i])
+                break
+        if routed < 0 and abs(mor[0] - mor[1]) > 0.18:                             # 崩れはしないが、先に退いた側の負け
+            routed, calm = int(mor[1] < mor[0]), True
+        else:
+            calm = False
+        if routed >= 0:                                                        # 追い討ち
+            e = 1 - routed
+            x = (0.02 if calm else 0.05 + 0.25 * max(cav[e] - 0.4 * cav[routed], 0) * (1 if plain else 0.4)) * exp(g.normal(0, 0.4))
+            if flip == e:
+                x += g.uniform(0.2, 0.5)
+            if kind == AMBUSH and routed == 1:
+                x += g.uniform(0.05, 0.45)
+            N[routed] *= 1 - min(x, 0.85)
+        steps.append(tuple(int(round(100 * n / max(z, 1))) for n, z in zip(N, men0)))
+        loss = [clip(1 - n / max(z, 1), 0, 0.95) for n, z in zip(N, men0)]
+        for i in (0, 1):
+            if not dead[i]:
+                dead[i] |= self.fall(X[i][0], min((0.5 if flip == 1 - i else 0.02 if routed != i else 0.05) + 0.5 * max(loss[i] - 0.1, 0), 0.6))
+        k = len(self.battles)
+        L = [v[0] for v in X]
+        who = [h.gid if h.king < 0 or self.leads(h) else -2 - h.king for h in L]         # 家臣の番号。君主が率いたら -2-行
+        self.mine[w][1].append(k)
+        self.battles.append(dict(war=-1, t=y * 12 + m, cell=int(W.cell[c]), kind=kind, sky=sky, land=land, a=int(W.uid[L[0].s]), b=int(W.uid[L[1].s]), na=int(men0[0]), nb=int(men0[1]), la=int(men0[0] * loss[0]), lb=int(men0[1] * loss[1]),
+                                 ga=who[0], gb=who[1], ka=L[0].king, kb=L[1].king, win=-1 if routed < 0 else 1 - routed, da=dead[0], db=dead[1], turn=int(W.uid[turn]) if turn >= 0 else -1, ca=int(100 * cav[0]), cb=int(100 * cav[1]),
+                                 oa=int(100 * sum(a[1] for a in ally[0]) / max(men0[0], 1)), ob=int(100 * sum(a[1] for a in ally[1]) / max(men0[1], 1)), steps=steps, calm=calm))
+        for i in (0, 1):
+            for h in X[i]:
+                self.lose(h, loss[i] * h.men)
+                h.tired = min(h.tired + 0.25, 1)
+                h.mor = clip(h.mor - 1.2 * loss[i] + (0.15 if routed == 1 - i else -0.25 if routed == i else 0), 0.05, 1)
+                if routed == i:
+                    self.back(h, 2 if calm else 4)
+                else:
+                    h.rest = max(h.rest, 1)
+        self.result(w, r, k, L, loss, men0, routed, y)
+
+    def leads(self, h):
+        """将軍が指図しているか（君主より統率がよいか）。"""
+        return h.gen >= 0 and float(self.W.court.ab[h.s, h.gen, LEAD]) > 0.8 * float(self.W.rulers.ab[h.s, 1])
+
+    def fall(self, h, p):
+        """負けた軍の、率いる人の運命。"""
+        g, W, out = self.rng, self.W, 0
+        if h.gen >= 0 and g.random() < p:
+            out = 1 if g.random() < 0.6 else 2
+            W.court.leave(h.s, h.gen, 4 if out == 1 else 11)
+            h.gen = h.gid = -1
+        if h.king >= 0 and g.random() < 0.55 * p:
+            out |= 4
+            k = len(self.battles)
+            self.after.append(lambda s=h.s, u=int(W.uid[h.s]), row=h.king, k=k: self.slain(s, u, row, k))
+        return out
+
+    def slain(self, s, u, row, k):
+        W = self.W
+        if W.alive[s] and W.uid[s] == u and W.rulers.row[s] == row:
+            W.cause.at = k
+            W.rulers.end(s, W.y, 2)
+            W.cause.at = -1
+
+    def turned(self, s, lead, w, k):
+        """会戦のさなかに寝返った国は、戦争から抜け、盟約や主従の関係も終わる。"""
+        W = self.W
+        wars = W.wars
+        if not W.alive[s] or not W.alive[lead] or w not in wars.id or s in (wars.id[w]["A"][0], wars.id[w]["B"][0]):
+            return
+        W.event(W.y, "寝返り", s, lead, cell=W.cap[s], hint=f"会戦#{k}で、相手の側についた", size=int(W.n[lead]))
+        wars.leave(w, s)
+        if wars.lord[s] == lead:
+            wars.unbind(s, W.y)
+        wars.part_ways(s, lead, W.y)
+        wars.fr[s, lead] = wars.fr[lead, s] = -0.6
+        wars.gr[lead, s] = min(wars.gr[lead, s] + 0.4, 1)
+
+    def result(self, w, r, k, L, loss, men0, routed, y):
+        """会戦の結果を、戦争と国につなげる。"""
+        W, wars, g = self.W, self.W.wars, self.rng
+        b = self.battles[k]
+        for i, h in enumerate(L):
+            z = "ea" if h.side == 1 else "ed"
+            r[z] = min(r[z] + 0.5 * loss[i] * men0[i] / max(wars.men[h.s], men0[i], 1), 1)
+        n = b["na"] + b["nb"]
+        size = int(clip(n / 1000, 5, 120))
+        if routed < 0:
+            if size >= 10:
+                W.event(y, "引き分け", L[0].s, L[1].s, cell=int(W.back[b["cell"]]), val=k, size=size)
+            return
+        win, lose = L[1 - routed], L[routed]
+        e = 1 - routed
+        hurt = loss[routed] * men0[routed] / max(wars.men[lose.s] + loss[routed] * men0[routed], 1)        # 負けた国が失った、兵の割合
+        v = clip(0.9 * hurt + 0.03 + 0.2 * bool(b["da" if routed == 0 else "db"] & 4), 0, 0.5)
+        r["bs"] = clip(r["bs"] + (v if win.side == 1 else -v), -0.6, 0.6)
+        less = men0[e] < 0.8 * men0[routed]
+        W.court.praise(win.s, 0.10 + 1.2 * v + 0.15 * less, win.gen) if win.gen >= 0 else None
+        if lose.gen >= 0:
+            W.court.praise(lose.s, -0.15, lose.gen)
+        W.leg[win.s], W.leg[lose.s] = min(W.leg[win.s] + 0.06 * v, 0.95), max(W.leg[lose.s] - 0.10 * v, 0.05)
+        wars.mom[win.s] = min(wars.mom[win.s] + 0.5 * v, 1.5)
+        W.event(y, "会戦", win.s, lose.s, cell=int(W.back[b["cell"]]), val=k, size=size)
+        if hurt > 0.15:                                                       # 大敗すると、従っていた国が離れる
+            for t in np.flatnonzero((wars.lord == lose.s) & W.alive & np.isin(wars.lordk, (1, 2))):
+                if g.random() < 0.9 * hurt * (1.4 if wars.lordk[t] == 1 else 0.7):
+                    self.after.append(lambda t=int(t), l=lose.s, k=k: self.desert(t, l, k))
+
+    def desert(self, t, l, k):
+        W, wars = self.W, self.W.wars
+        if W.alive[t] and W.alive[l] and wars.lord[t] == l:
+            wars.unbind(t, W.y)
+            wars.gr[l, t] = min(wars.gr[l, t] + 0.3, 1)
+            if max(W.n[t], W.n[l]) >= 12:
+                W.event(W.y, "離脱", t, l, cell=W.cap[t], val=1, hint=f"宗主国が会戦#{k}で大敗した")
+
+    # ---- 国境の守備 --------------------------------------------------------
+    def guard(self, y):
+        """国に残った兵のうち、国境に置く分を、隣の国の脅威に応じてマスに割りふる。都には3割を置く。"""
+        W, S = self.W, self.W.S
+        wars, own = W.wars, W.own
+        i, j = np.r_[W.EI, W.EJ], np.r_[W.EJ, W.EI]
+        a, b = own[i], own[j]
+        k = (a >= 0) & (a < S) & (a != b)
+        i, a, b = i[k], a[k], b[k]
+        st = (b >= 0) & (b < S)
+        t = np.where(st, b, 0)
+        P = np.sqrt(np.maximum(wars.P, 0.05))
+        v = np.where(st, P[t] * np.where(wars.war[a, t] > 0, 4.0, np.where(wars.ally[a, t] | (wars.lord[a] == t) | (wars.lord[t] == a), 0.15, 1 + wars.gr[a, t] - wars.fr[a, t])), 0.1)
+        x = np.bincount(i, v, W.K)
+        al = np.flatnonzero((own >= 0) & (own < S))
+        tot = np.bincount(own[al], x[al], S)
+        men = wars.men * self.home
+        o = own[al]
+        g = 0.7 * men[o] * x[al] / np.maximum(tot[o], 1e-9)
+        g = g + np.where(W.cap[o] == al, np.where(tot[o] > 0, 0.3, 1.0) * men[o], 0)
+        k = g >= 20
+        self.guards.append((y, W.cell[al[k]].astype(np.int32), np.minimum(g[k] / 10, 65535).astype(np.uint16)))
+
+    # ---- まとめ -----------------------------------------------------------
+    def report(self):
+        """較正のための数字。"""
+        B, W = self.battles, self.W
+        if not B:
+            return {}
+        d = [b for b in B if b["win"] >= 0]
+        w = np.array([b["win"] for b in d])
+        n, l = np.array([[b["na"], b["nb"]] for b in d], float), np.array([[b["la"], b["lb"]] for b in d], float)
+        i = np.arange(len(d))
+        f = l / np.maximum(n, 1)
+        ratio = n[i, w] / np.maximum(n[i, 1 - w], 1)
+        big = [x for x in W.wars.wlog if len(x) > 10 and x[10]]
+        s = np.array([x[5] for x in big])
+        per = np.bincount([b["war"] for b in B if b["war"] >= 0], minlength=1)
+        return dict(大きな戦争=len(big), 大きな戦争の長さ=float(np.mean([x[3] - x[2] for x in big])), 大きな戦争で始めた側の勝ち=float((s >= 0.2).mean()), 大きな戦争で守った側の勝ち=float((s <= -0.2).mean()), 会戦=len(B), 会戦のある戦争ごとの数=float(per[per > 0].mean()),
+                    引き分け=1 - len(d) / len(B), 勝った側の損害=float(f[i, w].mean()), 負けた側の損害=float(f[i, 1 - w].mean()), 少ない側の勝ち=float((ratio < 1).mean()), 半分以下の側の勝ち=float((ratio < 0.5).sum() / max(((ratio < 0.5) | (ratio > 2)).sum(), 1)),
+                    会戦の種類={t: int(c) for t, c in zip(TYPE, np.bincount([b["kind"] for b in B], minlength=len(TYPE)))}, 会戦で死んだ君主=sum(bool(b[k] & 4) for b in B for k in ("da", "db")), 会戦で失った将軍=sum(bool(b[k] & 3) for b in B for k in ("da", "db")),
+                    寝返り=sum(b["turn"] >= 0 for b in B), 会戦の人数=float(np.median([b["na"] + b["nb"] for b in B])), 軍の記録の行=len(self.track))
+
+    def check(self):
+        W = self.W
+        for w, v in self.at.items():
+            assert w in W.wars.id
+            for k, side in enumerate(v):
+                for h in side:
+                    assert W.alive[h.s] and W.wars.side[w, h.s] == k + 1 and h.men > 0 and h.mode != GONE
+        assert (self.field >= 0).all() and (self.home >= 0).all() and (self.home <= 1).all()
+
+    def tell(self, k):
+        """会戦の勝ち負けを分けたもの。効いた順に3つまで。"""
+        b = self.battles[k]
+        if b["win"] < 0:
+            return "どちらも崩れず、日が暮れて両軍が退いた"
+        w = b["win"]
+        n, me, he = (b["na"], b["nb"]), "ab"[w], "ab"[1 - w]
+        r = n[w] / max(n[1 - w], 1)
+        t = []
+        if b["kind"] == RAID and w == 0:
+            t.append({2: "雨にまぎれて本陣を襲った", 3: "霧にまぎれて本陣を襲った"}.get(b["sky"], "本陣を不意に襲った"))
+        elif b["kind"] == AMBUSH and w == 0:
+            t.append(f"{LAND[b['land']]}で、行軍中の長い列を待ち伏せた")
+        elif b["kind"] in (RAID, AMBUSH):
+            t.append("不意の攻めを受けたが、立て直した")
+        elif b["kind"] == ROUND:
+            t.append("攻めこんだ相手を、騎兵で後ろから囲んだ")
+        if b["turn"] >= 0:
+            t.append("戦いのさなかに寝返りが出た")
+        if r > 1.25:
+            t.append(f"兵が相手の{r:.1f}倍いた")
+        elif r < 0.8:
+            t.append(f"兵は相手の{r:.1f}倍しかなかったが、将軍と兵の質でまさった")
+        if b["d" + he] & 4:
+            t.append("相手の君主を討ち取った")
+        elif b["d" + he] & 3:
+            t.append("相手の将軍を討ち取った" if b["d" + he] & 1 else "相手の将軍を捕らえた")
+        if w == 1 and b["land"] in (1, 2, 4):
+            t.append(f"{LAND[b['land']]}に陣を構えて守った")
+        return "、".join(t[:3]) or "兵の数は近く、将軍の指図と兵の士気でまさった"

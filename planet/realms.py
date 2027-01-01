@@ -149,13 +149,18 @@ def history(st, keep, host, uids, f: int) -> dict:
     more = more[back[host[more]] >= 0]
     src = np.r_[np.arange(len(cells)), back[host[more]]]
     full = np.r_[cells, more]
-    last, at, cell, own = np.zeros(len(full), np.uint16), [0], [], []
+    last, at, cell, own, mon = np.zeros(len(full), np.uint16), [0], [], [], []
+    when = np.zeros(len(cells) + 1, np.uint8)                               # その年の、持ち主が変わった月
+    place = np.searchsorted(cells, st.log_cell)
     for t in range(T):
         d = D[t][src]
+        when[:] = 0
+        when[place[st.log_at[t]:st.log_at[t + 1]]] = st.log_mon[st.log_at[t]:st.log_at[t + 1]]
         k = np.flatnonzero(d != last)
         cell.append(full[k])
         own.append(d[k])
+        mon.append(when[src[k]])
         at.append(at[-1] + len(k))
         last = d
-    return dict(at=np.array(at, np.uint32), cell=np.concatenate(cell).astype(np.uint16), own=np.concatenate(own).astype(np.uint16), rgb=rgb,
+    return dict(at=np.array(at, np.uint32), cell=np.concatenate(cell).astype(np.uint16), own=np.concatenate(own).astype(np.uint16), mon=np.concatenate(mon).astype(np.uint8), rgb=rgb,
                 states=states, cities=cities, top=np.round(top / 1e4).astype(np.uint16), contact=contact, order=order)

@@ -263,7 +263,8 @@ def run_people(out: Path, seed: int, tick=None):
     from .realms import history
     w = dict(np.load(out / "world.npz"))
     say = _say(time.time())
-    P = People(w, seed, say, np.load(out / "tect.npz") if (out / "tect.npz").exists() else None, tick).run()
+    P = People(w, seed, say, np.load(out / "tect.npz") if (out / "tect.npz").exists() else None, tick,
+               np.load(out / "climate.npz") if (out / "climate.npz").exists() else None).run()
     feats = Places(P).run()
     say(f"地名 {len(feats)}")
     m = P.fine

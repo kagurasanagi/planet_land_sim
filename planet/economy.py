@@ -104,7 +104,7 @@ class Economy:
                             self.T[c, k] = True
                             self.T[nb[c][nb[c] >= 0], k] = True
                             self.found[k] = (y, c)
-                            W.event(y, "技術", cell=c, val=k, size=300)
+                            W.event(y, "技術", cell=c, val=k, size=300, mon=g.integers(12))
                     continue
                 if g.random() < 5 / (500 if t[1] >= 4700 else 1200) and not self.T[:, k].all():      # 別の土地でも、独立に生まれる
                     w = self.N * W.ok * ~self.T[:, k]
@@ -134,7 +134,7 @@ class Economy:
         self.long = self.long * np.exp(-1 / 60) + g.normal(size=24) * np.sqrt(1 - np.exp(-2 / 60))
         if g.random() < 1 / 160:
             self.cold = g.uniform(0.08, 0.2)
-            W.event(y, "冷害", val=self.cold, size=60)
+            W.event(y, "冷害", val=self.cold, size=60, mon=g.integers(12))
         self.cold *= 0.6
         lat = np.abs(W.pos[:, 2])
         h = 1 + 0.13 * self.vary * (self.B @ g.normal(size=24).astype(np.float32)) + 0.05 * (self.B @ self.long.astype(np.float32)) - self.cold * (0.4 + lat)
@@ -151,6 +151,7 @@ class Economy:
         store[cs] = 0.08 * chest[os]
         lack = np.maximum(x - h - 0.05 - store - 0.05 * W.port_, 0) * farm
         die = np.minimum(0.4 * lack, 0.3)
+        self.ratio = np.minimum((h + 0.05 + store + 0.05 * W.port_) / np.maximum(x, 0.3), 2.0) * np.where(farm, 1.0, 0.6)     # 1年の食べ物が、住む人の何年ぶんか
         N *= (1 + np.where(x < 1, 0.013 * (1 - x), 0.03 * (1 - x))) * (1 - die)
         self.dmg *= 0.95
         k = cs[W.civ[os] > 0]                                                # 内乱のあいだは、人が減り、土地が荒れる
@@ -163,7 +164,7 @@ class Economy:
         W.pop_ = pop
         dead = np.bincount(os, (N * die)[cs], S) / pop
         for s in A[(dead[A] > 0.035) & (W.n[A] >= 8)]:
-            W.event(y, "飢饉", s, cell=W.cap[s], val=dead[s])
+            W.later(s, lambda s=int(s), v=dead[s]: W.event(y, "飢饉", s, cell=W.cap[s], val=v), W.season.hungry(W.cap[s]))
         # 税
         nx = np.clip(x[cs], 0, 1.4)
         per = np.maximum(2.1 - 0.8 * nx, 0.9)
@@ -210,7 +211,7 @@ class Economy:
         self.fd = np.clip(self.fd, 0, 1)
         self.broke = np.where(short > 0.25 * rev, self.broke + 1, 0)
         for s in A[(self.broke[A] == 4) & (W.n[A] >= 5)]:
-            W.event(y, "破綻", s, cell=W.cap[s], val=float(self.coin[s]))
+            W.later(s, lambda s=int(s): W.event(y, "破綻", s, cell=W.cap[s], val=float(self.coin[s])))
             W.leg[s] = max(W.leg[s] - 0.05, 0.05)
         self.tau = np.clip(self.tau + np.where(rev < out, 0.006, np.where(self.gold > 1.5 * rev, -0.006, 0)), 0.15, 0.42)
         rich = self.gold > 3 * rev                                            # 余りは、造営と制度の整備に使う
@@ -290,7 +291,7 @@ class Economy:
         if p["left"] <= 0 or not self.fresh.any():
             r = p["dead"] / p["all"]
             if r > 0.004:
-                W.event(y, "疫病", cell=p["c"], val=p["dead"], size=int(20 + 2000 * r))
+                W.event(y, "疫病", cell=p["c"], val=p["dead"], size=int(20 + 2000 * r), mon=g.integers(12))
             self.plague = None
             self.sick[:] = False
 

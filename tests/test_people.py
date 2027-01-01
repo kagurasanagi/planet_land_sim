@@ -74,8 +74,8 @@ def test_history_is_whole(history):
         r = R[R[:, 0] == u]
         assert (r[1:, 2] >= r[:-1, 3]).all() and s[u][0] <= r[0, 2]
     assert all(w[2] <= w[3] and w[0] in s and w[1] in s and w[0] != w[1] for w in W.wars.wlog)
-    y = [e[0] for e in W.events]
-    assert y == sorted(y)
+    y = [(e[0], m) for e, m in zip(W.events, W.evm)]
+    assert y == sorted(y) and len(W.evm) == len(W.events) and set(W.evm) == set(range(12))      # 月の順に並び、どの月にも出来事がある
 
 
 def test_every_event_has_a_reason(history):
@@ -106,13 +106,126 @@ def test_new_dynasty_can_take_a_new_name(history):
         assert a[0] == y == b[1] and a[2] == old and b[4] == new
 
 
+def test_a_year_of_months_keeps_the_yearly_rate():
+    """月ごとの率を12回くり返すと、1年の率になる。月の長さの書き方も確かめる。"""
+    from planet.wars import long, part
+    p = np.array([0.0, 0.05, 0.4, 0.95, 1.0])
+    assert np.allclose(1 - (1 - part(p, 12)) ** 12, p)
+    assert (long(0.5), long(1), long(3 + 2 / 12)) == ("6か月", "1年", "3年2か月")
+
+
+def test_seasons(history):
+    """冬は行軍しにくく、北と南で季節が逆になる。食べ物の蓄えは、収穫のあとに増える。"""
+    S, W = history.season, history
+    north, south = W.pos[:, 2] > 0.6, W.pos[:, 2] < -0.6
+    assert S.speed[0, north].mean() < 0.7 * S.speed[6, north].mean() and S.speed[6, south].mean() < 0.7 * S.speed[0, south].mean()
+    assert np.allclose(S.ease.mean(0), 1, atol=1e-5) and S.speed.min() > 0.05 and S.speed.max() <= 1
+    assert abs(np.median(S.reap[north]) - 8) <= 2 and np.isin(S.reap[south], (0, 1, 2, 3, 4, 11)).mean() > 0.9
+    food, ratio = S.food.copy(), np.full(W.K, 1.0)
+    seen = []
+    for q in range(8):
+        S.quarter(q * 3 % 12, ratio)
+        seen.append(S.food.copy())
+    d = np.diff(np.array(seen[3:]), axis=0)
+    assert ((d > 0).sum(0) <= 2).all() and np.isfinite(S.food).all()
+    S.food = food
+
+
+def test_months_reach_the_app(history):
+    """領土の変わった月が、アプリに渡す記録に残る。君主と戦争の月も同じ。"""
+    from planet.chronicle import Chronicle
+    from planet.realms import history as realms
+    W = history
+    r = realms(W, W.uid[np.flatnonzero(W.alive & (W.n >= 5))].astype(np.int64), np.where(W.L.land, np.arange(W.L.m.n), -1), np.array(sorted(W.states)), 32)
+    assert len(r["mon"]) == len(r["cell"]) and set(np.unique(r["mon"])) == set(range(12))
+    _, A = Chronicle(W, 1, lambda *a: None).pack(r["order"])
+    for a, b, m, n in (("rg_from", "rg_to", "rg_fm", "rg_tm"), ("wr_from", "wr_to", "wr_fm", "wr_tm")):
+        k = A[b] >= 0
+        assert (A[b][k] * 12 + A[n][k] >= A[a][k] * 12 + A[m][k]).all() and set(np.unique(A[m])) == set(range(12))
+    t = A["ev_y"] * 12 + A["ev_mon"]
+    assert (np.diff(t) >= 0).all()
+
+
+def test_courtiers(history):
+    """家臣: 席は1人ずつで、途中で途切れない。君主になった家臣は、君主の記録とつながり、同じ名になる。"""
+    from planet.chronicle import Chronicle
+    from planet.court import LEAST, OUT
+    W = history
+    C, R = W.court, W.rulers.reign
+    a = W.alive & (W.n >= LEAST + 3)
+    assert (C.id[a, 0] >= 0).mean() > 0.8 and (C.id[~W.alive] < 0).all()
+    live = {int(i) for i in C.id[C.id >= 0]}
+    for i, p in enumerate(C.people):
+        assert (p[3] < 0) == (i in live) and (p[3] < 0 or p[2] <= p[3]) and 0 <= p[17] < len(OUT)
+        assert W.states[p[0]][0] * 12 <= p[2] and p[19] < i
+    was = [r for r in R if r[19] >= 0]
+    assert len(was) > 50
+    for r in was:
+        p = C.people[r[19]]
+        assert p[17] in (OUT.index("君主になる"), OUT.index("離反に加わる")) and p[3] <= r[2] * 12 + r[17] + 1       # 小さな国は、3マスになってから君主の記録を残す
+    N = Chronicle(W, 1, lambda *a: None)
+    for i, r in enumerate(R):
+        if r[19] >= 0 and "世" not in N.rname[i][0]:
+            assert N.oname[r[19]][0] in N.rname[i][0]
+    house = {}
+    for p, n in zip(C.people, N.oname):                                     # 同じ家は、同じ家名を使う
+        assert house.setdefault(p[5], n[1]) == n[1]
+
+
+def test_armies_and_battles(history):
+    """軍は1か月ずつ隣のマスへ動き、会戦の損害は兵の数を超えない。弱い側が勝つこともある。"""
+    from planet.armies import BIG, GONE, TYPE
+    W, A = history, history.armies
+    assert len(A.battles) > 200 and not A.at
+    big = [w for w in W.wars.wlog if w[10]]
+    assert len(big) > 50 and all(max(w[6], w[7]) >= BIG[1] * 0.5 for w in big)
+    at = {}
+    for h, t, c, men, mode, gen, king in A.track:
+        war, uid, side, a, b = A.hosts[h]
+        assert a <= t and W.L.land[c] and men >= 0
+        if h in at:
+            t0, c0 = at[h]
+            far = A.km(int(W.back[c0]), int(W.back[c]))
+            assert t >= t0 and far < 750 * max(t - t0, 1) + 850                # 1か月に進める道のりと、1度の船旅
+        at[h] = (t, c)
+    assert all(h[4] >= h[3] and -1 <= h[0] < len(W.wars.wlog) for h in A.hosts)
+    less = 0
+    for b in A.battles:
+        assert 0 <= b["la"] <= b["na"] and 0 <= b["lb"] <= b["nb"] and b["win"] in (-1, 0, 1) and 2 <= len(b["steps"]) <= 8
+        w = W.wars.wlog[b["war"]]
+        assert w[2] * 12 - 1 <= b["t"] <= w[3] * 12 + 1
+        n = (b["na"], b["nb"])
+        less += b["win"] >= 0 and n[b["win"]] < n[1 - b["win"]]
+    assert 0.1 < less / len(A.battles) < 0.5 and len({b["kind"] for b in A.battles}) >= 4
+    y, c, g = A.guards[-1]
+    assert y % 10 == 0 and len(c) == len(g) > 20 and np.isin(W.own[W.back[c]], np.flatnonzero(W.alive)).mean() > 0.9     # 年の初めの守備。その年のうちに動いた土地は除く
+
+
+def test_battles_reach_the_app(history):
+    """会戦・軍・家臣の表が、たがいに正しい行を指す。"""
+    from planet.chronicle import Chronicle
+    W = history
+    order = np.array(sorted(W.states))
+    meta, A = Chronicle(W, 1, lambda *a: None).pack(order)
+    text = bytes(A["text"]).decode("utf8").split("\n")
+    nw, nr, ng, nb = (len(A[k]) for k in ("wr_a", "rt_state", "rg_state", "bt_war"))
+    assert nb > 100 and (0 <= A["bt_war"]).all() and (A["bt_war"] < nw).all() and all(text[i].endswith("の戦い") for i in A["bt_name"])
+    assert A["hs_war"].max() < nw and A["ar_host"].max() < len(A["hs_war"]) and A["ar_gen"].max() < nr and A["ar_king"].max() < ng and A["rt_king"].max() < ng and A["rt_prev"].max() < nr
+    assert (np.diff(A["ar_t"]) >= 0).all() and (np.diff(A["rt_state"]) >= 0).all() and A["gd_at"][-1] == len(A["gd_cell"]) == len(A["gd_men"])
+    k = A["ev_kind"] == meta["kinds"].index("会戦")
+    i = A["ev_n"][k]
+    assert k.sum() > 50 and (A["bt_t"][i] == A["ev_y"][k] * 12 + A["ev_mon"][k]).all() and (A["bt_name"][i] == A["ev_c"][k]).all()
+    won = np.where(A["bt_win"][i] == 0, A["bt_a"][i], A["bt_b"][i])
+    assert (won == A["ev_a"][k]).all() and not any("会戦#" in t for t in text)
+
+
 def test_same_seed_same_history():
     out = []
     for _ in range(2):
         W, _ = world(3)
         W.run(lambda *a: None, 300)
-        out.append((np.concatenate([o for _, o in W.log]) if isinstance(W.log, list) else W.log_own, W.events, W.rulers.reign))
-    assert np.array_equal(out[0][0], out[1][0]) and out[0][1] == out[1][1] and out[0][2] == out[1][2]
+        out.append((np.stack([W.log_own, W.log_mon]), W.events, W.rulers.reign, W.evm))
+    assert out[0][3] == out[1][3] and np.array_equal(out[0][0], out[1][0]) and out[0][1] == out[1][1] and out[0][2] == out[1][2]
 
 
 def test_mountains_keep_small_states():
@@ -162,19 +275,21 @@ def test_wars_need_a_cause(history):
     from planet.nations import KINDS
     from planet.wars import CB
     W, made, seen = history, {}, set()
-    for (y, k, a, b, cell, val, size), why in zip(W.events, W.whys):
+    for (y, k, a, b, cell, val, size), why, mon in zip(W.events, W.whys, W.evm):
         k = KINDS[k]
         if k == "正当化":
             assert CB[int(val)] not in ("奪回", "同胞", "聖戦", "独立", "内戦", "連合")
-            made[a, b] = y
+            made[a, b] = y + mon / 12
         elif k == "宣戦" and CB[int(val)] in ("国境", "征服", "資源", "朝貢"):
-            m = re.match(r"(\d+)年かけて口実を整えた|(前に整えた口実を使った)|(大義のないまま攻めこんだ)", why[0])
+            m = re.match(r"(\d+年(?:\d+か月)?)かけて口実を整えた|(前に整えた口実を使った)|(大義のないまま攻めこんだ)", why[0])
             assert m, why
             seen.add(m.lastindex)
             if m[1]:
-                assert 1 <= int(m[1]) <= 10
+                n = [int(x) for x in re.findall(r"\d+", m[1])] + [0]
+                t = n[0] + n[1] / 12
+                assert 1 <= t <= 10
                 if (a, b) in made:                                            # 小さい国どうしのものは、年表に残さない
-                    assert y - made[a, b] == int(m[1])
+                    assert y + mon / 12 - made[a, b] == pytest.approx(t)
     assert seen == {1, 2, 3} and len(made) > 100
 
 
@@ -184,7 +299,8 @@ def test_claims_run_out():
     from planet.wars import CLAIM, Wars
     for y, direct in ((CLAIM, True), (CLAIM + 1, False)):
         began = []
-        w = Bag(W=Bag(uid=np.array([7, 9]), n=np.array([9, 9]), rulers=Bag(eff=np.zeros((2, 6))), form=np.zeros(2, int), event=lambda *a, **k: None), rng=np.random.default_rng(0),
+        off = np.full((2, 2), False)
+        w = Bag(war=off, ally=off, lord=np.array([-1, -1]), truce=np.full((2, 2), -1.0), W=Bag(now=y, alive=np.array([True, True]), hand=np.zeros(2), uid=np.array([7, 9]), n=np.array([9, 9]), rulers=Bag(eff=np.zeros((2, 6))), form=np.zeros(2, int), event=lambda *a, **k: None), rng=np.random.default_rng(0),
                 claim={(7, 9): CLAIM}, plot={}, gr=np.zeros((2, 2)), choose=lambda *a: ("国境", np.array([3])), begin=lambda *a: began.append(a[-1]))
         Wars.aim(w, 0, 1, y, 1.0)                                             # 力の差が小さいので、大義のないまま攻めることはない
         assert bool(began) == direct and bool(w.plot) != direct
@@ -240,7 +356,7 @@ def test_names_from_nouns(history, monkeypatch):
             assert any(z >= 0 and y - 1000 < z <= y and t >= 12 and (e in q or k in c) and base in m for z, t, q, c, m in old.values()), n.text
         else:
             assert not n.text.endswith("第2"), n.text
-        turn = [(q, c) for v, _, q, c in history.rulers.dynasty if v == u]      # 途中で支配する民族が替わって、名を変えることがある
+        turn = [(q, c) for v, _, q, c, _ in history.rulers.dynasty if v == u]      # 途中で支配する民族が替わって、名を変えることがある
         old[u] = (d, top, {e} | {q for q, _ in turn}, {k} | {c for _, c in turn}, " ".join(x.text for _, x in b.sname[u]))
     assert heirs
     for i, r in enumerate(history.rulers.reign):                               # 君主は「名・家名」。王朝の名は家名
@@ -387,7 +503,11 @@ def test_no_second_emperor_nearby():
             W.alive[:] = False
             W.alive[[s, e]] = True
             W.n[s], W.n[e], W.leg[s], W.foreign[s], W.foreign[e] = CROWN, CROWN, .9, .5, 0
+            W.agenda = [[] for _ in range(12)]
             W.govern(y)
+            for q, _, f in sum(W.agenda, []):                              # 決まったことを、その月に起こす
+                if q == s:
+                    f()
             got |= W.form[s] == EMPIRE
         assert got != rival
 
