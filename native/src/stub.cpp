@@ -8,27 +8,6 @@
 static Say none(State&, const std::string& name, const Say&) { throw std::runtime_error(name + " は、まだ C++ にない"); }
 Say (*on_outside)(State&, const std::string&, const Say&) = none;
 
-namespace nations {
-void event(State& w, int64_t y, Kind k, const Note& n) { outside(w, "nations.event", y, std::string(KINDS[k.no]), n.a, n.b, n.cell, n.val, opt(n.size), n.hint, opt(n.mon)); }
-int64_t create(State& w, const Ints& c, int64_t y, const Birth& b) { return outside(w, "nations.create", c, y, b.parent, opt(b.form), b.how, opt(b.rul), opt(b.cap), b.leg, b.who).i(); }
-void kill(State& w, int64_t s, int64_t y, int64_t by) { outside(w, "nations.kill", s, y, by); }
-void move_capital(State& w, int64_t s, int64_t y, double bias) { outside(w, "nations.move_capital", s, y, bias); }
-void quarrels(State& w, const std::vector<Two>& f, int64_t y) { outside(w, "nations.quarrels", f, y); }
-void renew(State& w, int64_t s, int64_t y) { outside(w, "nations.renew", s, y); }
-void set_form(State& w, int64_t s, int64_t f, int64_t y) { outside(w, "nations.set_form", s, f, y); }
-int64_t split_off(State& w, int64_t s, const Ints& c, int64_t y, const std::string& cause, const Split& o) { return outside(w, "nations.split_off", s, c, y, cause, o.how, o.war, o.leg, opt(o.form), opt(o.rul)).i(); }
-void transfer(State& w, const Ints& c, int64_t to, int64_t y, bool war) { outside(w, "nations.transfer", c, to, y, war); }
-Join union_(State& w, int64_t s, int64_t y) {
-    Say r = outside(w, "nations.union", s, y);
-    return r.text.empty() ? NO_JOIN : r.text[0] == "合同" ? PERSONAL : MERGED;
-}
-void parliament(State& w, int64_t s, int64_t y) { outside(w, "nations.parliament", s, y); }
-void turn(State& w, int64_t s, int64_t what, int64_t y) { outside(w, "nations.turn", s, what, y); }
-void revolt(State& w, int64_t s, int64_t y) { outside(w, "nations.revolt", s, y); }
-void collapse(State& w, int64_t s, int64_t y) { outside(w, "nations.collapse", s, y); }
-void seize(State& w, int64_t i, int64_t j, int64_t a, int64_t b) { outside(w, "nations.seize", i, j, a, b); }
-}
-
 // ---- 組A ----
 namespace armies {
 void start_year(State& w, int64_t y) { outside(w, "armies.start_year", y); }
@@ -135,4 +114,27 @@ Why why(State& w, int kind, int64_t y, int64_t a, int64_t b, int64_t cell, doubl
     Say r = outside(w, "cause.why", std::string(KINDS[kind]), y, a, b, cell, val, hint);
     return {r.s(), (int64_t)r.num.back()};
 }
+}
+
+// 組Cを合わせたら消す
+void economy::skills(State& w, int64_t y) {
+    constexpr double MIL[12] = {0.10, 0, 0, 0.15, 0.20, 0.25, 0, 0, 0, 0, 0.25, 0};
+    for (int64_t c = 0; c < w.K; c++) {
+        double m[12], up = 1;
+        for (int k = 0; k < 12; k++) m[k] = w.eco_T[c * 12 + k] * MIL[k], up *= w.eco_T[c * 12 + k] ? w.eco_gain[k] : 1.0;
+        double t = ((m[0] + m[1]) + (m[2] + m[3])) + ((m[4] + m[5]) + (m[6] + m[7]));
+        for (int k = 8; k < 12; k++) t += m[k];
+        w.eco_mil[c] = (float)t;
+        w.eco_mult[c] = 0.125 * up;
+        w.eco_capa[c] = w.ok[c] ? w.cap0[c] * w.eco_mult[c] : w.cap0[c] * (0.25 + 0.35 * y / w.start);
+    }
+}
+void folk::roots(State& w) {
+    const Ints& p = w.folk_par_;
+    Ints r(p.size());
+    for (size_t i = 0; i < r.size(); i++) r[i] = i;
+    for (int64_t& x : r)
+        while (p[x] >= 0) x = p[x];
+    for (int64_t k = 0; k < w.folk_count; k++) w.folk_root[k] = (int32_t)r[w.folk_tongue[k]];
+    w.folk_node_root = std::move(r);
 }

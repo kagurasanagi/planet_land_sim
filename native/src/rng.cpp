@@ -71,6 +71,7 @@ Rng::Rng(const std::vector<uint64_t>& v) : own_(new Own), g_(&own_->g) {
 Rng::Rng(std::initializer_list<uint64_t> v) : Rng(std::vector<uint64_t>(v)) {}
 Rng::Rng(bitgen* g) : g_(g) {}
 Rng::Rng(Rng&&) noexcept = default;
+Rng& Rng::operator=(Rng&&) noexcept = default;
 Rng::~Rng() = default;
 
 double Rng::random() { return g_->next_double(g_->state); }

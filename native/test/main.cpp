@@ -11,14 +11,17 @@ std::filesystem::path gold_dir;
 
 void test_rng(Check&);
 void test_graph(Check&);
+void test_near(Check&);
 void test_num(Check&);
+void test_begin(Check&);
+void test_history(Check&);
 void test_state(Check&);
 void test_way(Check&);
 void test_gpu(Check&);
 
 int main(int argc, char** argv) {
     SetConsoleOutputCP(CP_UTF8);
-    std::vector<std::pair<std::string, std::function<void(Check&)>>> all = {{"rng", test_rng}, {"graph", test_graph}, {"num", test_num}, {"state", test_state}, {"way", test_way}, {"gpu", test_gpu}};
+    std::vector<std::pair<std::string, std::function<void(Check&)>>> all = {{"rng", test_rng}, {"graph", test_graph}, {"near", test_near}, {"num", test_num}, {"begin", test_begin}, {"history", test_history}, {"state", test_state}, {"way", test_way}, {"gpu", test_gpu}};
     for (auto& [name, run] : Part::all()) all.push_back({name, [&](Check& c) { test_part(c, name, run); }});
     wchar_t exe[1024];
     GetModuleFileNameW(nullptr, exe, 1024);

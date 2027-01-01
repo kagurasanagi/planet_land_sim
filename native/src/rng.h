@@ -15,6 +15,7 @@ public:
     explicit Rng(const std::vector<uint64_t>& seed);
     explicit Rng(bitgen* g);                                       // Python の Generator が持つ状態を、そのまま使う
     Rng(Rng&&) noexcept;
+    Rng& operator=(Rng&&) noexcept;
     ~Rng();
 
     // 1つずつ引く。配列で引く numpy の呼び方（size=n）も、同じ順に n 回引くのと同じ

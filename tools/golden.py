@@ -3,6 +3,7 @@
   uv run python tools/golden.py                  # out/golden に全部作る。続けて native/build/core_test.exe で比べる
   uv run python tools/golden.py rng graph        # 一部だけ
   uv run python tools/golden.py roads.year wars.month                                  # 国の歴史の関数。「部品.関数」の名前を書く（国そのものの関数は nations.関数）
+  uv run python tools/golden.py history --years 300 --every 50                         # 始めから300年を通しで計算し、50年ごとの状態を比べる
   uv run python tools/golden.py roads.year way --world out/ソラネ --seed 5 --years 1500  # 計算ずみの世界の上で取る（遅い）
 
 国の歴史の関数の見本は、入る前の状態の全部（planet/state.py の pack）と引数、出た後に変わった項目、戻り値、ほかの組の関数を呼んだ記録。どの関数でも取れる。
@@ -92,6 +93,23 @@ def graph(out, **_):
         d, up, _ = dijkstra(M, directed=False, indices=s, min_only=True, return_predecessors=True)
         c, label = connected_components(M, directed=False)
         save(out / f"graph_{k}.gold", a=e[:, 0], b=e[:, 1], w=w, **{"from": s.astype(np.int64)}, d=d, up=np.where(up < 0, -1, up).astype(np.int32), parts=np.array([c]), label=label.astype(np.int32))
+
+
+def near(out, **_):
+    """近い点の組（scipy の cKDTree）。球の上のばらばらな点、岸のように並んだ点、同じ座標の多い格子。"""
+    from scipy.spatial import cKDTree
+    g, d = np.random.default_rng(9), {}
+    for i in range(60):
+        n = int(g.integers(1, 2500))
+        p = g.normal(size=(n, 3))
+        if i % 3 == 1:
+            a = np.sort(g.uniform(0, 6, n))
+            p = np.stack([np.cos(a), np.sin(a), 0.3 * np.sin(5 * a) + g.normal(0, 0.01, n)], 1)
+        p /= np.linalg.norm(p, axis=1)[:, None]
+        if i % 3 == 2:
+            p = np.round(p * 12) / 12
+        d |= {f"pos{i}": p, f"pair{i}": cKDTree(p).query_pairs(800 / 6371, output_type="ndarray").astype(np.int32)}
+    save(out / "near_0.gold", **d)
 
 
 def num(out, **_):
@@ -233,6 +251,16 @@ def nations(out, parts, world="", seed=3, years=600, every=50, most=24, first=0,
     """歴史を計算しながら、関数の見本を取る。every 年ごとに2つの年で、1つの関数につき1年に2回まで。めったに呼ばれない関数（数年に1度より少ないもの）は、呼ばれるたびに、most 回まで取る。first 年より前は取らない。start: 途中の状態（pack を np.savez で保存したもの）。その次の年から、years 年まで続ける。"""
     from planet.armies import Armies
     from planet.nations import Nations
+    given, init = {}, Nations.__init__
+
+    def keep(self, L, farm, E, X, tree, seed, res=None, start=5000, **kw):
+        """Nations に渡したものを、C++ の begin（native/src/begin.cpp）の入力の形でも残す。"""
+        from planet.season import guess
+        T, P = L.season if getattr(L, "season", None) is not None else guess(L.m.pos_np)
+        given.update({k: getattr(L, k) for k in "land crop biome walk relief elev wet sea_near q dens area landf".split()}, nb=L.m.nb_np, pos=L.m.pos_np, aet=L.bio[6], heat=L.bio[0], T=T, P=P,
+                     farm=farm, E=E, X=X, par=tree[0], age=tree[1], tongue=tree[2], seed=[seed], start=[start], seats=[self.S], **({} if res is None else {"res": res}))
+        init(self, L, farm, E, X, tree, seed, res, start, **kw)
+    Nations.__init__ = keep
     if world:
         sys.path.insert(0, str(ROOT / "tools"))
         from nations import load, prepare
@@ -252,7 +280,11 @@ def nations(out, parts, world="", seed=3, years=600, every=50, most=24, first=0,
         W, _ = T.world(seed)
         T.toy, Nations.S = real, seats
         W.S = SEATS
+    Nations.__init__ = init
     tag = (Path(world).name if world else "toy") + f"{seed}"
+    if "begin" in parts:
+        save(out / f"begin_{tag}.gold", **{"in/" + k: v for k, v in given.items()}, **{"out/" + k: v for k, v in pack(W).items()})
+    whole = {}
     if start:
         with np.load(start) as z:
             unpack(W, dict(z))
@@ -296,8 +328,12 @@ def nations(out, parts, world="", seed=3, years=600, every=50, most=24, first=0,
         for y in range(W.y + 1 if start else 0, years + 1):
             W.step(y)
             put_way()
+            if "history" in parts and (y and y % every == 0 or y == years):
+                whole |= {f"out/{y:04d}/{k}": v for k, v in pack(W).items()}
             if "state" in parts and y in ((years,) if start else (years // 10, years // 2, years)):
                 save(out / f"state_{tag}_{y:04d}.gold", **{"in/" + k: v for k, v in pack(W).items()})
+        if whole:
+            save(out / f"history_{tag}.gold", **{"in/" + k: v for k, v in given.items()}, **whole)
     finally:
         Armies.way = way
         print(f"{tag}: マス {W.K}、{years}年")
@@ -371,13 +407,13 @@ def main():
     p.add_argument("--from", dest="start", help="途中の状態のファイル（.npz）。その次の年から計算する")
     p.add_argument("--f", type=int, default=64, help="GPU の見本の、格子の細かさ")
     a = p.parse_args()
-    parts = a.parts or ["rng", "graph", "num", "state", "roads.year", "way", "gpu"]
-    for k, f in dict(rng=rng, graph=graph, num=num).items():
+    parts = a.parts or ["rng", "graph", "near", "num", "begin", "state", "roads.year", "way", "gpu"]
+    for k, f in dict(rng=rng, graph=graph, near=near, num=num).items():
         if k in parts:
             f(a.out)
     if "gpu" in parts:
         gpu(a.out, a.f)
-    if {"state", "way"} & set(parts) or any("." in k for k in parts):
+    if {"begin", "history", "state", "way"} & set(parts) or any("." in k for k in parts):
         nations(a.out, parts, a.world, a.seed, a.years, a.every, a.most, a.first, a.start)
 
 

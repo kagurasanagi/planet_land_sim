@@ -3,6 +3,7 @@
 
 #include "gold.h"
 #include "graph.h"
+#include "near.h"
 #include "num.h"
 #include "pyset.h"
 #include "rng.h"
@@ -95,6 +96,15 @@ template <class T> static void numbers(Check& c, Store& g, const std::string& k)
     }
     exact(c, "some" + k, some, g["some" + k]);
     exact(c, "sort" + k, np_argsort(x.size(), [&](int64_t i) { return std::nearbyint(x[i]); }), g["sort" + k]);
+}
+
+// 近い点の組。並ぶ順も比べる
+void test_near(Check& c) {
+    Store g = load_store(files("near_")[0]);
+    for (int i = 0; g.count("pos" + std::to_string(i)); i++) {
+        auto r = near_pairs(g["pos" + std::to_string(i)].list<double>(), 800 / 6371.0);
+        c.same("pair" + std::to_string(i), r.data(), r.size() * 2, "i4", g["pair" + std::to_string(i)]);
+    }
 }
 
 void test_num(Check& c) {

@@ -40,7 +40,7 @@ bool touch(const State& w, int64_t a, int64_t b);
 // 予定していたことを起こす（acts.cpp）
 void run_act(State& w, int64_t y, const Act& a);
 
-// ---- 国（nations.py）。段階3で移す ----
+// ---- 国（nations.py） ----
 namespace nations {
 struct Note {
     int64_t a = -1, b = -1, cell = -1;
@@ -75,6 +75,18 @@ void turn(State& w, int64_t s, int64_t what, int64_t y);
 void revolt(State& w, int64_t s, int64_t y);
 void collapse(State& w, int64_t s, int64_t y);
 void seize(State& w, int64_t i, int64_t j, int64_t a, int64_t b);
+// 1年の計算。step が、ほかの部品も順に呼ぶ
+void activate(State& w, int64_t y);
+void tally(State& w, int64_t y);
+void govern(State& w, int64_t y);
+void traits(State& w, int64_t y);
+void skirmish(State& w, int64_t y);
+void breakup(State& w, int64_t y);
+void tidy(State& w, int64_t y);
+void record(State& w, int64_t y);
+void moved(State& w);
+void step(State& w, int64_t y);
+std::unique_ptr<State> begin(const Store& in);                             // はじめの状態。入力は begin.cpp の頭に書いてある
 }
 
 // ---- 組A: 軍（armies.py） ----
@@ -118,9 +130,11 @@ namespace economy {
 void start(State& w, int64_t s, int64_t parent, const Ints& c);
 void year(State& w, int64_t y);
 std::vector<double> arms(const State& w);
+void skills(State& w, int64_t y);                                          // 技術から、軍の強さと収容力を求める
 }
 namespace folk {
 void year(State& w, int64_t y);
+void roots(State& w);                                                      // 言語ごとの、系統樹の根
 void blend(State& w, const Ints& c, const Ints& j, const std::vector<double>& m);
 void conquered(State& w, const Ints& c, int64_t to, const Ints& old, int64_t y, bool war);
 }

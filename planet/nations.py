@@ -552,7 +552,8 @@ class Nations:
                 if t >= 0:
                     self.civ[t] = self.civ[s]
                     self.rulers.dyn[t] = self.rulers.dyn[s]
-                    self.rulers.reign[self.rulers.row[t]][1] = int(self.rulers.dyn[s])
+                    if self.rulers.row[t] >= 0:                                       # マス2つまでの小国には、君主の記録がない
+                        self.rulers.reign[self.rulers.row[t]][1] = int(self.rulers.dyn[s])
                     self.wars.truce[s, t] = self.wars.truce[t, s] = 0
                     self.wars.begin(s, t, y, "内戦", self.cells_of(t))
 
@@ -586,7 +587,8 @@ class Nations:
                 t = self.split_off(s, part, y, cause + "の片", how=1 if same else 8, war=0.15)
                 if t >= 0 and (same or g.random() < 0.3):
                     self.rulers.dyn[t] = dyn
-                    self.rulers.reign[self.rulers.row[t]][1] = int(dyn)
+                    if self.rulers.row[t] >= 0:                                       # マス2つまでの小国には、君主の記録がない
+                        self.rulers.reign[self.rulers.row[t]][1] = int(dyn)
         self.leg[s] = max(self.leg[s] - 0.10, 0.05)
 
     def breakup(self, y):

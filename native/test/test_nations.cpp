@@ -97,6 +97,32 @@ void test_part(Check& c, const std::string& part_name, const Part::Run& run) {
     printf("    %s: 平均 %.3f ミリ秒（%.0f 回）\n", part_name.c_str(), ms / n, n);
 }
 
+// 地形などから作った、はじめの状態
+void test_begin(Check& c) {
+    for (auto& f : files("begin_")) {
+        Store g = load_store(f);
+        c.states(name_of(f), nations::begin(part(g, "in/"))->save(), part(g, "out/"), true);
+    }
+}
+
+// 始めから通しで計算した歴史。見本にある年の状態を、全部のビットまで比べる
+void test_history(Check& c) {
+    for (auto& f : files("history_")) {
+        Store g = load_store(f), all = part(g, "out/");
+        auto w = nations::begin(part(g, "in/"));
+        double ms = 0;
+        int y = 0;
+        for (auto i = all.begin(); i != all.end() && !c.bad; i = all.lower_bound(i->first.substr(0, 4) + "0")) {
+            const std::string year = i->first.substr(0, 4);
+            auto t = std::chrono::steady_clock::now();
+            for (; y <= std::stoi(year); y++) nations::step(*w, y);
+            ms += ms_since(t);
+            c.states(name_of(f) + " " + year + "年", w->save(), part(all, year + "/"), true);
+        }
+        printf("    %s: %d年まで、%.2f 秒\n", name_of(f).c_str(), y - 1, ms / 1000);
+    }
+}
+
 // 状態を読んで、そのまま書いて、元と同じか
 void test_state(Check& c) {
     for (auto& f : files("state_")) {

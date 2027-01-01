@@ -8,17 +8,22 @@ from __future__ import annotations
 import numpy as np
 
 
+def guess(pos):
+    """月ごとの気候の図がない時の、緯度だけで決めた気温と降水（12×点の数）。"""
+    lat = np.arcsin(np.clip(pos[:, 2], -1, 1))
+    m = np.cos((np.arange(12) - 0.7) / 12 * 2 * np.pi)[:, None]              # 1月の終わりが、北半球で一番寒い
+    return 28 - 42 * np.abs(np.sin(lat)) ** 1.6 - 16 * np.sin(lat) * m, np.full((12, len(pos)), 2.5) * (1 - 0.5 * np.sign(lat) * np.minimum(np.abs(lat) / 0.3, 1) * m)
+
+
 class Season:
     def __init__(self, W):
         self.W = W
         got = getattr(W.L, "season", None)
         if got is None:
-            lat = np.arcsin(np.clip(W.pos[:, 2], -1, 1))
-            m = np.cos((np.arange(12) - 0.7) / 12 * 2 * np.pi)[:, None]      # 1月の終わりが、北半球で一番寒い
-            T = 28 - 42 * np.abs(np.sin(lat)) ** 1.6 - 16 * np.sin(lat) * m
-            P = np.full((12, W.K), 2.5) * (1 - 0.5 * np.sign(lat) * np.minimum(np.abs(lat) / 0.3, 1) * m)
+            T, P = guess(W.pos)
         else:
             T, P = (np.asarray(a, float)[:, W.cell] for a in got)
+        T, P = np.asfortranarray(T), np.asfortranarray(P)                    # 12か月の平均で、数を足す順をそろえる（並びによって、最後の桁が変わる）
         self.T, self.P = T.astype(np.float32), P.astype(np.float32)
         ramp = lambda v, a, b: np.clip((v - a) / (b - a), 0, 1)
         snow = 1 - 0.65 * ramp(-T, -3, 6)                                    # 3℃から遅くなり、-6℃で3分の1
