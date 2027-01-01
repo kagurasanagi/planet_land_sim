@@ -1,4 +1,4 @@
-// GPU での計算（Direct3D 12 の計算シェーダー）。シェーダーは native/gpu/shaders/*.hlsl で、ビルドのときに変換して中に入れる
+// GPU での計算（Vulkan の計算シェーダー）。シェーダーは native/gpu/shaders/*.hlsl で、ビルドのときに変換して中に入れる
 #pragma once
 #include <cstdint>
 #include <memory>

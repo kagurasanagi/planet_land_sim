@@ -32,28 +32,32 @@ add_executable(core_test ${TESTS})
 target_link_libraries(core_test PRIVATE corelib)
 
 # ---- GPU ----
-# シェーダーを変換する道具（dxc）。Windows SDK のものは、版によって 64ビット整数の足しこみ（シェーダーモデル 6.6）を知らないので、決まった版を取ってくる
-set(DXC_DIR ${CMAKE_CURRENT_BINARY_DIR}/dxc)
-if(NOT EXISTS ${DXC_DIR}/build/native/bin/x64/dxc.exe)
-  file(DOWNLOAD https://www.nuget.org/api/v2/package/Microsoft.Direct3D.DXC/1.9.2602.24 ${DXC_DIR}/dxc.zip
-       EXPECTED_HASH SHA256=4e4cef12283f7875a3602b9f5dc04f153c77cfa216559f58881305f59f8f7e2f)
-  file(ARCHIVE_EXTRACT INPUT ${DXC_DIR}/dxc.zip DESTINATION ${DXC_DIR} PATTERNS "build/native/bin/x64/*" TOUCH)      # 中の日時が壊れているので、TOUCH で付け直す
+# Vulkan SDK から、ヘッダーと、シェーダーを SPIR-V に変換する道具（dxc）と、確かめる道具（spirv-val）を使う
+if(NOT DEFINED ENV{VULKAN_SDK})
+  message(FATAL_ERROR "Vulkan SDK がありません。https://vulkan.lunarg.com/ から入れてください")
 endif()
-set(DXC ${DXC_DIR}/build/native/bin/x64/dxc.exe)
+file(TO_CMAKE_PATH "$ENV{VULKAN_SDK}" VK)
+find_program(DXC_VK dxc PATHS ${VK}/Bin NO_DEFAULT_PATH REQUIRED)      # Windows SDK の dxc は SPIR-V を作れないので、使わない
+find_program(SPIRV_VAL spirv-val PATHS ${VK}/Bin NO_DEFAULT_PATH REQUIRED)
 
 # gpu/shaders/*.hlsl の「#ifdef k_名前」を1つずつ変換し、名前と中身の表 shaders.cpp を作る
 set(SH ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 file(MAKE_DIRECTORY ${SH})
 file(GLOB HLSL CONFIGURE_DEPENDS gpu/shaders/*.hlsl)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${HLSL})
-set(INCS "#include <cstddef>\nstruct Shader { const char* name; const unsigned char* code; size_t size; };\n")
+set(INCS "#include <cstddef>\n#include <cstdint>\nstruct Shader { const char* name; const uint32_t* code; size_t size; };\n")
 set(ROWS "")
 foreach(f ${HLSL})
   file(STRINGS ${f} defs REGEX "^#ifdef k_")
   foreach(d ${defs})
     string(REGEX REPLACE "^#ifdef (k_[a-z0-9_]+).*" "\\1" k ${d})
-    add_custom_command(OUTPUT ${SH}/${k}.h COMMAND ${DXC} -nologo -T cs_6_6 -E main -O3 -Gis -enable-16bit-types -HV 2021 -D ${k}=1 -Fh ${SH}/${k}.h -Vn sh_${k} ${f}
-                       DEPENDS ${f} ${CMAKE_CURRENT_SOURCE_DIR}/gpu/shaders/common.hlsli VERBATIM)
+    # 配列は番号のまま、数（PARAMS）は31番で受け取る。float3 などの並びは、間をあけずに詰める
+    set(VKARGS -nologo -spirv -fspv-target-env=vulkan1.2 -fvk-use-scalar-layout -fvk-b-shift 31 0 -T cs_6_6 -E main -O3 -HV 2021 -D ${k}=1)
+    add_custom_command(OUTPUT ${SH}/${k}.h
+      COMMAND ${DXC_VK} ${VKARGS} -Fo ${SH}/${k}.spv ${f}
+      COMMAND ${SPIRV_VAL} --target-env vulkan1.2 --scalar-block-layout ${SH}/${k}.spv
+      COMMAND ${CMAKE_COMMAND} -DIN=${SH}/${k}.spv -DOUT=${SH}/${k}.h -DNAME=sh_${k} -P ${CMAKE_CURRENT_SOURCE_DIR}/gpu/embed.cmake
+      DEPENDS ${f} ${CMAKE_CURRENT_SOURCE_DIR}/gpu/shaders/common.hlsli ${CMAKE_CURRENT_SOURCE_DIR}/gpu/embed.cmake VERBATIM)
     list(APPEND SHADERS ${SH}/${k}.h)
     string(APPEND INCS "#include \"${k}.h\"\n")
     string(APPEND ROWS "    {\"${k}\", sh_${k}, sizeof sh_${k}},\n")
@@ -62,6 +66,5 @@ endforeach()
 file(CONFIGURE OUTPUT ${SH}/shaders.cpp CONTENT "${INCS}extern const Shader SHADERS[] = {\n${ROWS}    {nullptr, nullptr, 0},\n};\n" @ONLY)
 
 add_library(coregpu STATIC gpu/gpu.cpp ${SH}/shaders.cpp ${SHADERS})
-target_include_directories(coregpu PUBLIC gpu PRIVATE ${SH})
-target_link_libraries(coregpu PUBLIC d3d12 dxgi)
+target_include_directories(coregpu PUBLIC gpu PRIVATE ${SH} ${VK}/Include)
 target_link_libraries(core_test PRIVATE coregpu)
