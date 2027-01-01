@@ -148,21 +148,30 @@ void lose(State& w, Host& h, double x) {
 }
 
 // ---- 動く ----
-Ints way(const State& w, const Host& h, int64_t goal) {
+// 国の席ごとの、軍が入れるか。1 自分の側と、同盟・主従の国、2 敵の国（占領しながら進む）、0 ほかの国、-1 敵の国（退くときは入れない）
+std::vector<int8_t> gate(const State& w, const Host& h, bool back) {
+    const int8_t* side = sides(w, h.w);
+    std::vector<int8_t> g(w.S);
+    for (int64_t o = 0; o < w.S; o++) g[o] = side[o] == h.side ? 1 : side[o] ? (back ? -1 : 2) : w.wars_ally[h.s * w.S + o] || w.wars_lord[o] == h.s || w.wars_lord[h.s] == o;
+    return g;
+}
+
+Ints way(const State& w, const Host& h, int64_t goal, bool back = false) {
     int32_t out[1024];                                                  // 調べるのは900マスまでなので、道はこれより短い
-    int n = armies::way(w, sides(w, h.w), (int)h.side, (int)h.c, (int)goal, 900, out);
+    int n = armies::way(w, gate(w, h, back).data(), (int)h.c, (int)goal, 900, out);
     return Ints(out, out + n);
 }
 
 void go(const State& w, Host& h, int64_t goal, int64_t mode = ADVANCE) {
-    if (goal != h.aim || h.path.empty()) h.path = goal != h.c ? way(w, h, goal) : Ints();
+    if (goal != h.aim || h.path.empty()) h.path = goal != h.c ? way(w, h, goal, mode == RETREAT) : Ints();
     h.aim = goal, h.mode = mode;
 }
 
 // 都のほうへ退く
 void back(const State& w, Host& h, size_t far) {
-    Ints p = way(w, h, w.cap[h.s]);
-    h.mode = p.empty() ? REST : RETREAT, h.aim = -1, h.prog = 0, h.left = 300, h.wary = 1;
+    Ints p = way(w, h, w.cap[h.s], true);
+    if (p.empty()) p = way(w, h, -1, true);
+    h.mode = p.empty() ? REST : RETREAT, h.aim = -1, h.prog = 0, h.left = 300, h.wary = 1, h.ring = 0;
     if (p.empty()) h.rest = 2;
     if (p.size() > far) p.resize(far);
     h.path = p;
@@ -234,15 +243,18 @@ void order(State& w, Host& h, const War& r, int64_t m) {
         double x = force(w, h) / std::max(force(w, *foe), 1.0);
         bool inside = of_side(w, h.w, holder(w, foe->c), h.side);       // 敵が自分の土地にいる
         bool busy = (h.mode == TAKE || h.mode == SIEGE) && !mine;       // 攻めている土地は、敵が近くに来ても、落とすまで離れない
-        if (!busy && x > 0.75 * std::exp(-0.25 * skill(w, h)[1]) * (1 + h.wary) && (inside || near < 300)) return go(w, h, foe->c);
-        if (x < 0.45 && near < 300) {
+        if (!busy && x > 0.75 * std::exp(-0.25 * skill(w, h)[1]) * (1 + h.wary) && (inside || near < 300)) {
+            go(w, h, foe->c);
+            if (!h.path.empty() || foe->c == h.c) return;                // 敵のいる所へ通れないときは、ほかのことをする
+        }
+        if (x < (mine ? 0.25 : 0.45) && near < 300) {
             if (mine && h.c == w.cap[h.s]) {
                 h.mode = GUARD, h.path.clear();
                 return;
             }
             return go(w, h, w.cap[h.s], RETREAT);
         }
-        if (h.wary > 0.1 && mine && near < 300) {                       // 退いてきた軍は、敵が去るか、兵がそろうまで動かない
+        if (mine && near < (x < 0.85 ? 450 : 300) && (x < 0.85 || h.wary > 0.1)) {      // 敵より弱い軍と、退いてきた軍は、敵が去るか、兵がそろうまで自分の土地を守る
             h.mode = GUARD, h.path.clear();
             return;
         }
@@ -252,8 +264,10 @@ void order(State& w, Host& h, const War& r, int64_t m) {
     int64_t c = target(w, h, r);
     if (c < 0)
         h.mode = GUARD, h.path.clear();
-    else
+    else {
         go(w, h, c);
+        if (h.path.empty()) h.mode = GUARD;
+    }
 }
 
 void march(State& w, Host& h, int64_t m) {
@@ -262,15 +276,20 @@ void march(State& w, Host& h, int64_t m) {
         return;
     }
     const Hosts& foes = host_side(w, h.w, 3 - h.side);
+    const auto open = gate(w, h, h.mode == RETREAT);
     h.left = std::min(h.left + 300 * (1 - 0.3 * h.tired), 700.0);
     while (!h.path.empty()) {
         int64_t j = h.path[0];
+        if (armies::shut(w, open.data(), h.c, j)) {                     // 道を決めたあとで、持ち主が変わった
+            h.path.clear();
+            break;
+        }
         double d = km(w, h.c, j), f = road(w, h.c, j), v = speed(w, m, j);      // 街道では速く進み、ぬかるみや雪にも妨げられにくい
         double need = d < NEAR_KM ? d * w.rough[j] * f / std::max(v + (1 - f) * (1 - v), 0.2) : 0.6 * d + 200;
         if (h.left < need) break;
         h.left -= need;
         h.c = j, h.path.erase(h.path.begin());
-        h.prog = 0;
+        h.prog = h.ring = 0;
         if (h.mode != ADVANCE) continue;
         bool met = of_side(w, h.w, holder(w, h.c), 3 - h.side);         // 敵の土地は、落としてから先へ進む
         for (auto& x : foes) met = met || km(w, h.c, x->c) < 60;
@@ -376,6 +395,9 @@ void muster(State& w, int64_t war, int64_t side, int64_t s, bool lead) {
     }
 }
 
+// 囲まれた都の蓄えが、何か月もつか。港のある都は、海からも運べる。荒れた土地では少ない
+static double stock(const State& w, int64_t c) { return w.armies_store * (w.port_[c] ? 2.0 : 1.0) * (1 - 0.5 * (double)w.eco_dmg[c]); }
+
 // いるマスが敵の土地なら、攻め落とす
 void take(State& w, Host& h, int64_t m) {
     if (is_in(h.mode, {RETREAT, REST, WINTER, GATHER}) || h.rest > 0) return;
@@ -393,6 +415,12 @@ void take(State& w, Host& h, int64_t m) {
     double need = w.armies_pace * (0.25 * w.eco_N[c] + 2500) * (1 + 0.5 * (double)w.def_[c] * (1 - 0.3 * w.eco_T[c * 12 + 10])) * (cap ? 4.0 : 1.0) * (0.6 + 0.6 * w.armies_home[o]) * (free ? 0.5 : 1) * (1 + 1.3 * mil[o]) / (1 + 1.3 * mil[h.s]) * F_DEF[w.form[o]] / F_ATT[w.form[h.s]];
     need *= 1 + 2 * total(inside, men_of) / std::max(h.men, 1.0);       // こもった軍が守る
     h.prog += h.men * (0.4 + 0.6 * h.sup) * (1 + 0.12 * skill(w, h)[1]) * std::max(speed(w, m, c), 0.35) / std::max(need, 1.0);
+    bool hungry = false;
+    if (cap) {                                                          // 兵糧攻め。蓄えが尽きると、都は数か月のうちに開く
+        h.ring += std::min(h.men / (0.02 * w.eco_N[c] + 1500), 1.0);
+        hungry = h.ring > stock(w, c);
+        if (hungry) h.prog += 0.2;
+    }
     if (!(h.prog >= 1)) return;
     w.wars_soon[m].push_back({c, h.s, o, war});
     double p = w.armies_fall_in * std::min(h.men / (0.10 * w.eco_N[c] + 1000), 1.0);      // 拠点が落ちると、守る軍のいないまわりの土地も従う
@@ -403,14 +431,14 @@ void take(State& w, Host& h, int64_t m) {
         for (auto& f : foes) held |= f->c == q && f->mode != RETREAT;
         if (!held && w.armies_rng.random() < p * (1 - 0.15 * std::min((double)w.def_[q], 3.0))) w.wars_soon[m].push_back({q, h.s, o, war});
     }
-    h.prog = 0, h.aim = -1, h.mode = ADVANCE;
+    h.prog = h.ring = 0, h.aim = -1, h.mode = ADVANCE;
     for (auto& f : inside) {                                            // 落ちた都から逃げる
         lose(w, *f, 0.5 * f->men);
         f->mor = 0.2, f->mode = REST, f->rest = 3;
     }
     h.men *= 0.97;                                                      // 守備に残す
     if (cap && w.n[o] >= 5) {
-        nations::event(w, w.y, "占領", {.a = h.s, .b = o, .cell = c, .hint = comma(h.men) + "人の軍が囲んだ"});
+        nations::event(w, w.y, "占領", {.a = h.s, .b = o, .cell = c, .hint = comma(h.men) + (hungry ? "人の軍が囲み、蓄えが尽きて開いた" : "人の軍が囲んだ")});
         w.wars_id.find(war)->bs += h.side == 1 ? 0.15 : -0.15;
     }
 }
@@ -421,14 +449,18 @@ void feed(State& w, Host& h, int64_t m) {
     bool mine = of_side(w, h.w, holder(w, c), h.side);
     double line = std::exp(-km(w, w.cap[s], c) * roads::cut(w, s, c) / w.wars_D[s]) * (w.port_[c] ? 1.25 : 1);
     if (mine) line = std::max(line, 0.65);
+    bool shut = false, hungry = false;                                  // 都にこもって、敵に囲まれているか。蓄えが尽きたか
+    if (mine && w.cap[holder(w, c)] == c)
+        for (auto& f : host_side(w, h.w, 3 - h.side))
+            if (f->c == c && f->mode != RETREAT && f->mode != GATHER) shut = true, hungry |= f->ring > stock(w, c);
     float& food = w.season_food[c];
     double N = std::max(w.eco_N[c], 1.0);
-    h.sup = clip(line + 0.12 * N * (double)food / std::max(h.men, 1.0), 0.05, 1);
+    h.sup = hungry ? 0.1 : clip(line + 0.12 * N * (double)food / std::max(h.men, 1.0), 0.05, 1);
     food = (float)std::max((double)food - (1.15 - std::min(line, 1.0)) * 2 * h.men / 12 / N, 0.0);
     if (!mine) w.eco_dmg[c] = std::min(w.eco_dmg[c] + 0.02f, 0.8f);
     lose(w, h, h.men * (0.008 + 0.06 * (1 - h.sup) + 0.012 * (1 - speed(w, m, c)) * !mine));
     double spare = w.wars_men[s] - w.armies_field[s];
-    if (h.men < h.full && h.sup > 0.55 && spare > 0.3 * w.wars_men[s]) {      // 国から兵を足す
+    if (!shut && h.men < h.full && h.sup > 0.55 && spare > 0.3 * w.wars_men[s]) {      // 国から兵を足す
         double add = std::min(0.06 * h.full, 0.2 * spare);
         h.men += add;
         w.armies_field[s] += add;
@@ -616,7 +648,11 @@ void contact(State& w, int64_t war, int64_t y, int64_t m) {
         }
         bool stuck = q->rest > 0 || q->mode == SIEGE;
         if (g.random() > (stuck ? 0.35 : 0.12)) {                       // 弱いほうは戦いを避ける
-            if (!stuck && q->mode != RETREAT) back(w, *q, 3);
+            if (stuck || q->mode == RETREAT) return;
+            if ((first ? eb : ea) < -0.8 || !of_side(w, war, holder(w, q->c), q->side))
+                back(w, *q, 3);
+            else                                                        // 自分の土地では、大きく劣るときだけ退く。それ以外は、その場で守りを固めてにらみ合う
+                q->mode = GUARD, q->path.clear(), q->wary = std::max(q->wary, 0.5);
             return;
         }
     }

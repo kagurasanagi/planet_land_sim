@@ -105,14 +105,14 @@ void test_way(Check& c) {
         Store g = load_store(f);
         State w(part(g, "in/"));
         std::vector<int32_t> out(w.K);
-        const Array &q = g["ask"], &p = g["path"];                  // 問い: 国の側の表の番号, 自分の側, 今のマス, 行き先, 道の長さ
+        const Array &q = g["ask"], &p = g["path"];                  // 問い: 入れる国の表の番号, 空き, 今のマス, 行き先, 道の長さ
         int64_t at = 0, total = 0;
         for (int64_t i = 0; i < q.shape[0]; i++) total += (int64_t)q.at(i * 5 + 4);
         if (total != p.size()) throw std::runtime_error("道の見本の長さが合わない");
         for (int64_t i = 0; i < q.shape[0]; i++) {
             auto v = [&](int k) { return (int)q.at(i * 5 + k); };
             auto t = std::chrono::steady_clock::now();
-            int n = armies::way(w, g["side"].as<int8_t>() + v(0) * w.S, v(1), v(2), v(3), 900, out.data());
+            int n = armies::way(w, g["gate"].as<int8_t>() + v(0) * w.S, v(2), v(3), 900, out.data());
             ms += ms_since(t), asked++;
             std::string name = name_of(f) + " " + std::to_string(i) + "本目";
             c.number(name + " の長さ", n, v(4), 0);

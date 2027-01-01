@@ -180,7 +180,7 @@ std::string App::status() {
 Shot App::now() {
     Shot s;
     s.ch = ch; s.pos = pos[ch]; s.layer = layerOf[ch]; s.cam = cam; s.look = look; s.time = time - still;
-    s.look.fade = clampf(NATION_FADE * speed, 0.15f, NATION_FADE);              // ゆっくり送るときは、色も早く替える
+    s.look.fade = clampf(0.3f * NATION_FADE * speed, 0.04f, NATION_FADE);       // 再生中はおよそ0.1秒、ゆっくり送るときも半月で替わる
     return s;
 }
 
@@ -480,7 +480,7 @@ void App::buildLabels() {
         for (auto& h : f["hist"].arr) labels.back().was.push_back({h[0].f(), h[1].s()});
     }
     for (auto& c : w["countries"].arr) if (c) labels.push_back({fromLonLat(c["x"].f(), c["y"].f()), c["kana"].s() + c["kind"].s(), 2, std::sqrt(c["area"].f()) / 6371, 20 + c["area"].f() / 1e6f});
-    for (auto& c : w["cities"].arr) labels.push_back({fromLonLat(c["lon"].f(), c["lat"].f()), c["kana"].s(), 3, 0, (c["capital"] ? 4.0f : 0.0f) + c["pop"].f() / 1e5f, 0, {}, c["at"] ? (int)c["at"].n() : -1});
+    for (auto& c : w["cities"].arr) labels.push_back({fromLonLat(c["lon"].f(), c["lat"].f()), c["capital"] && c["country"].n(-1) >= 0 && c["country"].n() < w["countries"].arr.size() ? Story::seatName(w["countries"].arr[(size_t)c["country"].n()]["kind"].s(), c["kana"].s()) : c["kana"].s(), 3, 0, (c["capital"] ? 4.0f : 0.0f) + c["pop"].f() / 1e5f, 0, {}, c["at"] ? (int)c["at"].n() : -1});
     std::stable_sort(labels.begin(), labels.end(), [](auto& a, auto& b) { return a.pri > b.pri; });
     dated = false;
 }
@@ -542,7 +542,7 @@ void App::regions(const Shot& s) {
         live.push_back({at, t, layer != COUNTRY ? 4 : 2, size, 20 + x.n * 0.01245f, 1e9f});
         if (layer == COUNTRY && x.n >= 5) {
             int c = S.capitalAt(u, y);
-            if (c >= 0 && c < (int)S.spot.size()) live.push_back({S.spot[c], S.town(c, y), 3, 0, 4 + std::fmin(x.n / 40.0f, 6.0f), 1e9f});
+            if (c >= 0 && c < (int)S.spot.size()) live.push_back({S.spot[c], S.seat(u, y), 3, 0, 4 + std::fmin(x.n / 40.0f, 6.0f), 1e9f});
         }
     }
     if (layer != COUNTRY) { familyNow.assign(fam.begin(), fam.end()); std::sort(familyNow.begin(), familyNow.end(), [](auto& a, auto& b) { return a.second > b.second; }); }

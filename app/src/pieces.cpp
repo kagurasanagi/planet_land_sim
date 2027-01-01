@@ -92,7 +92,7 @@ void App::gather(const Shot& s) {
     for (int i = 0; i < S.hosts; i++) if (S.hs_from[i] <= T && T <= S.hs_to[i]) liveHosts.push_back(i);
 }
 
-// 軍の通った敵の土地は、占領が終わる前でも、その軍の国の色にする。離れると、1年かけてもとの色に戻る
+// 軍の通った敵の土地は、占領が終わる前でも、その軍の国の色にする。離れると、3か月でもとの色に戻る
 void App::tread(const Shot& s) {
     R.natMarch.clear();
     if (!S.ready || !S.hosts || !s.look.held) return;
@@ -108,9 +108,9 @@ void App::tread(const Shot& s) {
         for (int e = j; e >= r.a;) {
             int f = e; while (f > r.a && S.ar_cell[S.trackRow(f - 1)] == S.ar_cell[S.trackRow(e)]) f--;      // f〜e: 同じマスにいた行
             const float gone = e == j ? 0 : now - S.ar_t[S.trackRow(e + 1)];
-            if (gone > 12) break;
+            if (gone > 3) break;
             bool held = false, siege = false; for (int q = f; q <= e; q++) { const int o = S.ar_mode[S.trackRow(q)]; held |= o != 6; siege |= o == 3; }      // 退却で通っただけの所と、落ちていない町は塗らない
-            if (held && !siege) R.natMarch.push_back({S.ar_cell[S.trackRow(e)], S.hs_state[i], std::fmin(ease((now - S.ar_t[S.trackRow(f)]) * 3), 1 - gone / 12), foes});
+            if (held && !siege) R.natMarch.push_back({S.ar_cell[S.trackRow(e)], S.hs_state[i], std::fmin(ease((now - S.ar_t[S.trackRow(f)]) * 3), 1 - gone / 3), foes});
             e = f - 1;
         }
     }
@@ -122,7 +122,7 @@ int App::fought(const Piece& m, int T) const {
         if (S.bt_t[b] > T || S.bt_t[b] <= T - 3 || S.bt_t[b] < best || S.bt_win[b] < 0) continue;
         const int u = S.hs_state[m.i], c = S.bt_cell[b], side = S.bt_a[b] == u ? 0 : S.bt_b[b] == u ? 1 : -1;
         if (side < 0 || c < 0 || c >= (int)S.spot.size() || length(S.spot[c] - m.d) > 0.09f) continue;      // 約570km より遠い軍は、別の軍
-        best = S.bt_t[b]; out = S.bt_win[b] == side ? 1 : -1;
+        best = S.bt_t[b]; out = S.bt_win[b] == side ? b + 1 : -b - 1;
     }
     return out;
 }
@@ -317,10 +317,10 @@ void App::muster(const Shot& s, View& v, int h, float k) {
         }
 
         if (m.camp < 0) { const auto [up, r] = stand(d, m.face, m.z, m.mode, body, dull); pieces.push_back({m.i, m.a, m.mode, m.own, d, up, r, m.men}); continue; }
-        // ---- 包囲 ---- 囲む軍の数に合わせて4〜8個を、町を向けて並べる。真ん中に城壁を置く
+        // ---- 包囲 ---- 4個を、町を向けて並べる。真ん中に城壁を置く
         const Camp& c = camps[m.camp];
         if (&m != &units[c.lead]) continue;
-        const Spot q(d, v); const float px = pixel(q.o); const int n = std::max(c.men < 10000 ? 4 : c.men < 30000 ? 6 : 8, (int)c.out.size());
+        const Spot q(d, v); const float px = pixel(q.o); const int n = 4;
         const float ring = c.z * px * std::fmax(2.5f, 0.38f * n + 0.3f) * mixf(0.45f, 1, c.open); float up = 0, sum = 0; size_t who = 0;
         for (int e = 0; e < n; e++) {
             while (who + 1 < c.out.size() && (e + 0.5f) / n * c.men > sum + units[c.out[who]].men) sum += units[c.out[who++]].men;      // 兵の数に合わせて、国ごとに受け持つ

@@ -195,7 +195,8 @@ struct Host {                                          // 遠征軍
     Ints seen;                                         // 最後に記録した (マス, すること)。まだなら空
     int64_t last = -99;
     double wary = 0;                                   // 用心。退くと1になり、少しずつ薄れる。高いほど、はっきり優勢でなければ打って出ない
-    EACH { X(id) X(s) X(w) X(side) X(c) X(men) X(full) X(gen) X(gid) X(king) X(mor) X(tired) X(sup) X(mode) X(path) X(aim) X(prog) X(allies) X(rest) X(left) X(seen) X(last) X(wary) }
+    double ring = 0;                                   // いまの都を囲んでいる月数。兵が少なく、囲みきれない月は、1より少なく数える
+    EACH { X(id) X(s) X(w) X(side) X(c) X(men) X(full) X(gen) X(gid) X(king) X(mor) X(tired) X(sup) X(mode) X(path) X(aim) X(prog) X(allies) X(rest) X(left) X(seen) X(last) X(wary) X(ring) }
 };
 struct Mine {                                          // 戦争ごとの、軍の番号と会戦の番号
     Ints a, b;

@@ -100,8 +100,9 @@ std::string tell(const State& w, int64_t k);
 void turned(State& w, int64_t s, int64_t lead, int64_t war, int64_t k);
 void slain(State& w, int64_t s, int64_t u, int64_t row, int64_t k);
 void desert(State& w, int64_t t, int64_t l, int64_t k);
-// 軍の道（A*）。side: 国の席ごとの、戦争の側。out に入るマスの数を返す
-int way(const State& w, const int8_t* side, int mine, int from, int goal, int most, int32_t* out);
+// 軍の道（A*）。gate: 国の席ごとの、軍が入れるか（planet/armies.py の gate）。goal が -1 なら、入れる国の一番近いマスへ。out に入るマスの数を返す
+int way(const State& w, const int8_t* gate, int from, int goal, int most, int32_t* out);
+bool shut(const State& w, const int8_t* gate, int64_t c, int64_t j);      // マス c からとなりの j へ入れないか
 }
 
 // ---- 組B: 外交と戦争（wars.py） ----

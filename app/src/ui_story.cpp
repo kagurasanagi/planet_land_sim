@@ -175,7 +175,7 @@ void App::statePanel() {
     }
     if (int c = S.capitalAt(u, y); c >= 0) {
         int t = S.townRow(c, y);
-        row("首都", t < 0 ? "—" : std::string(S.text(S.tw_text[t])) + (S.tw_mean[t] ? "「" + std::string(S.text(S.tw_mean[t])) + "」" : ""));
+        row("首都", t < 0 ? "—" : S.seat(u, y) + (S.tw_mean[t] ? "「" + std::string(S.text(S.tw_mean[t])) + "」" : ""));
     }
     const int e = g >= 0 && S.rg_folk[g] >= 0 ? S.rg_folk[g] : folk;
     if (e >= 0 && e < S.folks) {
@@ -301,7 +301,7 @@ void App::statePanel() {
         if (Selectable("##w", war == w)) openWar(w);
         tip(fmt("%s　%d年間\n%s\n会戦 %d回", S.wr_a[w] == u ? "攻めた戦争" : "守った戦争", (S.wr_to[w] < 0 ? S.end : S.wr_to[w]) - S.wr_from[w], S.wr_goal[w] >= 0 && S.wr_goal[w] < (int)S.goals.size() ? S.goals[S.wr_goal[w]].c_str() : "", (int)n));
         SetCursorPos(p); TextColored(SUB, "%s", S.ago(S.wr_from[w]).c_str()); SetCursorPos({p.x + 76 * K, p.y}); TextUnformatted(S.full(o, S.wr_from[w]).c_str());
-        const char* r = S.wr_to[w] < 0 ? "続く" : v >= 20 ? "勝ち" : v <= -20 ? "負け" : "—"; SetCursorPos({p.x + GetContentRegionAvail().x - CalcTextSize(r).x, p.y}); TextColored(v >= 20 ? GOOD : v <= -20 ? BAD : SUB, "%s", r);
+        const char* r = S.wr_to[w] < 0 ? "続く" : std::abs(v) >= 20 ? S.warGrade(w, S.wr_a[w] == u ? 1 : 2) : "—"; SetCursorPos({p.x + GetContentRegionAvail().x - CalcTextSize(r).x, p.y}); TextColored(v >= 20 ? GOOD : v <= -20 ? BAD : SUB, "%s", r);
         PopID();
     }
     if (!S.battlesOf(u).empty() && CollapsingHeader(fmt("会戦（%d件）###fights", (int)S.battlesOf(u).size()).c_str())) for (int b : S.battlesOf(u)) {
@@ -310,7 +310,7 @@ void App::statePanel() {
         if (Selectable("##b", battle == b)) openBattle(b);
         tip(S.full(S.bt_a[b], S.bt_t[b] / 12) + fmt(" %s人\n", manText(S.bt_na[b]).c_str()) + S.full(S.bt_b[b], S.bt_t[b] / 12) + fmt(" %s人", manText(S.bt_nb[b]).c_str()));
         SetCursorPos(p); TextColored(SUB, "%s", S.ago(S.bt_t[b] / 12).c_str()); SetCursorPos({p.x + 76 * K, p.y}); TextUnformatted(S.text(S.bt_name[b]));
-        const char* r = win > 0 ? "勝ち" : win < 0 ? "負け" : "引き分け"; SetCursorPos({p.x + GetContentRegionAvail().x - CalcTextSize(r).x, p.y}); TextColored(win > 0 ? GOOD : win < 0 ? BAD : SUB, "%s", r);
+        const char* r = S.battleGrade(b, a ? 0 : 1); SetCursorPos({p.x + GetContentRegionAvail().x - CalcTextSize(r).x, p.y}); TextColored(win > 0 ? GOOD : win < 0 ? BAD : SUB, "%s", r);
         PopID();
     }
     // 同じ名を使った国
@@ -349,11 +349,11 @@ void App::statePanel() {
         int a = S.townFirst(c), b = S.townFirst(c + 1);
         if (tab == 3) SetNextItemOpen(true);
         if (b - a > 1 && CollapsingHeader("首都の地名の変遷")) for (int j = a; j < b; j++) {
-            static const char* HOW[] = {"最初の名", "発音の変化", "意味の翻訳", "新しい命名"};
+            static const char* HOW[] = {"最初の名", "発音の変化", "意味の翻訳", "新しい命名", "大きな町になって改名"};
             std::string t = S.text(S.tw_text[j]);
             if (S.tw_mean[j]) t += "「" + std::string(S.text(S.tw_mean[j])) + "」";
             TextColored(SUB, "%s", j == a ? "はじめ" : S.ago(S.tw_y[j]).c_str()); SameLine(84 * K); TextUnformatted(t.c_str());
-            tip(HOW[std::min(std::max((int)S.tw_how[j], 0), 3)]);
+            tip(HOW[std::min(std::max((int)S.tw_how[j], 0), 4)]);
         }
     }
     if (tab == 3) SetNextItemOpen(true);

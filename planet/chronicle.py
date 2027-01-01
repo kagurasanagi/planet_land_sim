@@ -88,6 +88,10 @@ class Chronicle:
             self.say = nouns.words(SAY)
         self.N = (nouns.NounNamer if self.plain else Namer)(self.tongues, self.seed)
         self.town_used, self._town = set(), {}
+        self.seat = {}                                                         # マス → はじめて国の都になった年
+        for _, y, c in st.caps_log:
+            k = int(st.back[c])
+            self.seat[k] = min(int(y), self.seat.get(k, int(y)))
         self.kind = np.where(st.coast, "港", np.where(st.river, "川", np.where((st.L.relief[st.cell] > 260) | (st.L.elev[st.cell] > 1500), "山", "野")))
         self.folk_names()
         self.faith_names()
@@ -139,8 +143,25 @@ class Chronicle:
                 n = self.N.town(t, g, str(self.kind[k]), self.town_used)
                 self.town_used.add(n.text)
                 return n
-            self._town[k] = self.N.history(self.line(k), make, STAY["大都市" if big else "町"], g)
+            h = self.N.history(self.line(k), make, STAY["大都市" if big else "町"], g)
+            since = self.seat.get(k, h[0][0] if big else None)                 # 「あわび村」は、都になると「あわび」になる。最後に10万人をこえる町は、はじめから「村」を付けない
+            self._town[k] = h if since is None else self.grow(h, since)
         return self._town[k]
+
+    def grow(self, h, since):
+        """名の履歴 h を、since 年から、大きな町の名にする。"""
+        out = []
+        for i, (y, n, how) in enumerate(h):
+            if (h[i + 1][0] if i + 1 < len(h) else 1 << 30) <= since:
+                out.append((y, n, how))
+                continue
+            x = self.N.grown(n, self.town_used)
+            self.town_used.add(x.text)
+            if y < since and x.text != n.text:
+                out += [(y, n, how), (since, x, 4)]
+            elif not out or out[-1][1].text != x.text:
+                out.append((y, x, how))
+        return out
 
     def town_at(self, k, y):
         h = self.town(k)
@@ -617,7 +638,7 @@ class Chronicle:
         tongues = [dict(name=x.name, family=int(f), kind=x.kind, seat=x.seat, up=ti.get(int(self.tree.par[t]), -1), age=round(float(self.tree.age[t])), speakers=round(float(self.speak[t])),
                         words=" ".join(f"{c}={kana_of(x, c)}" for c in "山川海水日人" if c in x.words)) for t, x, f in ((t, self.tongues[t], f) for t, f in zip(ids, fam))]
         meta = dict(start=st.start, end=self.end, tongues=tongues, families=[(self.family.get(r) or self.tongues[max(fams[r], key=lambda t: self.speak[t])].name[:-1]) + "語族" for r in fo],
-                    says=list(self.say.values()), people=nouns.PEOPLE if self.plain else "人", kinds=SAYS, forms=[SUFFIX[i] for i in range(len(FORMS))], titles=[TITLE[i] for i in range(len(FORMS))], queens=[QUEEN.get(i, TITLE[i]) for i in range(len(FORMS))],
+                    says=list(self.say.values()), seats=1, people=nouns.PEOPLE if self.plain else "人", kinds=SAYS, forms=[SUFFIX[i] for i in range(len(FORMS))], titles=[TITLE[i] for i in range(len(FORMS))], queens=[QUEEN.get(i, TITLE[i]) for i in range(len(FORMS))],
                     roles=ROLE, leaves=OUT, modes=MODE, battles=TYPE, skies=SKY, lands=LAND, goods=RES, stance=STANCE, goals=CB, pacts=PACT, creeds=CREED, hows=HOW, exits=EXIT, strings=len(S.all))
         A["text"] = np.frombuffer("\n".join(S.all).encode("utf8"), np.uint8)
         return meta, A

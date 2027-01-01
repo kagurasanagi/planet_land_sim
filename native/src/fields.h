@@ -303,6 +303,7 @@
     F(double, roads_share, "roads.share")       \
     F(double, armies_fall_in, "armies.fall_in") \
     F(double, armies_pace, "armies.pace")       \
+    F(double, armies_store, "armies.store")     \
     F(int64_t, cause_at, "cause.at")            \
     /* 調整できる率 */                                \
     F(double, par_attack, "par.attack")         \

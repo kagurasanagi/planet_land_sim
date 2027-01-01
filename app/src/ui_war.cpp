@@ -38,7 +38,7 @@ void App::drawArmies(ImDrawList* d, const Shot& s, const View& v, int w, int h, 
         ImVec2 z = font->CalcTextSizeA(r * 1.35f, FLT_MAX, 0, "⚔");
         text(d, font, r * 1.35f, {q.x - z.x / 2, q.y - z.y / 2}, c, "⚔");
         hot.push_back({q.x, q.y, r + 4 * k, b}); icons.push_back({q.x - r, q.y - r, q.x + r, q.y + r});
-        if (dist < 1.3f || on || war >= 0) { std::string t = S.text(S.bt_name[b]); t += won ? "\n" + S.full(won, S.bt_t[b] / 12) + "の勝ち" : "\n引き分け"; float fs = 13 * k; const ImVec2 tz = font->CalcTextSizeA(fs, FLT_MAX, 0, t.c_str()); ImVec2 p; bool ok = false;
+        if (dist < 1.3f || on || war >= 0) { std::string t = S.text(S.bt_name[b]); t += won ? "\n" + S.full(won, S.bt_t[b] / 12) + "の" + S.battleGrade(b, S.bt_win[b]) : "\n引き分け"; float fs = 13 * k; const ImVec2 tz = font->CalcTextSizeA(fs, FLT_MAX, 0, t.c_str()); ImVec2 p; bool ok = false;
             for (ImVec2 o : {ImVec2{q.x + r + 4 * k, q.y - tz.y / 2}, {q.x - r - 4 * k - tz.x, q.y - tz.y / 2}, {q.x - tz.x / 2, q.y + r + 3 * k}, {q.x - tz.x / 2, q.y - r - 3 * k - tz.y}, {q.x - tz.x / 2, q.y + r + 28 * k}, {q.x - tz.x / 2, q.y - r - 28 * k - tz.y}, {q.x + r + 30 * k, q.y + 24 * k}, {q.x + r + 30 * k, q.y - 24 * k - tz.y}, {q.x - tz.x / 2, q.y + r + 52 * k}, {q.x - tz.x / 2, q.y - r - 52 * k - tz.y}}) if (!ok && room(o, tz)) { p = o; ok = true; }
             if (ok) text(d, font, fs, p, IM_COL32(255, 232, 170, (int)(255 * al)), t); }
     };
@@ -63,8 +63,9 @@ void App::drawArmies(ImDrawList* d, const Shot& s, const View& v, int w, int h, 
     }
     for (const Piece& m : pieces) if (const int f = m.shut ? 0 : fought(m, T)) {            // 会戦のあとの3か月は、勝った軍と負けた軍に印を付ける
         float x, y; if ((!m.own && dist > 2.5f) || !project(m.d, m.up, x, y)) continue;
-        const float r = clampf(m.r * 0.5f, 7 * k, 12 * k), fs = r * 1.45f; const ImVec2 q{x + m.r * 0.78f, y - m.r * 0.78f}; const char* t = f > 0 ? "勝" : "敗"; const ImVec2 z = bold->CalcTextSizeA(fs, FLT_MAX, 0, t);
-        d->AddCircleFilled(q, r, f > 0 ? IM_COL32(255, 206, 72, 255) : IM_COL32(52, 56, 66, 255)); d->AddCircle(q, r, f > 0 ? IM_COL32(92, 58, 8, 255) : IM_COL32(206, 212, 222, 255), 0, 1.4f * k);
+        const int b = std::abs(f) - 1; const float fs = clampf(m.r * 0.6f, 10.5f * k, 15 * k); const char* t = S.battleGrade(b, f > 0 ? S.bt_win[b] : 1 - S.bt_win[b]); const ImVec2 z = bold->CalcTextSizeA(fs, FLT_MAX, 0, t);
+        const ImVec2 q{x + m.r * 0.6f + z.x / 2, y - m.r * 0.78f - z.y * 0.3f}, lo{q.x - z.x / 2 - 4 * k, q.y - z.y / 2 - k}, hi{q.x + z.x / 2 + 4 * k, q.y + z.y / 2 + k}; icons.push_back({lo.x, lo.y, hi.x, hi.y}); if (plan) blocks.push_back({lo.x, lo.y, hi.x, hi.y});
+        d->AddRectFilled(lo, hi, f > 0 ? IM_COL32(255, 206, 72, 255) : IM_COL32(52, 56, 66, 255), 4 * k); d->AddRect(lo, hi, f > 0 ? IM_COL32(92, 58, 8, 255) : IM_COL32(206, 212, 222, 255), 4 * k, 0, 1.4f * k);
         d->AddText(bold, fs, {q.x - z.x / 2, q.y - z.y / 2}, f > 0 ? IM_COL32(64, 38, 4, 255) : IM_COL32(236, 240, 246, 255), t);
     }
     for (const Tag& g : tags) {                                               // 率いる人と人数。下、上、右、左の順に、空いた所へ
@@ -135,7 +136,7 @@ static void field(App& A, ImDrawList* d, ImVec2 p, ImVec2 z, int b, float u, flo
         }
     }
     if (win >= 0 && end > 0.7f) for (int s = 0; s < 2; s++) {                  // 終わりに、勝ち負けを重ねる
-        const int al = (int)(255 * clampf((end - 0.7f) / 0.2f, 0, 1)); const char* t = s == win ? "勝ち" : "負け"; const float fs = 22 * k; const ImVec2 q = A.bold->CalcTextSizeA(fs, FLT_MAX, 0, t);
+        const int al = (int)(255 * clampf((end - 0.7f) / 0.2f, 0, 1)); const char* t = S.battleGrade(b, s); const float fs = 22 * k; const ImVec2 q = A.bold->CalcTextSizeA(fs, FLT_MAX, 0, t);
         text(d, A.bold, fs, {p.x + z.x - q.x - 10 * k, s ? p.y + 8 * k : p.y + z.y - q.y - 8 * k}, s == win ? IM_COL32(255, 214, 100, al) : IM_COL32(196, 202, 212, al), t);
     }
     d->PopClipRect();
@@ -158,7 +159,7 @@ void App::battleWindow() {
         for (int s = 0; s < 2; s++) {
             const int u = s ? S.bt_b[b] : S.bt_a[b], men = s ? S.bt_nb[b] : S.bt_na[b], lost = s ? S.bt_lb[b] : S.bt_la[b], g = s ? S.bt_gb[b] : S.bt_ga[b], kg = s ? S.bt_kb[b] : S.bt_ka[b], fate = s ? S.bt_db[b] : S.bt_da[b];
             PushFont(bold, 16); TextColored(ColorConvertU32ToFloat4(sideColor(S, S.bt_war[b], u)), "%s", s ? "▲" : "▼"); SameLine(0, 5 * K); TextUnformatted(S.full(u, S.bt_t[b] / 12).c_str()); PopFont();
-            SameLine(0, 8 * K); TextColored(S.bt_win[b] == s ? ImVec4{1, 0.85f, 0.45f, 1} : SUB, "%s", S.bt_win[b] < 0 ? "引き分け" : S.bt_win[b] == s ? "勝ち" : "負け");
+            SameLine(0, 8 * K); TextColored(S.bt_win[b] == s ? ImVec4{1, 0.85f, 0.45f, 1} : SUB, "%s", S.battleGrade(b, s));
             if (std::string t = S.general(g); !t.empty()) TextColored(BRIGHT, "率いた人 %s", t.c_str());
             if (kg >= 0 && g != -2 - kg) TextColored(BRIGHT, "同行 %s", S.general(-2 - kg).c_str());
             TextColored(SUB, "%s", fmt("%s人（騎兵 %d%%、同盟軍 %d%%）", manText(men).c_str(), s ? S.bt_cb[b] : S.bt_ca[b], s ? S.bt_ob[b] : S.bt_oa[b]).c_str());
@@ -226,7 +227,7 @@ void App::warWindow() {
         Spacing(); Separator();
         if (S.wr_to[w] >= 0 && pos[CH_NATION] * 12 >= t1) {
             const int v = S.wr_score[w], win = v >= 20 ? 1 : v <= -20 ? 2 : 0;
-            PushFont(bold, 17); if (win) TextColored({1, 0.85f, 0.45f, 1}, "%s", fold("結果: " + S.full(win == 1 ? a : b, y1) + "（" + (win == 1 ? "攻めた側" : "守った側") + "）の勝ち", GetContentRegionAvail().x).c_str()); else TextColored(BRIGHT, "結果: 勝ち負けなし"); PopFont();
+            PushFont(bold, 17); if (win) TextColored({1, 0.85f, 0.45f, 1}, "%s", fold("結果: " + S.full(win == 1 ? a : b, y1) + "（" + (win == 1 ? "攻めた側" : "守った側") + "）の" + S.warGrade(w, win), GetContentRegionAvail().x).c_str()); else TextColored(BRIGHT, "結果: 勝ち負けなし"); PopFont();
         } else {
             const int lead = won[1] * 2 + land[1] - won[2] * 2 - land[2];
             PushFont(bold, 15); TextColored(lead ? ColorConvertU32ToFloat4(lead > 0 ? RED : BLUE) : BRIGHT, "%s", lead > 0 ? "いまは、攻めた側が優勢" : lead < 0 ? "いまは、守った側が優勢" : "いまは、互角"); PopFont();

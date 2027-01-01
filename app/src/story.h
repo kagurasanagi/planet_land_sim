@@ -53,6 +53,7 @@ public:
     const int32_t *ps_faith = nullptr, *ps_from, *ps_to, *ps_cell, *ps_kind, *ft_pope = nullptr;                                       // 教皇の座
     const int16_t* pl_temp = nullptr; const uint16_t *pl_rain = nullptr, *pl_sea = nullptr; const uint8_t *pl_res = nullptr, *pl_reap = nullptr;      // マスごとの、月の気温（0.1℃）と雨（mm）、海までの距離（km）、採れるもの、収穫の月
     int men = 0, reigns = 0, hosts = 0, tracks = 0, battles = 0, guardSteps = 0, heldRows = 0, units = 0, unitSteps = 0, seats = 0;
+    bool crowned = false;                                                 // 都になった町の名から「村」などを取ってあるか
     bool months = false;                                                  // 月の記録があるか
     std::vector<std::string> roles, leaves, modes, battleKinds, skies, lands, goods;
     std::vector<uint8_t> level;                                           // 出来事の大きさ。2: とくに大きい（50年に6件）、1: 大きい（20年に24件）、0: そのほか
@@ -92,6 +93,10 @@ public:
     const char* town(int cell, int y) const { int k = townRow(cell, y); return k < 0 ? "" : text(tw_text[k]); }
     bool alive(int u, int y) const { return u > 0 && u <= count && st_born[u - 1] <= y && (st_died[u - 1] < 0 || y < st_died[u - 1]); }
     std::string full(int u, int y) const;                                 // 〇〇王国
+    std::string seat(int u, int y) const;                                 // 都の呼び名。王都〇〇、帝都〇〇…
+    static std::string seatName(const std::string& kind, const std::string& town);      // kind: 国の種類（王国、帝国…）
+    const char* battleGrade(int b, int side) const;                       // 会戦の勝ち負けの大きさ。side: 0 bt_a の側、1 bt_b の側
+    const char* warGrade(int w, int side) const;                          // 戦争の勝ち負けの大きさ。side: 1 攻めた側、2 守った側
     std::string title(int rg, int form = -1) const;                                      // 国王・女王・皇帝…
     std::string say(int ev) const;                                        // 出来事の文
     std::string ago(int y) const;                                         // 〇年前

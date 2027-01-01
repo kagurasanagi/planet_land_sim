@@ -3,6 +3,7 @@
 国の兵は、都の守り、国境の守備、遠征軍に分かれる。遠征軍は大きな戦争のあいだだけ集められ、いるマスと率いる人を持つ。
   動く    1か月に約300km（1日10km。荷車を連れた軍の、休みを入れた平均）。地形、季節、海で遅くなり、街道で速くなる
   食べる  都からの荷と、その土地の蓄えで養う。足りない分だけ、病気と逃亡で減る
+  通る    自分の国、味方と同盟国、主君と臣下の国、どの国のものでもない土地だけを通れる。敵の土地は、1マスずつ占領しながら進む。ほかの国の土地には入れない
   落とす  敵の土地を1マスずつ占領する。都は時間がかかる
   戦う    敵の軍と隣り合うと、両軍の見積もりから会戦になるかを決め、6つの段階に分けて計算する
 会戦の種類（包囲、待ち伏せ、奇襲）は、地形、天気、軍の分かれ方、両軍の将軍の能力がそろったときに起きる。勝ち負けを先に決めることはない。
@@ -33,12 +34,13 @@ TYPE = ["野戦", "包囲", "待ち伏せ", "奇襲", "城下の戦い"]
 FIELD, ROUND, AMBUSH, RAID, RELIEF = range(5)
 SKY = ["晴れ", "くもり", "雨", "霧", "雪"]
 LAND = ["平地", "丘", "山", "湿地", "川岸"]
+COST = {0: 3.0, 1: 1.0, 2: 2.5}                                           # 道を探すときの、国ごとの通りにくさ。敵の土地は、占領に時間がかかる
 NEAR = 190.0                                                             # 隣のマスまでの距離の上限 km
 
 
 class Host:
     """遠征軍。"""
-    __slots__ = ("id", "s", "w", "side", "c", "men", "full", "gen", "gid", "king", "mor", "tired", "sup", "mode", "path", "aim", "prog", "allies", "rest", "left", "seen", "last", "wary")
+    __slots__ = ("id", "s", "w", "side", "c", "men", "full", "gen", "gid", "king", "mor", "tired", "sup", "mode", "path", "aim", "prog", "allies", "rest", "left", "seen", "last", "wary", "ring")
 
     def __init__(self, i, s, w, side, c, men):
         self.id, self.s, self.w, self.side, self.c, self.men, self.full = i, s, w, side, c, men, men
@@ -46,6 +48,7 @@ class Host:
         self.mor, self.tired, self.sup, self.mode = 1.0, 0.0, 1.0, GATHER
         self.path, self.aim, self.prog, self.allies, self.rest, self.left, self.seen, self.last = [], -1, 0.0, [], 1, 0.0, None, -99
         self.wary = 0.0                                                  # 用心。退くと1になり、少しずつ薄れる。高いほど、はっきり優勢でなければ打って出ない
+        self.ring = 0.0                                                  # いまの都を囲んでいる月数。兵が少なく、囲みきれない月は、1より少なく数える
 
 
 def clip(x, a, b):
@@ -72,7 +75,8 @@ class Armies:
         self.hosts, self.track, self.battles, self.guards = [], [], [], []      # 記録
         self.after = []                                                  # 会戦のあとに起こすこと（acts.py の番号と引数）
         self.fall_in = W.par.get("fall_in", 0.7)                            # 拠点が落ちたとき、まわりの土地が1つずつ従う割合
-        self.pace = W.par.get("siege", 3.3)                                  # 1マスを落とすのにいる兵の、大きさ
+        self.store = W.par.get("store", 9.0)                                 # 囲まれた都の蓄えがもつ月数
+        self.pace = W.par.get("siege", 5.0)                                  # 1マスを落とすのにいる兵の、大きさ
 
     def km(self, a, b):
         p, q = self.P3[a], self.P3[b]
@@ -271,15 +275,29 @@ class Armies:
         o = self.W.occ.item(c)
         return o if o >= 0 else self.W.own.item(c)
 
-    def way(self, h, goal, most=900):
-        """今のマスから goal への道（A*）。よその国は避ける。"""
-        W, side, S = self.W, self.W.wars.side[h.w], self.W.S
+    def gate(self, h, back):
+        """国の席ごとの、軍が入れるか。1 自分の側と、同盟・主従の国、2 敵の国（占領しながら進む）、0 ほかの国、-1 敵の国（退くときは入れない）。"""
+        V, s = self.W.wars, h.s
+        side, pal = V.side[h.w], V.ally[s] | (V.lord == s)
+        if V.lord[s] >= 0:
+            pal[V.lord[s]] = True
+        return np.where(side == h.side, 1, np.where(side != 0, -1 if back else 2, pal)).astype(np.int8)
+
+    def shut(self, gate, c, j):
+        """マス c からとなりの j へ入れないか。ほかの国の中にいる軍は、そこから出るまでは通れる。"""
+        o, a, S = self.holder(j), self.holder(c), self.W.S
+        k = gate[o] if 0 <= o < S else 1
+        return k < 0 or k == 0 and not (0 <= a < S and gate[a] == 0)
+
+    def way(self, h, goal, back=False, most=900):
+        """今のマスから goal への道（A*）。goal が -1 なら、入れる国の一番近いマスへ。"""
+        W, gate, S = self.W, self.gate(h, back).tolist(), self.W.S
         reach, fast, K = 250 + 0.12 * W.y, W.roads.fast, W.K
         q, came, cost = [(0.0, h.c)], {h.c: -1}, {h.c: 0.0}
         done = set()
         while q and len(done) < most:
             _, c = heapq.heappop(q)
-            if c == goal:
+            if c == goal or goal < 0 and c != h.c and 0 <= self.holder(c) < S and gate[self.holder(c)] == 1:
                 p = []
                 while c != h.c:
                     p.append(c)
@@ -290,17 +308,19 @@ class Armies:
             done.add(c)
             g = cost[c]
             for j, d in [(j, 0.0) for j in self.nb[c]] + [x for x in self.sea[c] if x[1] < reach]:
+                if self.shut(gate, c, j):
+                    continue
                 o = self.holder(j)
-                k = 1.0 if 0 <= o < S and side[o] == h.side else 1.15 if 0 <= o < S and side[o] else 3.0 if 0 <= o < S else 1.5
+                k = COST[gate[o]] if 0 <= o < S else 1.5
                 v = g + (0.6 * d + 250 if d else 125 * self.rough[j] * k * fast.get(c * K + j, 1.0))
                 if v < cost.get(j, 1e18):
                     cost[j], came[j] = v, c
-                    heapq.heappush(q, (v + 0.8 * self.km(j, goal), j))
+                    heapq.heappush(q, (v + 0.8 * self.km(j, goal) if goal >= 0 else v, j))
         return []
 
     def go(self, h, goal, mode=MARCH):
         if goal != h.aim or not h.path:
-            h.path = self.way(h, goal) if goal != h.c else []
+            h.path = self.way(h, goal, mode == RETREAT) if goal != h.c else []
         h.aim, h.mode = goal, mode
 
     def force(self, h):
@@ -338,13 +358,15 @@ class Armies:
             inside = 0 <= at < W.S and side[at] == h.side                       # 敵が自分の土地にいる
             busy = h.mode in (TAKE, SIEGE) and not mine                        # 攻めている土地は、敵が近くに来ても、落とすまで離れない
             if not busy and x > 0.75 * exp(-0.25 * a[1]) * (1 + h.wary) and (inside or near < 300):
-                return self.go(h, foe.c)
-            if x < 0.45 and near < 300:
+                self.go(h, foe.c)
+                if h.path or foe.c == h.c:                                     # 敵のいる所へ通れないときは、ほかのことをする
+                    return
+            if x < (0.25 if mine else 0.45) and near < 300:
                 if mine and h.c == W.cap[h.s]:
                     h.mode, h.path = GUARD, []
                     return
                 return self.go(h, int(W.cap[h.s]), RETREAT)
-            if h.wary > 0.1 and mine and near < 300:                           # 退いてきた軍は、敵が去るか、兵がそろうまで動かない
+            if mine and near < (450 if x < 0.85 else 300) and (x < 0.85 or h.wary > 0.1):      # 敵より弱い軍と、退いてきた軍は、敵が去るか、兵がそろうまで自分の土地を守る
                 h.mode, h.path = GUARD, []
                 return
         if h.mode in (TAKE, SIEGE) and not mine:
@@ -356,6 +378,8 @@ class Armies:
             h.mode, h.path = GUARD, []
         else:
             self.go(h, c)
+            if not h.path:
+                h.mode = GUARD
 
     def target(self, h, r, foes):
         """つぎに落とす敵の土地、または取り返す自分の土地。なければ、守る所。"""
@@ -396,10 +420,13 @@ class Armies:
             h.left = 0.0
             return
         v, W, side = self.speed[m], self.W, self.W.wars.side[h.w]
-        fast = W.roads.fast
+        fast, gate = W.roads.fast, self.gate(h, h.mode == RETREAT)
         h.left = min(h.left + 300 * (1 - 0.3 * h.tired), 700)
         while h.path:
             j = h.path[0]
+            if self.shut(gate, h.c, j):                                       # 道を決めたあとで、持ち主が変わった
+                h.path = []
+                break
             d = self.km(h.c, j)
             f = fast.get(h.c * W.K + j, 1.0)                                  # 街道では速く進み、ぬかるみや雪にも妨げられにくい
             need = d * self.rough[j] * f / max(v[j] + (1 - f) * (1 - v[j]), 0.2) if d < NEAR else 0.6 * d + 200
@@ -407,7 +434,7 @@ class Armies:
                 break
             h.left -= need
             h.c = h.path.pop(0)
-            h.prog = 0.0
+            h.prog = h.ring = 0.0
             if h.mode == MARCH:
                 o = self.holder(h.c)
                 if 0 <= o < W.S and side[o] and side[o] != h.side or any(self.km(h.c, f.c) < 60 for f in foes):      # 敵の土地は、落としてから先へ進む
@@ -419,6 +446,11 @@ class Armies:
                 h.mode, h.rest = REST, 2
 
     # ---- 占領と補給 --------------------------------------------------------
+    def stock(self, c):
+        """囲まれた都の蓄えが、何か月もつか。港のある都は、海からも運べる。荒れた土地では少ない。"""
+        W = self.W
+        return self.store * (2.0 if W.port_[c] else 1.0) * (1 - 0.5 * float(W.eco.dmg[c]))
+
     def take(self, h, w, foes, m):
         """いるマスが敵の土地なら、攻め落とす。"""
         if h.mode in (RETREAT, REST, WINTER, GATHER) or h.rest > 0:
@@ -437,19 +469,25 @@ class Armies:
         need = self.pace * (0.25 * W.eco.N[c] + 2500) * (1 + 0.5 * float(W.def_[c]) * (1 - 0.3 * W.eco.T[c, 10])) * (4.0 if cap else 1.0) * (0.6 + 0.6 * self.home[o]) * (0.5 if free else 1) * (1 + 1.3 * mil[o]) / (1 + 1.3 * mil[h.s]) * F_DEF[W.form[o]] / F_ATT[W.form[h.s]]
         need *= 1 + 2 * total(f.men for f in inside) / max(h.men, 1)              # こもった軍が守る
         h.prog += h.men * (0.4 + 0.6 * h.sup) * (1 + 0.12 * self.skill(h)[1]) * max(self.speed[m][c], 0.35) / max(float(need), 1.0)
+        hungry = False
+        if cap:                                                              # 兵糧攻め。蓄えが尽きると、都は数か月のうちに開く
+            h.ring += min(h.men / (0.02 * float(W.eco.N[c]) + 1500), 1.0)
+            hungry = h.ring > self.stock(c)
+            if hungry:
+                h.prog += 0.2
         if h.prog >= 1:
             W.wars.soon[m].append((c, h.s, o, w))
             p = self.fall_in * min(h.men / (0.10 * W.eco.N[c] + 1000), 1)     # 拠点が落ちると、守る軍のいないまわりの土地も従う
             for q in W.nb[c].tolist():
                 if q >= 0 and q != W.cap[o] and self.holder(q) == o and W.eco.town[q] < 6e4 and not any(f.c == q and f.mode != RETREAT for f in foes) and self.rng.random() < p * (1 - 0.15 * min(float(W.def_[q]), 3)):
                     W.wars.soon[m].append((q, h.s, o, w))
-            h.prog, h.aim, h.mode = 0.0, -1, MARCH
+            h.prog, h.ring, h.aim, h.mode = 0.0, 0.0, -1, MARCH
             for f in inside:                                                # 落ちた都から逃げる
                 self.lose(f, 0.5 * f.men)
                 f.mor, f.mode, f.rest = 0.2, REST, 3
             h.men *= 0.97                                                    # 守備に残す
             if cap and W.n[o] >= 5:
-                W.event(W.y, "占領", h.s, o, cell=c, hint=f"{h.men:,.0f}人の軍が囲んだ")
+                W.event(W.y, "占領", h.s, o, cell=c, hint=f"{h.men:,.0f}人の軍が囲み、蓄えが尽きて開いた" if hungry else f"{h.men:,.0f}人の軍が囲んだ")
                 W.wars.id[w]["bs"] += 0.15 if h.side == 1 else -0.15
 
     def feed(self, h, m):
@@ -461,16 +499,18 @@ class Armies:
         line = exp(-self.km(int(W.cap[s]), c) * float(W.roads.cut(s, c)) / float(W.wars.D[s])) * (1.25 if W.port_[c] else 1)
         if mine:
             line = max(line, 0.65)
+        near = [f for f in self.at[h.w][2 - h.side] if f.c == c and f.mode not in (RETREAT, GATHER)] if mine and W.cap[o] == c else []      # 都にこもる軍を囲む敵
+        hungry = any(f.ring > self.stock(c) for f in near)
         food = W.season.food
         N = max(float(W.eco.N[c]), 1.0)
-        h.sup = clip(line + 0.12 * N * float(food[c]) / max(h.men, 1), 0.05, 1)
+        h.sup = 0.1 if hungry else clip(line + 0.12 * N * float(food[c]) / max(h.men, 1), 0.05, 1)
         food[c] = max(float(food[c]) - (1.15 - min(line, 1)) * 2 * h.men / 12 / N, 0)
         if not mine:
             W.eco.dmg[c] = min(W.eco.dmg[c] + 0.02, 0.8)
         lost = h.men * (0.008 + 0.06 * (1 - h.sup) + 0.012 * (1 - self.speed[m][c]) * (not mine))
         self.lose(h, lost)
         spare = W.wars.men[s] - self.field[s]
-        if h.men < h.full and h.sup > 0.55 and spare > 0.3 * W.wars.men[s]:           # 国から兵を足す
+        if not near and h.men < h.full and h.sup > 0.55 and spare > 0.3 * W.wars.men[s]:           # 国から兵を足す
             add = min(0.06 * h.full, 0.2 * spare)
             h.men += add
             self.field[s] += add
@@ -537,8 +577,13 @@ class Armies:
                 return
             stuck = q.rest > 0 or q.mode == SIEGE
             if g.random() > (0.35 if stuck else 0.12):                          # 弱いほうは戦いを避ける
-                if not stuck and q.mode != RETREAT:
+                o, e = self.holder(q.c), eb if q is b else ea
+                if stuck or q.mode == RETREAT:
+                    pass
+                elif e < -0.8 or not (0 <= o < self.W.S and side[o] == q.side):
                     self.back(q, 3)
+                else:                                                        # 自分の土地では、大きく劣るときだけ退く。それ以外は、その場で守りを固めてにらみ合う
+                    q.mode, q.path, q.wary = GUARD, [], max(q.wary, 0.5)
                 return
         self.battle(w, r, p, q, RELIEF if q.mode == SIEGE or p.c == self.W.cap[p.s] or q.c == self.W.cap[q.s] else FIELD, sky, y, m)
 
@@ -549,9 +594,9 @@ class Armies:
 
     def back(self, h, far):
         """都のほうへ退く。"""
-        p = self.way(h, int(self.W.cap[h.s]))
+        p = self.way(h, int(self.W.cap[h.s]), True) or self.way(h, -1, True)
         h.path, h.mode, h.aim, h.prog, h.left = p[:far], RETREAT if p else REST, -1, 0.0, 300.0
-        h.wary = 1.0
+        h.wary, h.ring = 1.0, 0.0
         if not p:
             h.rest = 2
 

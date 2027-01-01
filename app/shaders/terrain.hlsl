@@ -265,6 +265,20 @@ float3 scars(float3 d, float foot, float dry, inout float3 col, inout float3 emi
     return tilt;
 }
 
+// 湖の水面。mz: 湖の印（画素の大きさに合わせて読んだ値）。川の線も、これで湖の上を消す
+float lakeAt(float3 d, float3 E, float3 N, float foot, float mz) {
+    float lake = smoothstep(0.4, 0.6, mz), cell = PI / 2 / P2.z;
+    [branch] if (foot < cell * 0.7 && (mz > 0.01 || M.SampleLevel(Lin, d, 2).z > 0.01)) {      // 近くでは、格子の角をならし、岸に細かい出入りを付ける
+        float3 w = d + E * (fbm(d * (0.45 / cell), 3) * cell * 0.9) + N * (fbm(d * (0.45 / cell) + 5, 3) * cell * 0.9);
+        float s = 0;
+        [unroll] for (int k = 0; k < 8; k++) { float2 o; sincos(k * TAU / 8 + 0.2, o.x, o.y); s += M.SampleLevel(Lin, normalize(w + (E * o.x + N * o.y) * cell * 0.6), 0).z; }
+        s = (s + 2 * M.SampleLevel(Lin, normalize(w), 0).z) / 10;
+        float e = max(foot / cell * 0.5, 0.015);
+        lake = lerp(smoothstep(0.43 - e, 0.43 + e, s), lake, smoothstep(0.4, 0.7, foot / cell));
+    }
+    return lake;
+}
+
 float4 ps(VO i, bool front : SV_IsFrontFace) : SV_Target {
     float3 d = normalize(i.dir), E, N;
     tangents(d, E, N);
@@ -315,16 +329,7 @@ float4 ps(VO i, bool front : SV_IsFrontFace) : SV_Target {
     // 海・湖・氷
     float ice = 0, lake = 0, wet = 0;
     if (world) {
-        ice = smoothstep(0.35, 0.65, m.y); lake = smoothstep(0.4, 0.6, m.z) * (1 - sea); wet = m.w;
-        float cell = PI / 2 / P2.z;
-        [branch] if (foot < cell * 0.7 && m.z > 0.01 || foot < cell * 0.7 && M.SampleLevel(Lin, d, 2).z > 0.01) {      // 近くでは、格子の角をならし、岸に細かい出入りを付ける
-            float3 w = d + E * (fbm(d * (0.45 / cell), 3) * cell * 0.9) + N * (fbm(d * (0.45 / cell) + 5, 3) * cell * 0.9);
-            float s = 0;
-            [unroll] for (int k = 0; k < 8; k++) { float2 o; sincos(k * TAU / 8 + 0.2, o.x, o.y); s += M.SampleLevel(Lin, normalize(w + (E * o.x + N * o.y) * cell * 0.6), 0).z; }
-            s = (s + 2 * M.SampleLevel(Lin, normalize(w), 0).z) / 10;
-            float e = max(foot / cell * 0.5, 0.015);
-            lake = lerp(smoothstep(0.43 - e, 0.43 + e, s), lake, smoothstep(0.4, 0.7, foot / cell)) * (1 - sea);
-        }
+        ice = smoothstep(0.35, 0.65, m.y); lake = lakeAt(d, E, N, foot, m.z) * (1 - sea); wet = m.w;
     }
     if (FLAG(F_DRAIN) || CHAPTER == 5 && P9.x < 0.62) lake = 0;
     float T = cl.x - 6.0 * max(h, 0) / 1000, P = cl.y;
@@ -531,12 +536,14 @@ float4 rps(RO i) : SV_Target {
     float3 d = normalize(i.dir);
     float sunUp = FLATMAP ? 0.8 : dot(d, Sun.xyz), day = FLATMAP ? 1 : 0.06 + smoothstep(-0.12, 0.3, sunUp);
     float ice = M.SampleLevel(Lin, d, 0).y;
+    float3 E, N; tangents(d, E, N);
+    float foot = P2.w * i.k.w, cell = PI / 2 / P2.z, lake = lakeAt(d, E, N, foot, M.SampleLevel(Lin, d, max(log2(foot / cell), 0)).z);
     if (i.k.z < 0) {                                                          // 街道: 明るい線に、暗いふち。荒れた道は薄い
         uint r_ = uint(-i.k.z + 0.5) - 1;
         float near_ = smoothstep(2.6, 0.5, i.k.w), edge = smoothstep(0.35, 0.65, abs(i.k.x));
         float3 r = lerp(lin(255, 236, 190), lin(58, 36, 18), edge) * max(day, 0.35);
-        return float4(r, lerp(float4(0.10, 0.40, 0.60, 0.85)[r_], float4(0.40, 0.90, 0.95, 1.0)[r_], near_) * smoothstep(1.0, 0.8, abs(i.k.x)));
+        return float4(r, lerp(float4(0.10, 0.40, 0.60, 0.85)[r_], float4(0.40, 0.90, 0.95, 1.0)[r_], near_) * smoothstep(1.0, 0.8, abs(i.k.x)) * (1 - lake));
     }
     float3 c = (LAYER == L_LIVING ? lin(40, 92, 116) : lin(70, 126, 176)) * day * 1.5;
-    return float4(c, i.k.y * smoothstep(1.0, 0.55, abs(i.k.x)) * (1 - smoothstep(0.3, 0.6, ice)));
+    return float4(c, i.k.y * smoothstep(1.0, 0.55, abs(i.k.x)) * (1 - smoothstep(0.3, 0.6, ice)) * (1 - lake));
 }

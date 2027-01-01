@@ -518,7 +518,7 @@ static void factPanel(App& A) {
             if (!c || k++ > 60) continue;
             PushID(k);
             if (Selectable((c["kana"].s() + c["kind"].s()).c_str())) { A.goal.lon = c["x"].f(); A.goal.lat = c["y"].f(); A.goal.dist = std::fmin(A.goal.dist, 0.9f); }
-            tip(fmt("首都 %s\n人口 %s人\n面積 %s km²\n建国 %d年前\n言語 %s", c["capital"].s().c_str(), manText(c["pop"].n()).c_str(), manText(c["area"].n()).c_str(), (int)c["founded"].n(), c["langs"].s().c_str()).c_str());
+            tip(fmt("%s\n人口 %s人\n面積 %s km²\n建国 %d年前\n言語 %s", Story::seatName(c["kind"].s(), c["capital"].s()).c_str(), manText(c["pop"].n()).c_str(), manText(c["area"].n()).c_str(), (int)c["founded"].n(), c["langs"].s().c_str()).c_str());
             PopID();
         }
         EndChild();

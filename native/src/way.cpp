@@ -18,7 +18,13 @@ void sea_links(State& w) {
     }
 }
 
-int armies::way(const State& w, const int8_t* side, int mine, int from, int goal, int most, int32_t* out) {
+bool armies::shut(const State& w, const int8_t* gate, int64_t c, int64_t j) {
+    auto of = [&](int64_t i) { int64_t o = w.occ[i] >= 0 ? w.occ[i] : w.own[i]; return w.is_state(o) ? gate[o] : 9; };
+    const int k = of(j);
+    return k < 0 || (k == 0 && of(c) != 0);
+}
+
+int armies::way(const State& w, const int8_t* gate, int from, int goal, int most, int32_t* out) {
     using Item = std::pair<double, int32_t>;
     struct Node {
         double cost;
@@ -37,6 +43,7 @@ int armies::way(const State& w, const int8_t* side, int mine, int from, int goal
         const double *p = w.pos + a * 3, *q = w.pos + goal * 3;
         return std::acos(clip(p[0] * q[0] + p[1] * q[1] + p[2] * q[2], -1, 1)) * R_KM;
     };
+    auto in = [&](int64_t i) { int64_t o = w.occ[i] >= 0 ? w.occ[i] : w.own[i]; return w.is_state(o) ? (int)gate[o] : 9; };
     const double reach = 250 + 0.12 * w.y;
     heap.push_back({0.0, from});
     node[from] = {0.0, -1, turn, false};
@@ -45,7 +52,7 @@ int armies::way(const State& w, const int8_t* side, int mine, int from, int goal
         int c = heap.front().second;
         std::pop_heap(heap.begin(), heap.end(), std::greater<>());
         heap.pop_back();
-        if (c == goal) {
+        if (c == goal || (goal < 0 && c != from && in(c) == 1)) {
             int n = 0;
             for (; c != from; c = node[c].came) out[n++] = c;
             std::reverse(out, out + n);
@@ -55,15 +62,15 @@ int armies::way(const State& w, const int8_t* side, int mine, int from, int goal
         node[c].done = true, done++;
         const double g = node[c].cost;
         auto step = [&](int j, double road, double d) {
-            int o = w.occ[j] >= 0 ? w.occ[j] : w.own[j];
-            bool in = o >= 0 && o < w.S;
-            double k = !in ? 1.5 : side[o] == mine ? 1.0 : side[o] ? 1.15 : 3.0;
+            if (shut(w, gate, c, j)) return;
+            const int p = in(j);
+            double k = p == 9 ? 1.5 : p == 1 ? 1.0 : p == 2 ? 2.5 : 3.0;
             double v = g + (d != 0 ? 0.6 * d + 250 : 125 * w.rough[j] * k * road);
             Node& t = node[j];
             if (t.seen != turn) t = {1e18, -1, turn, false};
             if (v < t.cost) {
                 t.cost = v, t.came = c;
-                heap.push_back({v + 0.8 * km(j), j});
+                heap.push_back({goal >= 0 ? v + 0.8 * km(j) : v, j});
                 std::push_heap(heap.begin(), heap.end(), std::greater<>());
             }
         };

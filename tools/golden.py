@@ -287,21 +287,21 @@ def nations(out, parts, world="", seed=3, years=600, every=50, most=24, first=0,
     def put_way():
         """同じ地図の上で探した道を、1つの見本にまとめる。"""
         for n, a in enumerate(asks):
-            save(out / f"way_{tag}_{W.y:04d}_{n}.gold", **a["in"], side=np.stack(a["side"]), ask=np.array([[i, *x] for i, x in enumerate(a["ask"])], np.int64), path=np.array(a["path"], np.int32))
+            save(out / f"way_{tag}_{W.y:04d}_{n}.gold", **a["in"], gate=np.stack(a["gate"]), ask=np.array([[i, *x] for i, x in enumerate(a["ask"])], np.int64), path=np.array(a["path"], np.int32))
         asks.clear()
 
-    def get_way(self, h, goal, most=900):
-        p = way(self, h, goal, most)
+    def get_way(self, h, goal, back=False, most=900):
+        p = way(self, h, goal, back, most)
         if W.y % every in (every - 1, every // 2):
             now = (W.own.tobytes(), W.occ.tobytes())
             if not asks or asks[-1]["now"] != now:                           # 占領などで地図が変わるたびに、組を分ける
                 if len(asks) >= 5:
                     return p
                 d = pack(W, lengths(W))
-                asks.append({"now": now, "side": [], "ask": [], "path": [], "in": {"in/" + k: d[k] for k in WAY}})
+                asks.append({"now": now, "gate": [], "ask": [], "path": [], "in": {"in/" + k: d[k] for k in WAY}})
             a = asks[-1]
-            a["side"].append(W.wars.side[h.w].copy())
-            a["ask"].append((h.side, h.c, goal, len(p)))
+            a["gate"].append(self.gate(h, back))
+            a["ask"].append((0, h.c, goal, len(p)))
             a["path"] += p
         return p
 

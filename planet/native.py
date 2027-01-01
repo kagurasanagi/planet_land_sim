@@ -27,7 +27,7 @@ def lib():
         for name, res, *args in (("new", p, i8, i8, i8, i8), ("free", None, p), ("bind", i4, p, C.c_char_p, C.c_char_p, i8, p), ("number", i4, p, C.c_char_p, f8),
                                  ("error", C.c_char_p), ("store", p), ("put", None, p, C.c_char_p, C.c_char_p, i8, p, i8, p), ("open", p, p), ("step", i4, p, i8), ("finish", i4, p, i8), ("save", i8, p),
                                  ("item", None, p, i8, *(C.POINTER(t) for t in (C.c_char_p, C.c_char_p, i8, p, i8, p))),
-                                 ("roads_year", None, p, p, p, i8), ("roads_out", i8, p, C.c_char_p, C.POINTER(p)), ("sea_links", None, p), ("way", i4, p, p, i4, i4, i4, i4, p),
+                                 ("roads_year", None, p, p, p, i8), ("roads_out", i8, p, C.c_char_p, C.POINTER(p)), ("sea_links", None, p), ("way", i4, p, p, i4, i4, i4, p),
                                  ("shortest", None, i8, i8, p, p, p, i8, p, p, p), ("components", i4, i8, i8, p, p, p)):
             f = getattr(L, "core_" + name)
             f.restype, f.argtypes = res, args
@@ -153,13 +153,13 @@ def _roads():
 def _way():
     from . import armies
 
-    def way(self, h, goal, most=900):
+    def way(self, h, goal, back=False, most=900):
         W, c = self.W, core(self.W)
         c.bind(WAY)
         c.numbers("y")
         out = np.empty(W.K, np.int32)
-        side = W.wars.side[h.w]
-        n = c.L.core_way(c.at, side.ctypes.data, h.side, h.c, goal, most, out.ctypes.data)
+        gate = self.gate(h, back)
+        n = c.L.core_way(c.at, gate.ctypes.data, h.c, goal, most, out.ctypes.data)
         return out[:n].tolist()
     armies.Armies.way = way
 

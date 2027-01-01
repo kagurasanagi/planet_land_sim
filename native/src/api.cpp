@@ -103,7 +103,7 @@ API int64_t core_roads_out(Core* c, const char* name, const double** p) {
     return v.size();
 }
 API void core_sea_links(Core* c) { sea_links(c->w); }
-API int core_way(Core* c, const int8_t* side, int mine, int from, int goal, int most, int32_t* out) { return armies::way(c->w, side, mine, from, goal, most, out); }
+API int core_way(Core* c, const int8_t* gate, int from, int goal, int most, int32_t* out) { return armies::way(c->w, gate, from, goal, most, out); }
 
 API void core_shortest(int64_t n, int64_t m, const int32_t* a, const int32_t* b, const double* w, int64_t k, const int64_t* from, double* d, int32_t* up) {
     Paths p = shortest(Graph(n, {a, a + m}, {b, b + m}), {w, w + m}, {from, from + k});

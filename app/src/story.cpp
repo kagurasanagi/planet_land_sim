@@ -137,6 +137,7 @@ bool Story::load(Planet& p) {
     auto words = [&](const char* k, std::vector<std::string>& o) { for (auto& x : js[k].arr) o.push_back(x.s()); };
     words("families", family); words("forms", forms); words("titles", titles); words("queens", queens); words("stance", stance); words("goals", goals); words("pacts", pacts); words("hows", hows); words("exits", exits); words("says", says); words("kinds", kinds); words("creeds", creeds);
     words("roles", roles); words("leaves", leaves); words("modes", modes); words("battles", battleKinds); words("skies", skies); words("lands", lands); words("goods", goods);
+    crowned = js["seats"].n() > 0;
     if (js["people"].type == Json::Str) people = js["people"].s();
     for (auto& x : js["tongues"].arr) tongue.push_back({x["name"].s(), x["words"].s(), x["seat"].s(), (int)x["family"].n(), (int)x["up"].n(-1), x["age"].f(), x["speakers"].n()});
     for (auto& r : js["world"].arr) { std::array<float, 6> v{}; for (int i = 0; i < 6; i++) v[i] = r[i].f(); world.push_back(v); }
@@ -180,6 +181,33 @@ int Story::rulerAt(int u, int y) const {
 std::string Story::full(int u, int y) const {
     int k = nameRow(u, y), f = formAt(u, y);
     return k < 0 ? "" : std::string(text(nm_text[k])) + (f < (int)forms.size() ? forms[f] : "");
+}
+std::string Story::seatName(const std::string& kind, const std::string& town) {
+    static const std::map<std::string, std::string> word = {{"帝国", "帝都"}, {"王国", "王都"}, {"連合王国", "王都"}, {"公国", "公都"}, {"教国", "聖都"}, {"教皇領", "聖都"}};
+    const auto i = word.find(kind);
+    return town.empty() ? town : (i == word.end() ? "首都" : i->second) + town;
+}
+std::string Story::seat(int u, int y) const {
+    const int c = capitalAt(u, y), f = formAt(u, y); std::string t = c < 0 ? "" : town(c, y);
+    if (!crowned) for (const char* e : {"村", "町"}) if (const size_t n = strlen(e); t.size() >= 3 * n && !t.compare(t.size() - n, n, e)) { t.resize(t.size() - n); break; }      // 前の版のファイルは、都の名が「〇〇村」のこともある
+    return seatName(f < (int)forms.size() ? forms[f] : "", t);
+}
+// 負けた側の損害の割合と、勝った側との比で分ける
+const char* Story::battleGrade(int b, int side) const {
+    if (bt_win[b] < 0) return "引き分け";
+    const float la = bt_la[b] / std::fmax((float)bt_na[b], 1), lb = bt_lb[b] / std::fmax((float)bt_nb[b], 1), lost = bt_win[b] ? la : lb, paid = std::fmax(bt_win[b] ? lb : la, 0.001f);
+    const int g = lost >= 0.30f && lost >= 6 * paid ? 3 : lost >= 0.20f && lost >= 3 * paid ? 2 : bt_calm[b] || lost < 1.8f * paid ? 0 : 1;
+    static const char *W[] = {"辛勝", "勝利", "大勝", "圧勝"}, *L[] = {"惜敗", "敗北", "大敗", "壊滅"};
+    return (bt_win[b] == side ? W : L)[g];
+}
+const char* Story::warGrade(int w, int side) const {
+    const int s = wr_score[w], v = std::abs(s); if (v < 20) return "勝負なし";
+    const int win = s > 0 ? 1 : 2, t = months ? wr_to[w] * 12 + wr_tm[w] - wr_from[w] * 12 - wr_fm[w] : (wr_to[w] - wr_from[w]) * 12;
+    bool clean = v >= 100 && t <= 24;                                     // 圧勝は、勝った側が会戦に1度も負けず、2年以内に目的をはたしたとき
+    if (clean) for (int b : battlesIn(w)) if (bt_win[b] >= 0 && sideIn(w, bt_win[b] ? bt_b[b] : bt_a[b]) == 3 - win) clean = false;
+    const int g = clean ? 3 : v >= 70 ? 2 : v >= 40 ? 1 : 0;
+    static const char *W[] = {"辛勝", "勝利", "大勝", "圧勝"}, *L[] = {"惜敗", "敗北", "大敗", "完敗"};
+    return ((s > 0) == (side == 1) ? W : L)[g];
 }
 std::string Story::title(int r, int form) const {
     if (r < 0) return "";

@@ -198,7 +198,7 @@ std::unique_ptr<State> nations::begin(const Store& in) {
     State& w = *made;
     w.seed = seed, w.start = start, w.next = n, w.quiet = 6, w.cause_at = -1;
     w.par_attack = 0.25, w.par_secede = 0.080, w.par_collapse = 0.023, w.par_renew = 0.19, w.par_spread = 0.02, w.par_war = -5.0, w.on_nomads = true;
-    w.armies_fall_in = 0.7, w.armies_pace = 3.3;
+    w.armies_fall_in = 0.7, w.armies_pace = 5.0, w.armies_store = 9;
     uint64_t part[] = {1, 2, 3, 8, 5, 4, 7, 15, 12, 13, 14}, *k = part;      // 乱数の列の番号。並びは fields.h の RNGS と同じ
 #define F(name, path) w.name = Rng{(uint64_t)seed, *k++};
     RNGS(F)
