@@ -6,7 +6,7 @@
 #include "story.h"
 template <class T> using Com = Microsoft::WRL::ComPtr<T>;
 
-enum Layer { LIVING, RELIEF, PLATE, AGE, CRUST, PROV, MANTLE, BIOME, COUNTRY, LANG, POP, TEMP, RAIN, ARRIVE, FOLK, FORM, CREED, LAYER_COUNT };
+enum Layer { LIVING, RELIEF, PLATE, AGE, CRUST, PROV, MANTLE, BIOME, COUNTRY, LANG, POP, TEMP, RAIN, ARRIVE, FOLK, FORM, CREED, SPHERE, GARRISON, LAYER_COUNT };
 enum Chapter { CH_EARTH, CH_ICE, CH_PEOPLE, CH_NATION, CH_NOW, CH_BIRTH, CH_COUNT };
 enum Flag { F_BORDER = 1, F_DRAIN = 2, F_GRID = 4, F_SHADOW = 8, F_PLATE_LINE = 16 };
 
@@ -60,7 +60,9 @@ struct Canvas {                        // 描く先（画面、または動画�
 };
 struct Scene { Tex H, G, M, Q, C, I; int n = 0; };
 
-const float NATION_FADE = 10;            // 国の持ち主が変わるとき、色が移り終わるまでの年数
+const float NATION_FADE = 10;            // 国の持ち主が変わるとき、色が移り終わるまでの年数（ふつうの速さのとき）
+const uint32_t FORM_RGB[12] = {0x8fa3b0, 0x3f8fd8, 0xc85a9a, 0xb8b04a, 0xe0e0f0, 0x4a5fd0, 0x58b8e8, 0x8ccff0, 0xffffff, 0x6cc88a, 0x3f9a5c, 0xb04838};      // 政体の色。首長国、王国、帝国、共和国、神権国、汗国、公国、侯国、教皇領、連邦、合衆国、連合王国（青緑赤の順）
+inline uint32_t formRgb(int f) { return FORM_RGB[std::min(std::max(f, 0), 11)]; }
 struct WorldInfo {                     // 画面の表示に使う、世界の値の控え
     int n = 0, nc = 0;
     std::vector<int16_t> z, temp;
@@ -78,15 +80,23 @@ public:
     bool setHistory(Planet& p, float index, bool wait);      // 小数の番号で、コマの間も表示する
     bool setIce(Planet& p, int i);
     bool setWorld(Planet& p);
-    bool setNation(Planet& p, float pos, int layer, const Story* s);      // layer: COUNTRY、FOLK（民族）、FORM（政体）、CREED（宗教）
+    bool setNation(Planet& p, float pos, int layer, const Story* s);      // layer: COUNTRY、FOLK（民族）、FORM（政体）、CREED（宗教）、SPHERE（主君ごと）、GARRISON（守備の兵）
+    void setPast(const Story* st, float pos);                               // その年の人口（畑と夜の明かり）
+    std::vector<int> natFocus; float natFade = NATION_FADE; bool natHeld = true;      // 目立たせる国（空なら全部）、色の移り変わりの年数、占領した土地に色を付けるか
+    const std::vector<uint16_t>& unitNow() const { return unit.now; }     // 領域ごとの州（番号＋1。0=なし）
+    const std::vector<uint16_t>& heldBy() const { return held; }          // 領域ごとの、占領している国（0=なし）
+    int garrison(int c) const { return c >= 0 && c < (int)guard.size() ? guard[c] * 10 : 0; }      // 守備の兵の人数
     int nationAt(V3 d) const;                                // その場所の領域の番号（1〜。0は海）
-    const std::vector<uint16_t>& owners() const { return natOwn; }        // 領域ごとの国（0=なし）
+    const std::vector<uint16_t>& owners() const { return natNow; }        // 領域ごとの国（0=なし）
     const std::vector<uint16_t>& folks() const { return folk.now; }       // 領域ごとの民族（番号＋1。0=なし）
     const std::vector<uint16_t>& creeds() const { return creed.now; }     // 領域ごとの宗教（0=土地の信仰）
-    struct { std::vector<uint32_t> at, rgb; std::vector<uint16_t> cell, own, states, cities, top, map; int steps = 0, cells = 0, mapN = 0; } rl;      // 国の移り変わり
+    struct { std::vector<uint32_t> at, rgb; std::vector<uint16_t> cell, own, states, cities, top, map; std::vector<uint8_t> mon; int steps = 0, cells = 0, mapN = 0; } rl;      // 国の移り変わり
     void draw(View& v, Canvas& c);                           // この後に、文字や操作の部品を重ねる
     void present(int every);
+    static void aim(View& v, int w, int h);                 // 画面の上の位置を求める行列（draw も使う）
     bool capture(Canvas& c, const std::wstring& path);       // PNG に書き出す
+    bool pixels(Canvas& c, std::vector<uint8_t>& px, int& w, int& h);      // 絵を、青緑赤の順のバイト列にする
+    static bool savePng(const std::wstring& path, std::vector<uint8_t>& px, int w, int h);
     void prepare(Canvas& c, int w, int h, bool own);         // own: 自分の絵を持つ（動画用）。画面なら false
     bool pickHistory(V3 d, uint32_t cell[2]) const;          // 大地の歴史の、その場所の値
     ID3D11Device* device() { return dev.Get(); }
@@ -131,12 +141,15 @@ private:
     Com<ID3D11ShaderResourceView> natS, cellS[2], coarseS[2], rotOldS, rotNewS, matS, palS, tabS, tabCS, hitS;
     std::vector<uint32_t> tabNear;
     int tabN = 0, tabCN = 0;
-    std::vector<uint16_t> natOwn, natWas; std::vector<int> natWhen; std::vector<uint32_t> natPx; int natStep = -1, natLayer = -1; float natPos = -1;
+    std::vector<uint16_t> natOwn, natWas, natNow; std::vector<float> natWhen; std::vector<uint32_t> natPx; int natStep = -1, natLayer = -1; float natPos = -1;      // natNow: その月の持ち主
+    std::vector<int> natSeen; float natFadeSeen = 0; bool natHeldSeen = true;      // 前に natPx を作ったときの条件
+    std::vector<uint16_t> held, guard; int heldRow = 0, guardStep = -1;
     struct Drift {                                                        // 5年ごとの変化の記録から、ある年のようすを作る
         std::vector<uint16_t> now, was; std::vector<int> when; int step = -1;
         void go(int t, int cells, const uint32_t* at, const uint16_t* cell, const uint16_t* val, int most, int add);
-    } folk, creed;
-    Tex nation, rampT;
+    } folk, creed, unit;
+    Tex nation, rampT, past;                                                // past: その年の人口の、目的の時代との比
+    std::vector<uint16_t> pastMap; std::vector<uint8_t> pastPx; float pastAt = -1; static const int PAST = 128;
     std::shared_ptr<History> hist[2];
     std::vector<float> riverQ;
 };

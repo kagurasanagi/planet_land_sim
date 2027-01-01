@@ -11,6 +11,7 @@ Texture2DArray<uint> Nation : register(t6); // 国の移り変わり: どの領�
 StructuredBuffer<uint4> Own : register(t7);     // 国の移り変わり: 領域ごとの、いまの国と前の国、その色、移り変わりの進み
 StructuredBuffer<uint> Pal : register(t8);
 Texture2D<float4> Ramp : register(t9);
+TextureCube<float> Past : register(t11);    // その年の人口の、目的の時代との比（0.5が同じ、16/255で2倍、0は人がいない）
 StructuredBuffer<float4> Mat : register(t10);   // プレートごとに、模様を固定するための回転
 
 #define PAL_PLATE 0
@@ -181,9 +182,25 @@ float3 living(float h, float T, float P, float steep, float n1, float n2, float 
     return lerp(c, float3(0.86, 0.90, 0.95), snow);
 }
 
+// 人の住む土地は、森や草原の一部が畑と町になる（表示用。広さは人口の密度から決める）
+float3 farmed(float3 c, float3 p, float den, float T, float steep, float cold, float n1, float n2, float foot) {
+    float f = saturate(pow(den / 60, 0.7)) * (1 - smoothstep(0.05, 0.16, steep)) * smoothstep(-1, 5, T) * (1 - cold);
+    if (f < 0.01) return c;
+    float part = smoothstep(1 - f - 0.45, 1 - f + 0.45, saturate(0.5 + 0.7 * n2 + 0.3 * n1));      // 住みやすい所から畑になる
+    float3 crop = lerp(lin(132, 130, 76), lin(88, 112, 54), saturate(0.5 + n1));
+    float near_ = saturate(1 - foot * 9000);
+    [branch] if (near_ > 0) {                                                                      // 近くでは、区画が見える
+        float3 q = p * 2600; float3 k = floor(q + 0.6 * float3(gnoise(q * 0.3).x, gnoise(q * 0.3 + 7).x, gnoise(q * 0.3 + 13).x));
+        crop = lerp(crop, lerp(lin(168, 152, 88), lin(82, 112, 48), frac(sin(dot(k, float3(12.9, 78.2, 37.7))) * 43758.5)), near_ * 0.8);
+    }
+    c = lerp(c, crop, part * 0.55);
+    return lerp(c, lin(150, 142, 134), smoothstep(250, 900, den) * 0.6);
+}
+
 // ---- 国 ----
 float3 unpack(uint c) { return pow(float3(c & 255, c >> 8 & 255, c >> 16 & 255) / 255.0, 2.2); }
-uint stateAt(float3 d) { return CHAPTER == 3 ? Own[Nation.Load(cubeTexel(d, P2.z))].w : Ids.Load(cubeTexel(d, P2.z)).y; }      // 国（塗り分けが民族などのときも）
+uint stateAt(float3 d) { return CHAPTER == 3 ? Own[Nation.Load(cubeTexel(d, P2.z))].w & 0xffff : Ids.Load(cubeTexel(d, P2.z)).y; }      // 国（塗り分けが民族などのときも）
+uint unitAt(float3 d) { return Own[Nation.Load(cubeTexel(d, P2.z))].w; }      // 国と、その中の州
 uint nationAt(float3 d) { return CHAPTER == 3 ? Own[Nation.Load(cubeTexel(d, P2.z))].x & 0xffff : Ids.Load(cubeTexel(d, P2.z)).y; }
 float4 nationTint(float3 d) {
     if (CHAPTER != 3) { uint c = Ids.Load(cubeTexel(d, P2.z)).y; return c ? float4(pal(PAL_COUNTRY + c), 1) : 0; }
@@ -299,6 +316,15 @@ float4 ps(VO i, bool front : SV_IsFrontFace) : SV_Target {
     float ice = 0, lake = 0, wet = 0;
     if (world) {
         ice = smoothstep(0.35, 0.65, m.y); lake = smoothstep(0.4, 0.6, m.z) * (1 - sea); wet = m.w;
+        float cell = PI / 2 / P2.z;
+        [branch] if (foot < cell * 0.7 && m.z > 0.01 || foot < cell * 0.7 && M.SampleLevel(Lin, d, 2).z > 0.01) {      // 近くでは、格子の角をならし、岸に細かい出入りを付ける
+            float3 w = d + E * (fbm(d * (0.45 / cell), 3) * cell * 0.9) + N * (fbm(d * (0.45 / cell) + 5, 3) * cell * 0.9);
+            float s = 0;
+            [unroll] for (int k = 0; k < 8; k++) { float2 o; sincos(k * TAU / 8 + 0.2, o.x, o.y); s += M.SampleLevel(Lin, normalize(w + (E * o.x + N * o.y) * cell * 0.6), 0).z; }
+            s = (s + 2 * M.SampleLevel(Lin, normalize(w), 0).z) / 10;
+            float e = max(foot / cell * 0.5, 0.015);
+            lake = lerp(smoothstep(0.43 - e, 0.43 + e, s), lake, smoothstep(0.4, 0.7, foot / cell)) * (1 - sea);
+        }
     }
     if (FLAG(F_DRAIN) || CHAPTER == 5 && P9.x < 0.62) lake = 0;
     float T = cl.x - 6.0 * max(h, 0) / 1000, P = cl.y;
@@ -306,6 +332,13 @@ float4 ps(VO i, bool front : SV_IsFrontFace) : SV_Target {
     float frozen = saturate((-5.0 - cl.x + v1 * 1.6 + v2 * 1.6) / 3.5) * sea;                     // 海の氷
     float lit = P0.w;
     float3 emit = 0;
+
+    // 人口の密度（人/km²）と、畑の広さ。過去の年は、その年の人口に合わせる
+    float people = 0;
+    if (CHAPTER == 3 || CHAPTER == 4) {
+        people = pow(q5.x * 255 / 50, 2);
+        if (CHAPTER == 3) { float r = Past.SampleLevel(Lin, d, 0) * 255; people *= min(exp2((r - 128) / 16), 6) * smoothstep(0, 30, r); }
+    }
 
     // ---- 図の種類ごとの色 ----
     float3 col; float snow = 0, rgh = 0.92, natural = 0;
@@ -331,6 +364,7 @@ float4 ps(VO i, bool front : SV_IsFrontFace) : SV_Target {
     } else if (layer == L_LIVING) {
         col = living(max(h, 0), T, P, steep, v1, v2, P1.z, snow);
         if (world) col = lerp(col, lin(46, 84, 66), wet * 0.45);
+        col = farmed(col, p, people, T, steep, max(ice, snow), v1, v2, foot);
         col = lerp(col, float3(0.88, 0.92, 0.97), ice);
         if (CHAPTER == 0 && P8.w > 0) g += scars(d, foot, 1 - sea, col, emit, snow);
         rgh = lerp(rgh, 0.55, max(ice, snow));
@@ -401,6 +435,17 @@ float4 ps(VO i, bool front : SV_IsFrontFace) : SV_Target {
         if (me) {
             float b = differs(d, E, N, max(px * 1.1, 0.35 * PI / 2 / P2.z), ch, me, nat);
             bool pick = layer != L_LANG && P3.x > 0 && me == (uint)P3.x;
+            if (nat && b < 0.01) {                                      // 国の中の、州の境。細い点線
+                uint u0 = unitAt(d); float s = 0;
+                if (u0 >> 16) {
+                    [unroll] for (int i = 0; i < 8; i++) {
+                        float2 o; sincos(i * TAU / 8 + 0.3, o.x, o.y);
+                        uint v = unitAt(normalize(d + (E * o.x + N * o.y) * max(px * 0.8, 0.25 * PI / 2 / P2.z)));
+                        s += v != u0 && (v & 0xffff) == me;
+                    }
+                    col = lerp(col, lin(60, 36, 44), saturate(s / 8 * 2) * 0.55 * (1 - seaK));
+                }
+            }
             col = lerp(col, pick ? lin(255, 246, 214) : layer == L_LANG ? col * 0.45 : lin(46, 26, 34), saturate(b * (pick ? 3.2 : 2.2)) * (1 - seaK) * (layer == L_LANG ? 0.7 : pick ? 0.95 : 0.85));
         }
     }
@@ -435,8 +480,8 @@ float4 ps(VO i, bool front : SV_IsFrontFace) : SV_Target {
     }
     // 夜の明かり
     o += emit;
-    if (CHAPTER == 4 && P1.w > 0 && P8.z < 0.5) {
-        float den = pow(q5.x * 255 / 50, 2);
+    if ((CHAPTER == 4 || CHAPTER == 3) && P1.w > 0 && P8.z < 0.5) {
+        float den = people;
         float f1 = exp2(floor(log2(min(0.20 / foot, 700)))), f2 = exp2(floor(log2(min(0.36 / foot, 4000))));                  // 画素より細かくならないように
         float big = pow(saturate(gnoise(d * f1).x * 0.9 + 0.30), 3) * 2.2, small = pow(saturate(gnoise(d * f2 + 9).x + 0.12), 2) * 4.0;
         float spark = big * (0.15 + small) + 0.02;
@@ -454,13 +499,13 @@ float4 ps(VO i, bool front : SV_IsFrontFace) : SV_Target {
 }
 
 // ---- 川 ----
-struct RI { float4 a : A; float4 b : B; float2 c : CC; uint v : SV_VertexID; };      // a: 始点と流量、b: 終点（xyz）
+struct RI { float4 a : A; float3 b : B; float4 ta : TA, tb : TB; float2 c : CC; uint v : SV_VertexID; };      // a: 始点と流量、b: 終点、ta と tb: 両端での流れの向き
 struct RO { float4 pos : SV_Position; float3 dir : DIR; float4 k : K; float3 wp : WPOS; };
 RO rvs(RI i) {
     RO o;
     float t = (i.v >> 1), s = (i.v & 1) ? 1 : -1;
     float3 d = normalize(lerp(i.a.xyz, i.b.xyz, t));
-    float3 al = normalize(i.b.xyz - i.a.xyz), side = normalize(cross(d, al));
+    float3 side = normalize(cross(d, t > 0.5 ? i.tb.xyz : i.ta.xyz));
     float mip = 0, h = lift(d, mip);
     float3 wp = d * (1 + h);
     float dist;

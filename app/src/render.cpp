@@ -1,5 +1,6 @@
 #include "render.h"
 #include <algorithm>
+#include <thread>
 #include <wincodec.h>
 #include "sh_terrain_vs.h"
 #include "sh_terrain_ps.h"
@@ -61,9 +62,11 @@ bool Renderer::init(HWND hwnd, int w, int h, std::string& err) {
                                     {"PATCHB", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 16, D3D11_INPUT_PER_INSTANCE_DATA, 1}};
     dev->CreateInputLayout(a, 3, sh_terrain_vs, sizeof sh_terrain_vs, &ilT);
     D3D11_INPUT_ELEMENT_DESC r[] = {{"A", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 0, D3D11_INPUT_PER_INSTANCE_DATA, 1},
-                                    {"B", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 16, D3D11_INPUT_PER_INSTANCE_DATA, 1},
+                                    {"B", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 16, D3D11_INPUT_PER_INSTANCE_DATA, 1},
+                                    {"TA", 0, DXGI_FORMAT_R8G8B8A8_SNORM, 0, 28, D3D11_INPUT_PER_INSTANCE_DATA, 1},
+                                    {"TB", 0, DXGI_FORMAT_R8G8B8A8_SNORM, 0, 32, D3D11_INPUT_PER_INSTANCE_DATA, 1},
                                     {"CC", 0, DXGI_FORMAT_R32G32_FLOAT, 1, 0, D3D11_INPUT_PER_INSTANCE_DATA, 0x7fffffff}};
-    dev->CreateInputLayout(r, 3, sh_terrain_rvs, sizeof sh_terrain_rvs, &ilR);
+    dev->CreateInputLayout(r, 5, sh_terrain_rvs, sizeof sh_terrain_rvs, &ilR);
 
     D3D11_BUFFER_DESC bd{};
     bd.Usage = D3D11_USAGE_DYNAMIC; bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
@@ -438,18 +441,44 @@ bool Renderer::setWorld(Planet& p) {
         }
     }
     upload(palB, palS, palette.data(), 4, 4096);
-    // 川: 1つを3本の線分に分けて、なめらかに曲げる
+    // 川: 1つを短い線分に分けて、なめらかに曲げる
     size_t rn = a["rivers"].n / 10;
     auto rv = a["rivers"].as<float>();
-    std::vector<float> seg;
-    seg.reserve(rn * 24);
-    riverQ.clear();
-    for (size_t i = 0; i < rn; i++) {
+    static constexpr int BEND = 6, WIDE = 9;                                                // 1つの流れを、いくつの線分で描くか。線分1つの数の個数
+    std::vector<float> seg(rn * WIDE * BEND);
+    riverQ.resize(rn);
+    double span = 0; for (size_t i = 0; i < rn; i += 64) span += length(V3{rv[i * 10 + 6], rv[i * 10 + 7], rv[i * 10 + 8]} - V3{rv[i * 10], rv[i * 10 + 1], rv[i * 10 + 2]});
+    const float cellLen = (float)std::fmax(span / std::fmax((rn + 63) / 64, 1), 1e-5);      // 計算の格子の間隔
+    // 蛇行（表示用）。場所だけで決まるずれなので、上流と下流の線分は離れない
+    auto hash = [](int x, int y, int z) { uint32_t h = (uint32_t)x * 73856093u ^ (uint32_t)y * 19349663u ^ (uint32_t)z * 83492791u; h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15; h *= 0x9e3779b1u; h ^= h >> 16; return V3{(h & 1023) / 511.5f - 1, (h >> 10 & 1023) / 511.5f - 1, (h >> 20 & 1023) / 511.5f - 1}; };
+    auto wave = [&](V3 p) {
+        const int x = (int)std::floor(p.x), y = (int)std::floor(p.y), z = (int)std::floor(p.z); float fx = p.x - x, fy = p.y - y, fz = p.z - z;
+        fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy); fz = fz * fz * (3 - 2 * fz);
+        auto row = [&](int j, int l) { return hash(x, j, l) * (1 - fx) + hash(x + 1, j, l) * fx; };
+        return (row(y, z) * (1 - fy) + row(y + 1, z) * fy) * (1 - fz) + (row(y, z + 1) * (1 - fy) + row(y + 1, z + 1) * fy) * fz;
+    };
+    auto wander = [&](V3 p) { V3 o = wave(p * (1 / (0.55f * cellLen))) * (0.30f * cellLen) + wave(p * (1 / (0.20f * cellLen))) * (0.11f * cellLen); return normalize(p + (o - p * dot(o, p))); };
+    auto pack = [](V3 u) { const uint32_t z = (uint32_t)(uint8_t)(int8_t)std::lround(u.x * 127) | (uint32_t)(uint8_t)(int8_t)std::lround(u.y * 127) << 8 | (uint32_t)(uint8_t)(int8_t)std::lround(u.z * 127) << 16; float f; memcpy(&f, &z, 4); return f; };
+    auto work = [&](size_t from, size_t to) { for (size_t i = from; i < to; i++) {
         const float* q = rv + i * 10;
-        V3 A{q[0], q[1], q[2]}, B{q[3], q[4], q[5]}, C{q[6], q[7], q[8]}, w[4];
-        for (int t = 0; t < 4; t++) { float s = t / 3.0f; w[t] = A * ((1 - s) * (1 - s)) + B * (2 * s * (1 - s)) + C * (s * s); }
-        for (int t = 0; t < 3; t++) for (float x : {w[t].x, w[t].y, w[t].z, q[9], w[t + 1].x, w[t + 1].y, w[t + 1].z, 0.0f}) seg.push_back(x);
-        riverQ.push_back(q[9]);
+        V3 A{q[0], q[1], q[2]}, B{q[3], q[4], q[5]}, C{q[6], q[7], q[8]}, w[BEND + 1]; float turn[BEND + 1];      // turn: つなぎ目ごとの流れの向き。となりの線分と同じ向きに切ると、太い川でも岸がつながる
+        auto curve = [&](float s) { return A * ((1 - s) * (1 - s)) + B * (2 * s * (1 - s)) + C * (s * s); };
+        for (int t = 0; t <= BEND; t++) w[t] = wander(curve(t / (float)BEND));
+        const float half = 0.9f * std::pow(q[9] / 500, 0.42f) / 6371, reach = std::fmax(cellLen * 0.08f, half);
+        for (int t = 0; t <= BEND; t++) {
+            const float s = t / (float)BEND;
+            if (t && t < BEND && half < cellLen * 0.08f) { turn[t] = pack(normalize(w[t + 1] - w[t - 1])); continue; }
+            const V3 p = curve(s), g = normalize((B - A) * (1 - s) + (C - B) * s) * reach;
+            turn[t] = pack(normalize(wander(normalize(p + g)) - wander(normalize(p - g))));
+        }
+        float* o = &seg[i * WIDE * BEND];
+        for (int t = 0; t < BEND; t++) for (float x : {w[t].x, w[t].y, w[t].z, q[9], w[t + 1].x, w[t + 1].y, w[t + 1].z, turn[t], turn[t + 1]}) *o++ = x;
+        riverQ[i] = q[9];
+    } };
+    {
+        std::vector<std::thread> th; const size_t part = rn / 4 + 1;
+        for (size_t a = 0; a < rn; a += part) th.emplace_back(work, a, std::min(a + part, rn));
+        for (auto& x : th) x.join();
     }
     if (!seg.empty()) {
         D3D11_BUFFER_DESC d{(UINT)(seg.size() * 4), D3D11_USAGE_IMMUTABLE, D3D11_BIND_VERTEX_BUFFER};
@@ -509,15 +538,18 @@ bool Renderer::setNation(Planet& p, float pos, int layer, const Story* st) {
         for (size_t i = 0; i < rl.rgb.size(); i++) rl.rgb[i] = c[3 * i] | c[3 * i + 1] << 8 | c[3 * i + 2] << 16;
         for (auto& v : rl.own) if (v >= rl.rgb.size()) v = 0;
         for (auto [v, f] : {std::pair{&rl.states, "states"}, {&rl.cities, "cities"}, {&rl.top, "top"}}) { v->assign(a[f].as<uint16_t>(), a[f].as<uint16_t>() + a[f].n); v->resize(steps); }
-        rl.steps = steps; rl.cells = cells; natStep = folk.step = creed.step = -1; natPos = -1;
+        if (a.count("mon") && a["mon"].n == a["cell"].n && a["mon"].bytes.size() >= a["mon"].n) { auto m = a["mon"].as<uint8_t>(); rl.mon.assign(m, m + a["mon"].n); } else rl.mon.clear();
+        pastAt = -1; pastMap.clear();
+        rl.steps = steps; rl.cells = cells; natStep = folk.step = creed.step = unit.step = guardStep = -1; natPos = -1; held.clear(); heldRow = 0;
     }
-    if (pos == natPos && layer == natLayer) return true;
+    if (pos == natPos && layer == natLayer && natFocus == natSeen && natFade == natFadeSeen && natHeld == natHeldSeen) return true;
+    natSeen = natFocus; natFadeSeen = natFade; natHeldSeen = natHeld;
     int to = std::min(std::max((int)pos, 0), rl.steps - 1);
     if (natStep < 0 || to < natStep) { natOwn.assign(rl.cells, 0); natWas = natOwn; natWhen.assign(rl.cells, -1000); natStep = -1; }
     for (int s = natStep + 1; s <= to; s++) for (uint32_t k = rl.at[s]; k < rl.at[s + 1]; k++) {
         int c = rl.cell[k];
         if (c >= rl.cells) continue;
-        natWas[c] = natOwn[c]; natOwn[c] = rl.own[k]; natWhen[c] = s ? s : -1000;
+        natWas[c] = natOwn[c]; natOwn[c] = rl.own[k]; natWhen[c] = s ? s + (rl.mon.empty() ? 0 : std::min((int)rl.mon[k], 11) / 12.0f) : -1000;
     }
     natStep = to; natPos = pos; natLayer = layer;
     if (st && st->ready && st->folkSteps > 0) {                                  // 民族は5年ごと
@@ -525,11 +557,37 @@ bool Renderer::setNation(Planet& p, float pos, int layer, const Story* st) {
         if (st->faithSteps > 0) creed.go(std::min(to / 5, st->faithSteps - 1), rl.cells, st->fh_at, st->fh_cell, st->fh_faith, st->faiths, 0);
         else if (layer == CREED) layer = COUNTRY;
     } else layer = COUNTRY;
-    static const uint32_t FORMS[6] = {0x8fa3b0, 0x3f8fd8, 0xc85a9a, 0xb8b04a, 0xe0e0f0, 0x4a5fd0};      // 首長国、王国、帝国、共和国、教国、汗国（青緑赤の順）
+    natNow = natOwn;
+    for (int c = 0; c < rl.cells; c++) if (natWhen[c] > pos + 1e-3f) natNow[c] = natWas[c];                  // この年の、あとの月に変わる土地
+    held.resize(rl.cells, 0);
+    if (st && st->heldRows > 0) {                                                // 占領
+        const int T = (int)((pos + 1e-4f) * 12), yr = std::min(to, st->end);
+        int k = (int)st->oc_at[std::max(yr, 0)];
+        while (k < st->heldRows && st->oc_t[k] <= T) k++;
+        if (k < heldRow) { std::fill(held.begin(), held.end(), (uint16_t)0); heldRow = 0; }
+        for (; heldRow < k; heldRow++) if (st->oc_cell[heldRow] < rl.cells) held[st->oc_cell[heldRow]] = st->oc_state[heldRow];
+    }
+    if (st && st->unitSteps > 0) unit.go(std::min(to / 10, st->unitSteps - 1), rl.cells, st->ul_at, st->ul_cell, st->ul_unit, st->units + 1, 0);
+    else unit.now.assign(rl.cells, 0);
+    if (layer == GARRISON && (!st || st->guardSteps <= 0)) layer = COUNTRY;
+    if (layer == GARRISON) if (int g = std::min(to / 10, st->guardSteps - 1); g != guardStep) {
+        guardStep = g; guard.assign(rl.cells, 0);
+        for (uint32_t k = st->gd_at[g]; k < st->gd_at[g + 1]; k++) if (st->gd_cell[k] < rl.cells) guard[st->gd_cell[k]] = st->gd_men[k];
+    }
+    auto blend = [](uint32_t a, uint32_t b, float t) { uint32_t o = 0; for (int i = 0; i < 24; i += 8) o |= (uint32_t)std::lround((a >> i & 255) * (1 - t) + (b >> i & 255) * t) << i; return o; };
+    auto pale = [&](uint32_t a, float t) { uint32_t g = (uint32_t)((a & 255) * 0.1f + (a >> 8 & 255) * 0.6f + (a >> 16 & 255) * 0.3f); g = (g + 150) / 2; return blend(a, g | g << 8 | g << 16, t); };
     natPx.assign((size_t)(rl.cells + 1) * 4, 0);
     const int year = to;
     std::vector<uint32_t> look;
-    if (layer == FORM) { look.assign(rl.rgb.size(), 0); for (int c = 0; c < rl.cells; c++) if (int u = natOwn[c]) if (!look[u]) look[u] = FORMS[std::min(std::max(st->formAt(u, year), 0), 5)]; }
+    if (layer == FORM) { look.assign(rl.rgb.size(), 0); for (int c = 0; c < rl.cells; c++) if (int u = natOwn[c]) if (!look[u]) look[u] = formRgb(st->formAt(u, year)); }
+    if (layer == SPHERE) {                                                       // 従う国は、主君の色を薄くして塗る。だれとも主従でない国は、灰色に寄せる
+        look = rl.rgb;
+        auto& lord = st->lords(year); std::vector<char> has(rl.rgb.size(), 0);
+        for (size_t u = 1; u < lord.size() && u < look.size(); u++) if (lord[u] > 0 && lord[u] < (int)has.size()) has[lord[u]] = 1;
+        for (size_t u = 1; u < look.size(); u++) { const int l = u < lord.size() ? lord[u] : 0; look[u] = l > 0 && l < (int)look.size() ? blend(rl.rgb[l], 0xffffff, 0.38f) : has[u] ? rl.rgb[u] : pale(rl.rgb[u], 0.8f); }
+    }
+    std::vector<char> lit;
+    if (!natFocus.empty()) { lit.assign(rl.rgb.size(), 0); for (int u : natFocus) if (u > 0 && u < (int)lit.size()) lit[u] = 1; }
     for (int c = 0; c < rl.cells; c++) {
         uint32_t* q = &natPx[(size_t)(c + 1) * 4];
         if (layer == FOLK || layer == CREED) {
@@ -539,14 +597,56 @@ bool Renderer::setNation(Planet& p, float pos, int layer, const Story* st) {
             float b = clampf((pos - r.when[c]) / (NATION_FADE * 2), 0, 1);
             q[0] = a | (uint32_t)w << 16; q[1] = tint(a) | (uint32_t)(b * 255) << 24; q[2] = tint(w);
         } else {
-            float b = clampf((pos - natWhen[c]) / NATION_FADE, 0, 1);
-            uint32_t now = layer == FORM ? look[natOwn[c]] : rl.rgb[natOwn[c]], was = layer == FORM ? now : rl.rgb[natWas[c]];
-            q[0] = natOwn[c] | (uint32_t)natWas[c] << 16; q[1] = now | (uint32_t)(b * 255) << 24; q[2] = was;
+            const bool painted = layer == FORM || layer == SPHERE;
+            float b = clampf((pos - natWhen[c]) / natFade, 0, 1);
+            uint32_t now = painted ? look[natOwn[c]] : rl.rgb[natOwn[c]], was = painted ? now : rl.rgb[natWas[c]];
+            uint32_t a = natOwn[c], w = natWas[c];
+            if (natHeld && held[c] && held[c] < rl.rgb.size() && natNow[c] && layer == COUNTRY) now = was = blend(blend(now, was, 1 - b), rl.rgb[held[c]], 0.62f);      // 占領された土地は、占領した国の色に寄せる
+            if (!lit.empty()) { if (!lit[a] && !(held[c] && lit[std::min((size_t)held[c], lit.size() - 1)])) now = pale(now, 0.88f); if (w && !lit[w]) was = pale(was, 0.88f); }
+            if (layer == GARRISON) {
+                const float x = clampf((std::log10(std::fmax(guard[c] * 10.0f, 1)) - 2) / 2.5f, 0, 1);      // 100人〜約3万人
+                static const uint32_t G[4] = {0xa8dcf0, 0x4cb0f0, 0x3858d8, 0x401c88};
+                a = w = natNow[c] ? 1 : 0; now = was = !guard[c] ? 0xc8ccc8 : blend(G[std::min((int)(x * 3), 2)], G[std::min((int)(x * 3), 2) + 1], x * 3 - std::min((int)(x * 3), 2)); b = 1;
+            }
+            q[0] = a | w << 16; q[1] = now | (uint32_t)(b * 255) << 24; q[2] = was;
         }
-        q[3] = natOwn[c];
+        const int un = unit.now[c];
+        q[3] = natNow[c] | (un && st && un <= st->units && st->un_state[un - 1] == natNow[c] ? (uint32_t)un << 16 : 0);      // 州の境も引く
     }
     upload(natB, natS, natPx.data(), 16, rl.cells + 1);
     return true;
+}
+
+// その年の人口。50年ごとの記録を、5年刻みでなめらかにつなぐ
+void Renderer::setPast(const Story* st, float pos) {
+    const bool on = st && st->pastSteps > 0 && !rl.map.empty();
+    const float at = on ? std::floor(pos / 5) * 5 : -2;
+    if (at == pastAt && past.n) return;
+    pastAt = at;
+    if (pastPx.empty()) pastPx.assign((size_t)PAST * PAST * 6, 128);
+    if (!on) std::fill(pastPx.begin(), pastPx.end(), (uint8_t)128);
+    else {
+        if (pastMap.empty()) {                                                   // 画素 → 表の列
+            std::vector<uint16_t> col(rl.cells + 1, 0xffff); pastMap.assign(pastPx.size(), 0xffff);
+            for (int i = 0; i < st->pastCells; i++) if (st->pn_cell[i] < rl.cells) col[st->pn_cell[i] + 1] = (uint16_t)i;
+            for (int f = 0; f < 6; f++) for (int y = 0; y < PAST; y++) for (int x = 0; x < PAST; x++) { const int c = rl.map[world.at(cubeDir(f, (x + 0.5f) / PAST, (y + 0.5f) / PAST), rl.mapN)]; if (c <= rl.cells) pastMap[((size_t)f * PAST + y) * PAST + x] = col[c]; }
+        }
+        const float s = clampf(at / 50, 0, (float)st->pastSteps - 1); const int a = (int)s, b = std::min(a + 1, st->pastSteps - 1);
+        const uint8_t *p = st->pn_rate + (size_t)a * st->pastCells, *q = st->pn_rate + (size_t)b * st->pastCells;
+        for (size_t i = 0; i < pastPx.size(); i++) pastPx[i] = pastMap[i] == 0xffff ? 0 : (uint8_t)std::lround(mixf(p[pastMap[i]], q[pastMap[i]], s - a));
+        for (int k = 0; k < 2; k++) {                                            // 海ぞいで暗くならないよう、値のない画素を、となりの値で埋める
+            auto old = pastPx;
+            for (int f = 0; f < 6; f++) for (int y = 0; y < PAST; y++) for (int x = 0; x < PAST; x++) {
+                const size_t o = ((size_t)f * PAST + y) * PAST + x;
+                if (pastMap[o] != 0xffff || old[o]) continue;
+                int sum = 0, n = 0;
+                for (auto [dx, dy] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) { const int X = x + dx, Y = y + dy; if (X >= 0 && Y >= 0 && X < PAST && Y < PAST) if (int v = old[((size_t)f * PAST + Y) * PAST + X]) sum += v, n++; }
+                if (n) pastPx[o] = (uint8_t)(sum / n);
+            }
+        }
+    }
+    if (!past.n) past = cube(PAST, DXGI_FORMAT_R8_UNORM, false, false, pastPx.data(), 1);
+    else for (int k = 0; k < 6; k++) ctx->UpdateSubresource(past.t.Get(), k, nullptr, pastPx.data() + (size_t)k * PAST * PAST, PAST, 0);
 }
 
 // ---- 描く区画を選ぶ ----------------------------------------------------------
@@ -633,7 +733,7 @@ void Renderer::draw(View& v, Canvas& c) {
     if (v.birth && !young.n) { makeYoung(*v.birth, v.eye); youngAt = -1; }      // ここでは入れ物を作るだけ。中身は、下で定数を送ってから作る
     Scene& S = v.birth ? young : v.chapter == CH_EARTH ? (mixAt >= 0 ? mix : blank) : v.chapter == CH_ICE ? (iceAt >= 0 ? ice : blank) : (hasWorld ? now : blank);
     FrameCB cb{};
-    v.vp = viewMatrix(v.eye, v.right, v.up, v.fwd) * projMatrix(v.fov, width / (float)height, v.zn, v.zf);
+    aim(v, width, height);
     cb.vp = v.vp; cb.ivp = inverse(v.vp);
     int N = std::max(S.n, 1);
     auto set = [](float* p, float a, float b, float c, float d) { p[0] = a; p[1] = b; p[2] = c; p[3] = d; };
@@ -679,10 +779,10 @@ void Renderer::draw(View& v, Canvas& c) {
     ctx->OMSetRenderTargets(1, msaa.rtv.GetAddressOf(), c.dsv.Get());
     ctx->OMSetDepthStencilState(dsOn.Get(), 0);
     ctx->OMSetBlendState(nullptr, nullptr, ~0u);
-    ID3D11ShaderResourceView* t[11] = {S.H.srv.Get(), S.G.srv.Get(), S.C.srv.Get(), S.M.srv.Get(), S.I.srv.Get(), S.Q.srv.Get(), nation.srv.Get(), natS.Get(), palS.Get(), rampT.srv.Get(), matS.Get()};
+    ID3D11ShaderResourceView* t[12] = {S.H.srv.Get(), S.G.srv.Get(), S.C.srv.Get(), S.M.srv.Get(), S.I.srv.Get(), S.Q.srv.Get(), nation.srv.Get(), natS.Get(), palS.Get(), rampT.srv.Get(), matS.Get(), past.srv.Get()};
     ID3D11SamplerState* sm[] = {sLin.Get(), sClamp.Get()};
     ctx->VSSetConstantBuffers(0, 1, cbF.GetAddressOf()); ctx->PSSetConstantBuffers(0, 1, cbF.GetAddressOf());
-    ctx->VSSetShaderResources(0, 11, t); ctx->PSSetShaderResources(0, 11, t);
+    ctx->VSSetShaderResources(0, 12, t); ctx->PSSetShaderResources(0, 12, t);
     ctx->VSSetSamplers(0, 2, sm); ctx->PSSetSamplers(0, 2, sm);
     ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     if (S.n && patches) {
@@ -713,9 +813,9 @@ void Renderer::draw(View& v, Canvas& c) {
             D3D11_SUBRESOURCE_DATA sd{off};
             dev->CreateBuffer(&d, &sd, &ob);
             ID3D11Buffer* vb[] = {rivV.Get(), ob.Get()};
-            UINT st[] = {32, 8}, of[] = {0, 0};
+            UINT st[] = {36, 8}, of[] = {0, 0};
             ctx->IASetVertexBuffers(0, 2, vb, st, of);
-            ctx->DrawInstanced(4, (UINT)k * 3, 0, 0);
+            ctx->DrawInstanced(4, (UINT)k * 6, 0, 0);
         }
     }
     // 仕上げ
@@ -730,8 +830,8 @@ void Renderer::draw(View& v, Canvas& c) {
     for (int i = 0; i < 7; i++) { auto d = dim(i); pass(psDown.Get(), bloomT[i], d.first, d.second, {i ? bloomT[i - 1].srv.Get() : hdr.srv.Get()}); }
     for (int i = 5; i >= 0; i--) { auto d = dim(i); pass(psUp.Get(), bloomT[i], d.first, d.second, {bloomT[i + 1].srv.Get()}, true); }
     pass(psTone.Get(), back, width, height, {hdr.srv.Get(), bloomT[0].srv.Get()});
-    ID3D11ShaderResourceView* no[11] = {};
-    ctx->PSSetShaderResources(0, 11, no); ctx->VSSetShaderResources(0, 11, no);
+    ID3D11ShaderResourceView* no[12] = {};
+    ctx->PSSetShaderResources(0, 12, no); ctx->VSSetShaderResources(0, 12, no);
     ctx->OMSetBlendState(nullptr, nullptr, ~0u);
     ctx->OMSetRenderTargets(1, back.rtv.GetAddressOf(), nullptr);
 }
@@ -746,7 +846,8 @@ bool Renderer::pickHistory(V3 d, uint32_t cell[2]) const {
     return true;
 }
 
-bool Renderer::capture(Canvas& c, const std::wstring& path) {
+void Renderer::aim(View& v, int w, int h) { v.vp = viewMatrix(v.eye, v.right, v.up, v.fwd) * projMatrix(v.fov, w / (float)h, v.zn, v.zf); }
+bool Renderer::pixels(Canvas& c, std::vector<uint8_t>& px, int& w, int& h) {
     D3D11_TEXTURE2D_DESC d;
     c.out.t->GetDesc(&d);
     d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; d.MiscFlags = 0;
@@ -755,12 +856,19 @@ bool Renderer::capture(Canvas& c, const std::wstring& path) {
     ctx->CopyResource(s.Get(), c.out.t.Get());
     D3D11_MAPPED_SUBRESOURCE m;
     if (FAILED(ctx->Map(s.Get(), 0, D3D11_MAP_READ, 0, &m))) return false;
-    std::vector<uint8_t> px((size_t)d.Width * d.Height * 3);
+    w = (int)d.Width; h = (int)d.Height; px.resize((size_t)w * h * 3);
     for (UINT y = 0; y < d.Height; y++) for (UINT x = 0; x < d.Width; x++) { auto q = (uint8_t*)m.pData + y * m.RowPitch + x * 4; auto o = &px[((size_t)y * d.Width + x) * 3]; o[0] = q[2]; o[1] = q[1]; o[2] = q[0]; }
     ctx->Unmap(s.Get(), 0);
+    return true;
+}
+bool Renderer::savePng(const std::wstring& path, std::vector<uint8_t>& px, int w, int h) {
     Com<IWICImagingFactory> f; Com<IWICStream> st; Com<IWICBitmapEncoder> en; Com<IWICBitmapFrameEncode> fr;
     GUID g = GUID_WICPixelFormat24bppBGR;
     return SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&f))) && SUCCEEDED(f->CreateStream(&st)) && SUCCEEDED(st->InitializeFromFilename(path.c_str(), GENERIC_WRITE)) &&
            SUCCEEDED(f->CreateEncoder(GUID_ContainerFormatPng, nullptr, &en)) && SUCCEEDED(en->Initialize(st.Get(), WICBitmapEncoderNoCache)) && SUCCEEDED(en->CreateNewFrame(&fr, nullptr)) && SUCCEEDED(fr->Initialize(nullptr)) &&
-           SUCCEEDED(fr->SetSize(d.Width, d.Height)) && SUCCEEDED(fr->SetPixelFormat(&g)) && SUCCEEDED(fr->WritePixels(d.Height, d.Width * 3, (UINT)px.size(), px.data())) && SUCCEEDED(fr->Commit()) && SUCCEEDED(en->Commit());
+           SUCCEEDED(fr->SetSize(w, h)) && SUCCEEDED(fr->SetPixelFormat(&g)) && SUCCEEDED(fr->WritePixels(h, w * 3, (UINT)px.size(), px.data())) && SUCCEEDED(fr->Commit()) && SUCCEEDED(en->Commit());
+}
+bool Renderer::capture(Canvas& c, const std::wstring& path) {
+    std::vector<uint8_t> px; int w = 0, h = 0;
+    return pixels(c, px, w, h) && savePng(path, px, w, h);
 }

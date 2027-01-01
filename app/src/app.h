@@ -17,6 +17,7 @@ struct Look {                                                // 見え方
     float exag = 32, detail = 1, contrast = 1, clear = 0.7f, sea = 0;
     float air = 0.7f, thick = 2.2f;
     float exposure = 1, bloom = 0.08f, stars = 1, lights = 1;
+    bool army = true, held = true, month = true, focus = false; float fade = 10;      // 国の歴史: 軍、占領した土地、年代に月を付ける、選んだ国だけを目立たせる、色が移り終わるまでの年数
     float hour = 9, sunLon = 0, season = 0, spinSec = 60, kelvin = 5800, starSize = 4, glare = 1;
 };
 struct Shot { int ch = CH_NOW; float pos = 0; int layer = LIVING; Camera cam; Look look; float time = 0; };
@@ -33,7 +34,7 @@ extern const char* LUCK_HELP;
 struct NewPlanet {
     char name[64] = "", seed[64] = "";
     float total = 1000, continents = 0.40f, water = 1, erosion = 1, stiff = 30, star = 1, tilt = 23.44f;
-    int plates = 14, hotspots = 36, quality = 1, naming = 0;   // naming: 0 = 言語の単語から、1 = 日本語の一般名詞から
+    int plates = 14, hotspots = 36, quality = 1, naming = 0, people = 0;   // naming: 0 = 言語の単語から、1 = 日本語の一般名詞から。people: 人名の付け方。0 = 同じ、1 = 戦国武将風
     std::string json() const;
     float minutes() const;                                   // 所要時間の目安
 };
@@ -113,6 +114,10 @@ public:
     bool loadScene(const std::wstring& path);                // 台本どおりの撮影（scene.cpp）
     float sceneEnd();
     void drawScene(float t, int w, int h);
+    std::map<const void*, std::pair<float, float>> noteAt;      // 自動で決めた札の位置（台本の札ごと。1080の高さでの画素）
+    float nameInk = 1;                                       // 地名の濃さ。場面の溶け替わりで、二重に見えないようにする
+    void placeNotes(const Json& shot, int w, int h, float k); bool loadWords(const Json& w);
+    bool sceneSheet(const std::wstring& path, int w, int h, int cols);
     Json scene; float sceneFrom = 0;                         // 台本、書き出しを始める秒
 
     int year(const Shot& s) { return s.ch == CH_NATION ? std::min((int)s.pos, S.end) : S.end; }      // 国の歴史の年（始まりからの年数）
@@ -120,6 +125,21 @@ public:
     void select(int u, bool fly);                            // 国を選ぶ
     uint32_t tint(int u) const { return u < (int)R.rl.rgb.size() ? R.rl.rgb[u] : u < 1000 && 512 + u < (int)R.palette.size() ? R.palette[512 + u] : 0x888888; }      // 国の色
     void seek(int y);                                        // 国家変遷の、その年へ移る
+    int month(const Shot& s) { return s.ch == CH_NATION ? std::min((int)((s.pos + 1e-3f) * 12), S.end * 12 + 11) : S.end * 12; }      // 始まりからの月数
+    void seekMonth(int t) { ch = CH_NATION; pos[ch] = clampf(t / 12.0f, 0, (float)S.end); playing = false; }
+    // 軍、会戦、戦争（ui_war.cpp）
+    struct Box { float a, b, c, e; }; std::vector<Box> taken, icons;      // 画面の上で、もう文字のある所と、印のある所
+    bool roomFor(const Box& r, bool softly) const { for (auto& o : taken) if (r.a < o.c && o.a < r.c && r.b < o.e && o.b < r.e) return false; if (softly) for (auto& o : icons) if (r.a < o.c && o.a < r.c && r.b < o.e && o.b < r.e) return false; return true; }
+    struct Hot { float x, y, r; int battle; };               // 地図の上で押せる印
+    std::vector<Hot> hot; int battle = -1, war = -1, warStop = -1; float battleAt = 0;      // 開いている会戦と戦争、再生を止める月、布陣の図の段階
+    void drawArmies(ImDrawList* d, const Shot& s, const View& v, int w, int h, float k, const std::function<bool(V3, float, float&, float&)>& project, bool plan = false);      // plan: 印の場所だけを icons に入れる
+    void openBattle(int b); void openWar(int w); void battleWindow(); void warWindow();
+    std::vector<int> sidesOf(int war, int side) const; std::vector<std::string> reasonsOf(int war) const;
+    // 検索、地点、書き出し（ui_find.cpp）
+    bool finding = false, hasSpot = false; V3 spotAt{1, 0, 0}; std::vector<int> compare;      // compare: グラフに重ねる国
+    void findWindow(); void spotPanel(); std::wstring exportState(int u), exportNames();
+    std::vector<int> focusNow(const Shot& s) const;          // 目立たせる国
+    std::vector<int> cast;                                   // 台本で目立たせる国
     void statePanel(); void chronicle(); void worldPanel();  // 国の詳細、年表、世界のようす（ui_story.cpp）
     std::vector<std::pair<int, int>> familyNow;              // その年に広がっている語族か宗教（番号、マスの数）
 
@@ -132,6 +152,7 @@ public:
 
 private:
     void buildLabels(); void dateLabels();
+    std::vector<int> liveHosts; int liveT = -1; const int32_t* liveFrom = nullptr;      // この月にいる軍
     std::vector<Label> live; int liveYear = -1, liveLayer = -1; std::map<int, V3> livePos;      // 年ごとに変わる札（国、民族、都）
     void grab(bool flush);
     bool labelsReady = false, dated = false;

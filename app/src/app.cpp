@@ -6,7 +6,7 @@
 
 const char* CHAPTER_NAME[CH_COUNT] = {"地殻変動", "氷期", "人類拡散", "国家変遷", "生成結果", "惑星形成"};
 const int CHAPTER_ORDER[CH_COUNT] = {CH_BIRTH, CH_EARTH, CH_ICE, CH_PEOPLE, CH_NATION, CH_NOW};
-const char* LAYER_NAME[LAYER_COUNT] = {"地表", "標高", "プレート", "海底年齢", "地殻厚", "大陸の起源", "マントル", "植生", "国家", "言語", "人口密度", "気温", "降水量", "到達時期", "民族・言語", "政体", "宗教"};
+const char* LAYER_NAME[LAYER_COUNT] = {"地表", "標高", "プレート", "海底年齢", "地殻厚", "大陸の起源", "マントル", "植生", "国家", "言語", "人口密度", "気温", "降水量", "到達時期", "民族・言語", "政体", "宗教", "主従と連合", "守備の兵"};
 const char* BIOME_NAME[19] = {"海", "熱帯雨林", "熱帯季節林", "サバンナ・熱帯乾燥林", "照葉樹林・暖温帯林", "温帯落葉樹林", "冷温帯混交林", "冷温帯針葉樹林", "タイガ", "寒冷混交林", "寒冷落葉樹林", "乾燥低木林", "暖かい草原", "冷涼な草原（ステップ）", "ツンドラ", "高温砂漠", "半砂漠", "極地砂漠", "氷床"};
 
 std::string fmt(const char* f, ...) {
@@ -67,6 +67,7 @@ void App::closePlanet() {
     for (float& p : pos) p = 0;
     playing = follow = false;
     look.sea = 0;
+    hot.clear(); battle = war = warStop = -1; battleAt = 0; hasSpot = false; compare.clear(); cast.clear(); liveHosts.clear(); liveT = -1; liveFrom = nullptr;
 }
 bool App::open(const std::wstring& path) {
     closePlanet();
@@ -82,8 +83,8 @@ static std::string quote(const std::string& s) {
 }
 std::string NewPlanet::json() const {
     return "{\"name\":" + quote(name) + ",\"seed\":" + quote(seed) +
-           fmt(",\"total\":%g,\"plates\":%d,\"continents\":%g,\"water\":%g,\"hotspots\":%d,\"erosion\":%g,\"stiff\":%g,\"star\":%g,\"tilt\":%g,\"naming\":%d,\"f\":%d,\"fine\":%d,\"every\":%d}", total, plates, continents, water, hotspots, erosion,
-               stiff, star, tilt, naming, quality ? 256 : 128, quality ? 1024 : 512, quality ? 4 : 2);
+           fmt(",\"total\":%g,\"plates\":%d,\"continents\":%g,\"water\":%g,\"hotspots\":%d,\"erosion\":%g,\"stiff\":%g,\"star\":%g,\"tilt\":%g,\"naming\":%d,\"people\":%d,\"f\":%d,\"fine\":%d,\"every\":%d}", total, plates, continents, water, hotspots, erosion,
+               stiff, star, tilt, naming, people, quality ? 256 : 128, quality ? 1024 : 512, quality ? 4 : 2);
 }
 float NewPlanet::minutes() const { return quality ? 8 + (total + 150) * 0.85f / 60 : 6 + (total + 150) * 0.55f / 60; }
 bool App::create(const NewPlanet& n) {
@@ -158,6 +159,7 @@ std::string App::iceLabel(int i) {
 std::string App::when(const Shot& s) {
     if (s.ch == CH_EARTH && !frameT.empty()) return agoText(total() - timeAt(s.pos));
     if (s.ch == CH_ICE && !P.fine.empty()) return iceLabel((int)std::lround(s.pos));
+    if (s.ch == CH_NATION && S.ready && S.months && s.look.month) return S.date(month(s));
     int y = s.ch == CH_PEOPLE ? (int)(PEOPLE_FROM * (1 - s.pos) / 100) * 100 : s.ch == CH_NATION ? (int)nationYear(s.pos) : -1;
     return y > 0 ? manText(y) + "年前" : y == 0 ? "現在" : "";
 }
@@ -177,6 +179,7 @@ std::string App::status() {
 Shot App::now() {
     Shot s;
     s.ch = ch; s.pos = pos[ch]; s.layer = layerOf[ch]; s.cam = cam; s.look = look; s.time = time - still;
+    s.look.fade = clampf(NATION_FADE * speed, 0.15f, NATION_FADE);              // ゆっくり送るときは、色も早く替える
     return s;
 }
 
@@ -216,6 +219,7 @@ void App::update(float dt) {
             }
             p = std::fmax(q, p);
         } else p += step * std::fmax(end, 1);
+        if (ch == CH_NATION && warStop >= 0 && p * 12 >= warStop) { p = warStop / 12.0f; playing = false; warStop = -1; }
         bool wait = open && ch == CH_EARTH && P.fine.empty();
         if (p >= end - (ch == CH_EARTH ? 0.001f : 0) && !wait && ch != CH_NOW) {
             p = end;
@@ -336,8 +340,10 @@ bool App::compose(const Shot& s, View& v, int w, int h, bool wait) {
         ok = R.setWorld(P);
         v.dataKm = 7.5f;
         if (s.ch == CH_NATION) {
+            R.natFocus = focusNow(s); R.natHeld = l.held; R.natFade = l.fade;
             R.setNation(P, s.pos, s.layer, &S);
-            if (s.layer == FOLK || s.layer == FORM || s.layer == CREED) v.layer = COUNTRY;               // 塗る色だけが違う
+            R.setPast(&S, s.pos);
+            if (s.layer == FOLK || s.layer == FORM || s.layer == CREED || s.layer == SPHERE || s.layer == GARRISON) v.layer = COUNTRY;               // 塗る色だけが違う
         }
         if (s.ch == CH_NATION || (s.ch == CH_NOW && s.layer == COUNTRY)) v.pick = sel;
         if (s.ch == CH_PEOPLE) v.bp = 62000 * (1 - s.pos);
@@ -499,6 +505,11 @@ void App::select(int u, bool fly) {
     int c = S.capitalAt(sel, year(now()));
     if (fly && c >= 0 && c < (int)S.spot.size()) { V3 d = S.spot[c]; goal.lon = std::atan2(d.y, d.x) * 180 / PI; goal.lat = std::asin(clampf(d.z, -1, 1)) * 180 / PI; goal.dist = std::fmin(goal.dist, look.map ? 2.0f : 1.1f); touched = nowSec(); }
 }
+std::vector<int> App::focusNow(const Shot& s) const {
+    if (!cast.empty()) return cast;
+    if (war >= 0 && war < S.wars && !filming) { auto a = sidesOf(war, 1), b = sidesOf(war, 2); a.insert(a.end(), b.begin(), b.end()); return a; }
+    return s.look.focus && sel ? std::vector<int>{sel} : std::vector<int>();
+}
 void App::seek(int y) { ch = CH_NATION; pos[ch] = (float)std::min(std::max(y, 0), S.end); playing = false; }
 // 国や民族の名前を置く場所。広がりの重心に一番近い、その国のマスに置き、年が進むときは滑らかに動かす
 void App::regions(const Shot& s) {
@@ -536,6 +547,7 @@ void App::regions(const Shot& s) {
 }
 static void outlined(ImDrawList* d, ImFont* f, float size, ImVec2 p, ImU32 col, const char* t, ImU32 edge = IM_COL32(6, 10, 18, 190)) {
     float o = std::fmax(size * 0.06f, 1);
+    edge = (edge & 0xffffff) | (ImU32)((edge >> 24) * (col >> 24) / 255) << 24;
     for (int i = 0; i < 8; i++) d->AddText(f, size, {p.x + std::cos(i * PI / 4) * o, p.y + std::sin(i * PI / 4) * o}, edge, t);
     d->AddText(f, size, p, col, t);
 }
@@ -627,14 +639,33 @@ void App::overlay(ImDrawList* d, const Shot& s, const View& v, int w, int h, flo
             }
         }
     }
+    // 国家変遷の、起きたばかりの出来事の印。地名がよけられるように、場所を先に決める
+    taken.clear(); icons.clear();
+    std::vector<std::pair<ImVec2, int>> news;
+    if (s.ch == CH_NATION && S.ready && l.marks && war < 0) {
+        const int y = year(s), stop = (int)(std::upper_bound(S.ev_y, S.ev_y + S.events, y) - S.ev_y);
+        for (int lv = 2; lv > 0; lv--) for (int i = stop - 1; i >= 0 && y - S.ev_y[i] < 14 && news.size() < 24; i--) {
+            int c = S.ev_cell[i];
+            if (S.level[i] != lv || c < 0 || c >= (int)S.spot.size()) continue;
+            ImVec2 q;
+            if (!project(S.spot[c], ground(S.spot[c], s) + 0.003f, q)) continue;
+            bool hit = false;
+            for (auto& o : news) if (std::fabs(o.first.x - q.x) < 22 * k && std::fabs(o.first.y - q.y) < 22 * k) hit = true;
+            if (hit) continue;
+            news.push_back({q, i}); const float r = (lv == 2 ? 13 : 10) * k; icons.push_back({q.x - r, q.y - r, q.x + r, q.y + r});
+        }
+    }
+    auto place = [&](V3 dir, float up, float& x, float& y) { ImVec2 o{}; bool ok = project(dir, up, o); x = o.x; y = o.y; return ok; };
+    if (s.ch == CH_NATION && S.ready && S.hosts && l.army && l.names) {             // 軍と会戦の印も、先に場所だけ決める
+        ImDrawList none(ImGui::GetDrawListSharedData()); none._ResetForNewFrame(); none.PushTexture(ImGui::GetIO().Fonts->TexRef); none.PushClipRectFullScreen();
+        drawArmies(&none, s, v, w, h, k, place, true);
+    }
     // 地名
-    if (l.names && s.ch >= CH_PEOPLE && s.ch <= CH_NOW && s.look.sea == 0) {
+    if (l.names && nameInk > 0.004f && s.ch >= CH_PEOPLE && s.ch <= CH_NOW && s.look.sea == 0) {
         dateLabels();
-        struct B { float a, b, c, e; };
-        std::vector<B> put;
         float dist = v.map ? v.eye.z : length(v.eye) - 1;
         const bool era = s.ch == CH_NATION && S.ready;                                  // 国や民族の札を、年ごとに作る
-        bool nat = s.layer == COUNTRY || s.layer == FOLK || s.layer == FORM || s.layer == CREED || era;
+        bool nat = s.layer == COUNTRY || s.layer == FOLK || s.layer == FORM || s.layer == CREED || s.layer == SPHERE || s.layer == GARRISON || era;
         if (era) regions(s);
         std::vector<const Label*> all;
         if (era) for (auto& b : live) all.push_back(&b);
@@ -664,18 +695,21 @@ void App::overlay(ImDrawList* d, const Shot& s, const View& v, int w, int h, flo
             ImVec2 z = f->CalcTextSizeA(fs, FLT_MAX, 0, text);
             if (b.kind != 3 && px < z.x * (b.kind == 2 ? 0.75f : b.kind == 4 ? 0.7f : 1.0f)) continue;
             ImVec2 p{q.x - z.x / 2, q.y - z.y / 2};
-            if (b.kind == 3) p = {q.x + 6 * k, q.y - z.y / 2};
-            B r{p.x - 4 * k, p.y - 2 * k, p.x + z.x + 4 * k, p.y + z.y + 2 * k};
-            bool hit = false;
-            for (auto& o : put) if (r.a < o.c && o.a < r.c && r.b < o.e && o.b < r.e) { hit = true; break; }
-            if (hit) continue;
-            put.push_back(r); count++;
+            // ほかの札と重ならない所を、もとの場所に近い順に探す。印も、よけられるならよける
+            const ImVec2 mid = p, near_[4] = {b.kind == 3 ? ImVec2{q.x + 6 * k, mid.y} : mid, b.kind == 3 ? ImVec2{q.x - 6 * k - z.x, mid.y} : ImVec2{mid.x, mid.y - z.y}, b.kind == 3 ? ImVec2{mid.x, q.y - 6 * k - z.y} : ImVec2{mid.x, mid.y + z.y}, b.kind == 3 ? ImVec2{mid.x, q.y + 6 * k} : mid};
+            const float gx = (b.kind == 2 ? 7 : 4) * k, gy = (b.kind == 2 ? 4 : 2) * k; const int most = b.kind == 2 ? 3 : b.kind == 3 ? 4 : 1;
+            auto box = [&](ImVec2 o) { return Box{o.x - gx, o.y - gy, o.x + z.x + gx, o.y + z.y + gy}; };
+            int at = -1;
+            for (int soft = 1; soft >= 0 && at < 0; soft--) for (int j = 0; j < most && at < 0; j++) if (roomFor(box(near_[j]), soft > 0)) at = j;
+            if (at < 0) continue;
+            p = near_[at]; taken.push_back(box(p)); count++;
             if (b.kind == 3) {
                 bool cap = b.pri >= 4;
-                d->AddCircleFilled(q, (cap ? 4.2f : 3) * k, IM_COL32(10, 14, 22, 220)); d->AddCircleFilled(q, (cap ? 3 : 2) * k, cap ? IM_COL32(255, 214, 110, 255) : IM_COL32(255, 255, 255, 255));
+                const int al = (int)(255 * nameInk);
+                d->AddCircleFilled(q, (cap ? 4.2f : 3) * k, IM_COL32(10, 14, 22, al * 220 / 255)); d->AddCircleFilled(q, (cap ? 3 : 2) * k, cap ? IM_COL32(255, 214, 110, al) : IM_COL32(255, 255, 255, al));
             }
             ImU32 c = b.kind == 1 ? IM_COL32(176, 220, 255, 255) : b.kind == 0 ? IM_COL32(250, 244, 226, 255) : IM_COL32(255, 255, 255, 255);
-            outlined(d, f, fs, p, c, text);
+            outlined(d, f, fs, p, (c & 0xffffff) | (ImU32)(255 * nameInk) << 24, text);
         }
     }
     // 国家変遷: 選んだ国の関係、起きたばかりの出来事
@@ -698,19 +732,12 @@ void App::overlay(ImDrawList* d, const Shot& s, const View& v, int w, int h, flo
             for (int p : S.pactsOf(sel)) if (S.pc_from[p] <= y && (S.pc_to[p] < 0 || y < S.pc_to[p])) arc(S.pc_a[p] == sel ? S.pc_b[p] : S.pc_a[p], S.pc_kind[p] ? IM_COL32(255, 216, 110, 200) : IM_COL32(140, 224, 155, 200), 1.6f);
             for (int p : S.warsOf(sel)) if (S.wr_from[p] <= y && (S.wr_to[p] < 0 || y < S.wr_to[p])) arc(S.wr_a[p] == sel ? S.wr_d[p] : S.wr_a[p], IM_COL32(255, 90, 80, 235), 2.6f);
         }
-        if (l.marks) {
+        icons.clear(); for (auto& o : news) { const float r = 12 * k; icons.push_back({o.first.x - r, o.first.y - r, o.first.x + r, o.first.y + r}); }
+        drawArmies(d, s, v, w, h, k, place);
+        if (l.marks && war < 0) {
             const int stop = (int)(std::upper_bound(S.ev_y, S.ev_y + S.events, y) - S.ev_y);
-            std::vector<ImVec2> used;
-            for (int lv = 2; lv > 0; lv--) for (int i = stop - 1; i >= 0 && y - S.ev_y[i] < 14 && used.size() < 24; i--) {
-                int c = S.ev_cell[i];
-                if (S.level[i] != lv || c < 0 || c >= (int)S.spot.size()) continue;
-                ImVec2 q;
-                if (!project(S.spot[c], ground(S.spot[c], s) + 0.003f, q)) continue;
-                bool hit = false;
-                for (auto& o : used) if (std::fabs(o.x - q.x) < 22 * k && std::fabs(o.y - q.y) < 22 * k) hit = true;
-                if (hit) continue;
-                used.push_back(q);
-                auto& st = S.kind(i);
+            for (auto& [q, i] : news) {
+                auto& st = S.kind(i); const int lv = S.level[i];
                 float al = clampf(1.15f - (s.pos - S.ev_y[i]) / 14, 0.15f, 1), r = (lv == 2 ? 12 : 9) * k;
                 ImU32 col = (st.color & 0xffffff) | (ImU32)(al * 255) << 24;
                 d->AddCircleFilled(q, r, IM_COL32(8, 12, 20, (int)(185 * al))); d->AddCircle(q, r, col, 0, 1.6f * k);

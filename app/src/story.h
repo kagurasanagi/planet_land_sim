@@ -1,5 +1,6 @@
 // 国・君主・民族・言語の歴史（.planet の STOR のかたまり）を読み、年と国から引けるようにする
 #pragma once
+#include <deque>
 #include <array>
 #include <memory>
 #include "planet.h"
@@ -36,8 +37,24 @@ public:
     int faiths = 0, faithSteps = 0;                                       // 0番は「土地の信仰」
     std::vector<uint32_t> faithRgb;
     int events = 0, wars = 0, folks = 0, folkSteps = 0;
+    // ここから下は、ない版のファイルもある（ないときは nullptr と 0）。時刻 t は、始まりからの月数
+    const int32_t *ev_mon = nullptr, *rg_fm = nullptr, *rg_tm = nullptr, *wr_fm = nullptr, *wr_tm = nullptr, *wr_na = nullptr, *wr_nd = nullptr, *pc_fm = nullptr, *pc_tm = nullptr, *sr_area = nullptr, *rg_yomi = nullptr, *rt_yomi = nullptr;
+    const uint16_t* pn_cell = nullptr; const uint8_t* pn_rate = nullptr; int pastSteps = 0, pastCells = 0;      // 50年ごとの、マスの人口（最後の年との比）
+    const int32_t *rt_state = nullptr, *rt_role, *rt_from, *rt_to, *rt_birth, *rt_name, *rt_house, *rt_gen, *rt_folk, *rt_lead, *rt_att, *rt_def, *rt_cun, *rt_adm, *rt_dip, *rt_amb, *rt_loy, *rt_exit, *rt_king, *rt_prev;      // 家臣
+    const int32_t *hs_war = nullptr, *hs_state, *hs_side, *hs_from, *hs_to, *ar_t = nullptr, *ar_host, *ar_cell, *ar_men, *ar_mode, *ar_gen, *ar_king;      // 軍と、その動き
+    const int32_t *bt_war = nullptr, *bt_t, *bt_cell, *bt_name, *bt_kind, *bt_sky, *bt_land, *bt_a, *bt_b, *bt_na, *bt_nb, *bt_la, *bt_lb, *bt_ga, *bt_gb, *bt_ka, *bt_kb, *bt_win, *bt_da, *bt_db, *bt_turn, *bt_ca, *bt_cb, *bt_oa, *bt_ob, *bt_calm;      // 会戦
+    const int32_t* bt_step[16] = {};                                      // 段階ごとの、両軍の残りの兵（%）。攻めた側、受けた側の順に8段階。-1 = その前に終わった
+    const uint32_t *gd_at = nullptr, *oc_at = nullptr, *ul_at = nullptr;
+    const uint16_t *gd_cell = nullptr, *gd_men = nullptr, *oc_cell = nullptr, *oc_state = nullptr, *ul_cell = nullptr, *ul_unit = nullptr;
+    const int32_t *oc_t = nullptr, *un_state = nullptr, *un_was, *un_from, *un_to, *un_cell, *un_law, *un_parl, *un_army, *un_name;      // 州
+    const int32_t *ps_faith = nullptr, *ps_from, *ps_to, *ps_cell, *ps_kind, *ft_pope = nullptr;                                       // 教皇の座
+    const int16_t* pl_temp = nullptr; const uint16_t *pl_rain = nullptr, *pl_sea = nullptr; const uint8_t *pl_res = nullptr, *pl_reap = nullptr;      // マスごとの、月の気温（0.1℃）と雨（mm）、海までの距離（km）、採れるもの、収穫の月
+    int men = 0, reigns = 0, hosts = 0, tracks = 0, battles = 0, guardSteps = 0, heldRows = 0, units = 0, unitSteps = 0, seats = 0;
+    bool months = false;                                                  // 月の記録があるか
+    std::vector<std::string> roles, leaves, modes, battleKinds, skies, lands, goods;
     std::vector<uint8_t> level;                                           // 出来事の大きさ。2: とくに大きい（50年に6件）、1: 大きい（20年に24件）、0: そのほか
 
+    int reword(const std::map<std::string, std::string>& words);      // 人名の語を置きかえる。戻り値: 置きかえた名の数
     const char* text(int i) const { return i >= 0 && i < (int)str.size() ? str[i] : ""; }
     Span names(int u) const { return of(nmAt, u); }
     Span formsOf(int u) const { return of(fmAt, u); }
@@ -47,6 +64,19 @@ public:
     const std::vector<int>& eventsOf(int u) const { return list(evOf, u); }
     const std::vector<int>& warsOf(int u) const { return list(wrOf, u); }
     const std::vector<int>& pactsOf(int u) const { return list(pcOf, u); }
+    const std::vector<int>& battlesOf(int u) const { return list(btOf, u); }
+    const std::vector<int>& battlesIn(int war) const { return list(btIn, war + 1); }
+    const std::vector<int>& hostsIn(int war) const { return list(hsIn, war + 1); }
+    const std::vector<int>& unitsOf(int u) const { return list(unOf, u); }
+    Span courtiers(int u) const { return of(rtAt, u); }
+    Span track(int host) const { return of(arAt, host + 1); }              // arRow の範囲
+    int trackRow(int i) const { return arRow[i]; }
+    std::vector<int> namesakes(int u) const;                              // 同じ名を使ったことのある国。古い順
+    int warEvent(int war) const;                                          // その戦争の、宣戦の出来事。なければ -1
+    const std::vector<int>& lords(int y) const;                           // 国ごとの、従っている相手（0=なし）
+    std::string general(int g) const;                                     // 会戦と軍の記録の、率いた人。g: 家臣の行、-2-行 なら君主
+    std::string nature(int rg) const;                                     // 君主の人柄を、短い文で
+    double area(int k) const { return sr_area ? sr_area[k] : sr_n[k] * 12450.0; }      // 国の記録の行 k の面積 km2
     int nameRow(int u, int y) const { return last(names(u), nm_y, y); }
     int formAt(int u, int y) const { int k = last(formsOf(u), fm_y, y); return k < 0 ? 0 : fm_form[k]; }
     int capitalAt(int u, int y) const { int k = last(capitals(u), cp_y, y); return k < 0 ? -1 : cp_cell[k]; }
@@ -61,13 +91,17 @@ public:
     std::string title(int rg, int form = -1) const;                                      // 国王・女王・皇帝…
     std::string say(int ev) const;                                        // 出来事の文
     std::string ago(int y) const;                                         // 〇年前
+    std::string date(int t) const;                                        // 〇年前 〇月
+    std::string dateOf(int ev) const { return months ? date(ev_y[ev] * 12 + ev_mon[ev]) : ago(ev_y[ev]); }
     const Kind& kind(int ev) const { return style[ev_kind[ev]]; }
 
 private:
     std::shared_ptr<Arrays> a;
-    std::vector<const char*> str;
-    std::vector<int> nmAt, fmAt, cpAt, rgAt, srAt, twAt, sfAt;
-    std::vector<std::vector<int>> evOf, wrOf, pcOf;
+    std::vector<const char*> str; std::deque<std::string> other; std::deque<std::vector<int32_t>> own;      // other, own: 訳した人名と、付けかえた列
+    std::vector<int> nmAt, fmAt, cpAt, rgAt, srAt, twAt, sfAt, rtAt, arAt, arRow;
+    std::vector<std::vector<int>> evOf, wrOf, pcOf, btOf, btIn, hsIn, unOf;
+    std::map<int, std::vector<int>> sameName;                             // 名の番号 → 国
+    mutable std::vector<int> lordNow; mutable int lordYear = -1;
     std::vector<Kind> style;
     static Span of(const std::vector<int>& at, int u) { return u > 0 && u + 1 < (int)at.size() ? Span{at[u], at[u + 1]} : Span{}; }
     static const std::vector<int>& list(const std::vector<std::vector<int>>& v, int u) { static const std::vector<int> none; return u > 0 && u < (int)v.size() ? v[u] : none; }

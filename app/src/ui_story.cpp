@@ -65,16 +65,19 @@ static void meter(const char* t, int v, uint32_t c, float w) {
     Dummy({w, h});
 }
 // 折れ線。指すと値、押すとその年へ
-template <class F> static int spark(const char* name, int n, F xy, int y0, int y1, int now, uint32_t c, const std::string& value) {
+struct Curve { uint32_t c; std::vector<std::pair<int, float>> v; };
+template <class F> static int spark(const char* name, int n, F xy, int y0, int y1, int now, uint32_t c, const std::string& value, const std::vector<Curve>* more = nullptr) {
     ImVec2 p = GetCursorScreenPos(); float w = GetContentRegionAvail().x, h = 46 * K, top = p.y + 18 * K, bot = p.y + h - 3 * K;
     auto* d = GetWindowDrawList();
     d->AddText(p, ColorConvertFloat4ToU32(SUB), name);
     d->AddText({p.x + w - CalcTextSize(value.c_str()).x, p.y}, IM_COL32(228, 234, 243, 255), value.c_str());
     float lo = 0, hi = 1e-6f;
     for (int i = 0; i < n; i++) { float v = xy(i).second; lo = std::fmin(lo, v); hi = std::fmax(hi, v); }
+    if (more) for (auto& q : *more) for (auto& v : q.v) { lo = std::fmin(lo, v.second); hi = std::fmax(hi, v.second); }
     auto X = [&](float y) { return p.x + w * clampf((y - y0) / std::fmax((float)(y1 - y0), 1), 0, 1); };
     auto Y = [&](float v) { return bot - (bot - top) * (v - lo) / (hi - lo); };
     d->AddLine({p.x, Y(0)}, {p.x + w, Y(0)}, IM_COL32(90, 108, 140, 90));
+    if (more) for (auto& m : *more) { std::vector<ImVec2> q; for (auto& v : m.v) q.push_back({X((float)v.first), Y(v.second)}); if (q.size() > 1) d->AddPolyline(q.data(), (int)q.size(), (m.c & 0xffffff) | 0xc0000000, 0, 1.4f * K); }
     std::vector<ImVec2> q; int step = std::max(n / std::max((int)(w / 2), 1), 1);
     for (int i = 0; i < n; i += step) { auto v = xy(i); q.push_back({X((float)v.first), Y(v.second)}); }
     if (q.size() > 1) d->AddPolyline(q.data(), (int)q.size(), c, 0, 1.8f * K);
@@ -89,14 +92,16 @@ static void eventLine(App& A, int e, int now, bool fly) {
     Story& S = A.S;
     auto& k = S.kind(e);
     PushID(e);
-    ImVec2 p = GetCursorPos(); float x1 = 22 * K, x2 = 96 * K;
+    ImVec2 p = GetCursorPos(); float x1 = 22 * K, x2 = (S.months ? 128 : 96) * K;
     std::string t = fold(S.say(e), GetContentRegionAvail().x - x2);
     const float h0 = CalcTextSize(t.c_str()).y;
     std::string why = A.reasons && S.ev_why ? causeText({S.text(S.ev_why[e]), S.ev_luck[e], true}) : "";
     if (!why.empty()) why = fold(why, GetContentRegionAvail().x - x1);
     const float h = h0 + (why.empty() ? 0 : CalcTextSize(why.c_str()).y + 2 * K);
     if (Selectable("##e", false, 0, {0, h})) {
-        A.seek(S.ev_y[e]);
+        const std::string& kind = S.kinds[S.ev_kind[e]];
+        if (S.months) A.seekMonth(S.ev_y[e] * 12 + S.ev_mon[e]); else A.seek(S.ev_y[e]);
+        if ((kind == "会戦" || kind == "引き分け") && S.ev_n[e] >= 0 && S.ev_n[e] < S.battles) A.openBattle(S.ev_n[e]);
         if (S.ev_a[e] && fly) A.select(S.ev_a[e], false);
         int c = S.ev_cell[e];
         if (c >= 0 && c < (int)S.spot.size()) { V3 d = S.spot[c]; A.goal.lon = std::atan2(d.y, d.x) * 180 / PI; A.goal.lat = std::asin(clampf(d.z, -1, 1)) * 180 / PI; if (fly) A.goal.dist = std::fmin(A.goal.dist, A.look.map ? 2.5f : 1.4f); A.touched = nowSec(); }
@@ -104,7 +109,7 @@ static void eventLine(App& A, int e, int now, bool fly) {
     ImVec2 q = GetCursorPos();
     PushStyleVar(ImGuiStyleVar_Alpha, S.ev_y[e] > now ? 0.45f : now - S.ev_y[e] > 100 ? 0.75f : 1);
     SetCursorPos(p); TextColored(ColorConvertU32ToFloat4(k.color), "%s", k.icon);
-    SetCursorPos({p.x + x1, p.y}); TextColored(SUB, "%s", S.ago(S.ev_y[e]).c_str());
+    SetCursorPos({p.x + x1, p.y}); TextColored(SUB, "%s", S.dateOf(e).c_str());
     SetCursorPos({p.x + x2, p.y}); TextUnformatted(t.c_str());
     if (!why.empty()) { SetCursorPos({p.x + x1, p.y + h0 + 2 * K}); PushStyleColor(ImGuiCol_Text, SUB); TextUnformatted(why.c_str()); PopStyleColor(); }
     PopStyleVar(); SetCursorPos(q); Dummy({0, 0});
@@ -144,8 +149,9 @@ void App::statePanel() {
     if (!sel) { stateList(*this, now); return; }
     const int u = sel, i = u - 1, born = S.st_born[i], died = S.st_died[i], stop = died < 0 ? S.end : died, y = std::min(std::max(now, born), std::max(stop - (died >= 0), born));
     if (Button("一覧")) { sel = 0; return; }
-    SameLine(); if (Button("首都へ移動")) select(u, true);
+    SameLine(); if (Button("首都へ")) select(u, true);
     if (ch == CH_NATION) { SameLine(); if (Button("建国へ")) seek(born); }
+    SameLine(); if (Button("書き出す")) { auto p = exportState(u); say(p.empty() ? "保存に失敗しました" : "保存: " + narrow(p), 6); } tip("この国の歴史（君主、戦争、領土、財政、人口、年表）を、文書（.md）と表（.csv）にして out フォルダーに保存");
     Spacing();
     BeginChild("state");
     // 見出し
@@ -184,7 +190,7 @@ void App::statePanel() {
     }
     if (k >= 0) {
         row("人口", people(S.sr_pop[k]) + fmt("（異民族 %d%%）", S.sr_foreign[k]));
-        row("面積", fmt("%.0f 万km²", S.sr_n[k] * 1.245f));
+        row("面積", fmt("%.0f 万km²", S.area(k) / 1e4));
         row("方針", S.sr_stance[k] >= 0 && S.sr_stance[k] < (int)S.stance.size() ? S.stance[S.sr_stance[k]] : "—");
     }
     // 君主
@@ -196,10 +202,33 @@ void App::statePanel() {
             t += (t.empty() ? "" : "　") + fmt("%d歳、在位%d年目", S.rg_age[g] + y - S.rg_from[g], y - S.rg_from[g] + 1);
             if (S.rg_how[g] >= 0 && S.rg_how[g] < (int)S.hows.size()) t += "（" + S.hows[S.rg_how[g]] + "）";
             PushTextWrapPos(0); TextColored(SUB, "%s", t.c_str()); PopTextWrapPos();
+            TextUnformatted(fold(S.nature(g), GetContentRegionAvail().x).c_str());
             float w = (GetContentRegionAvail().x - 14 * K) / 2;
             struct Q { const char* n; int v; uint32_t c; const char* h; } q[6] = {{"統治", S.rg_adm[g], 0xffd8a050, "税の取り立てと国の安定"}, {"野心", S.rg_amb[g], 0xff5c7ce6, "高いほど戦争を起こしやすい"}, {"軍事", S.rg_mil[g], 0xff5c7ce6, "戦の強さ"},
                 {"寛容", S.rg_tol[g], 0xff8cc878, "高いほど異民族の不満が小さい"}, {"外交", S.rg_dip[g], 0xff8cc878, "同盟や臣従のまとめやすさ"}, {"奢侈", S.rg_lux[g], 0xffc88cc8, "高いほど宮廷の出費が多い"}};
             for (int j = 0; j < 6; j++) { if (j % 2) SameLine(0, 14 * K); meter(q[j].n, q[j].v, q[j].c, w); tip(q[j].h); }
+        }
+    }
+    // 家臣
+    const int T = month(this->now());
+    if (S.men && CollapsingHeader("家臣", ImGuiTreeNodeFlags_DefaultOpen)) {
+        int n = 0; Story::Span q = S.courtiers(u); const int at = std::min(std::max(T, born * 12), stop * 12 + 11);
+        for (int role = 0; role < 3; role++) for (int i = q.a; i < q.b; i++) if (S.rt_role[i] == role && S.rt_from[i] <= at && (S.rt_to[i] < 0 || at < S.rt_to[i])) {
+            n++;
+            TextColored(SUB, "%s", role < (int)S.roles.size() ? S.roles[role].c_str() : ""); SameLine(46 * K); TextUnformatted(S.text(S.rt_name[i]));
+            const std::string t = fmt("%d歳　忠誠 %d", at / 12 - S.rt_birth[i], S.rt_loy[i]); SameLine(GetContentRegionAvail().x + GetCursorPosX() - CalcTextSize(t.c_str()).x); TextColored(S.rt_loy[i] < 35 ? BAD : SUB, "%s", t.c_str());
+            tip(fmt("%s%s\n統率 %d　攻め %d　守り %d　奇襲 %d\n統治 %d　外交 %d　野心 %d\n仕え始め %s\n忠誠は、最後に記録した値", S.rt_gen[i] > 1 ? fmt("代々仕える家の%d代目", S.rt_gen[i]).c_str() : "新しく取り立てられた家", S.rt_folk[i] >= 0 && S.rt_folk[i] < S.folks ? ("、" + std::string(S.text(S.fk_name[S.rt_folk[i]])) + S.people).c_str() : "", S.rt_lead[i], S.rt_att[i], S.rt_def[i], S.rt_cun[i], S.rt_adm[i], S.rt_dip[i], S.rt_amb[i], S.date(S.rt_from[i]).c_str()));
+        }
+        if (!n) TextColored(SUB, "記録なし（小さな国の家臣は計算しない）");
+    }
+    // 州
+    if (!S.unitsOf(u).empty()) {
+        std::vector<int> q; for (int i : S.unitsOf(u)) if (S.un_from[i] <= y && (S.un_to[i] < 0 || y < S.un_to[i])) q.push_back(i);
+        if (!q.empty() && CollapsingHeader(fmt("州（%d）###units", (int)q.size()).c_str(), ImGuiTreeNodeFlags_DefaultOpen)) for (int i : q) {
+            TextUnformatted(S.text(S.un_name[i]));
+            std::string t; for (auto [v, s] : {std::pair{S.un_law[i], "法"}, {S.un_parl[i], "議会"}, {S.un_army[i], "軍"}}) if (v) t += (t.empty() ? "独自の" : "・") + std::string(s);
+            SameLine(130 * K); TextColored(SUB, "%s", (t.empty() ? "中央と同じ制度" : t).c_str());
+            tip("加わった年: " + S.ago(S.un_from[i]) + (S.un_was[i] ? "\nもとの国: " + S.full(S.un_was[i], S.un_from[i]) : ""));
         }
     }
     // 内政と財政
@@ -221,10 +250,24 @@ void App::statePanel() {
         if (S.sr_pay[k]) row("貢納など", (S.sr_pay[k] > 0 ? "+" : "") + koku(S.sr_pay[k]) + "/年", S.sr_pay[k] > 0 ? GOOD : BAD), tip("貢納・賠償・略奪の差し引き");
         row("兵力", manText(S.sr_men[k] * 10.0) + "人");
         Story::Span s = S.series(u);
+        // 比べる国を重ねる。重ねるときは、左右の幅を全部の国の続いた期間にそろえる
+        compare.erase(std::remove_if(compare.begin(), compare.end(), [&](int o) { return o < 1 || o > S.count; }), compare.end());
+        const bool in = std::find(compare.begin(), compare.end(), u) != compare.end();
+        if (SmallButton(in ? "グラフの比較から外す" : "グラフで比べる国に加える")) { if (in) compare.erase(std::find(compare.begin(), compare.end(), u)); else if (compare.size() < 5) compare.push_back(u); }
+        tip("加えた国の線を、ほかの国の画面のグラフにも重ねる（5か国まで）");
+        for (int o : compare) if (o != u) { PushID(o); chip(tint(o)); TextUnformatted(S.full(o, std::max(y, (int)S.st_born[o - 1])).c_str()); SameLine(); const bool off = SmallButton("外す"); PopID(); if (off) { compare.erase(std::find(compare.begin(), compare.end(), o)); break; } }
+        int g0 = born, g1 = stop;
+        for (int o : compare) { g0 = std::min(g0, (int)S.st_born[o - 1]); g1 = std::max(g1, S.st_died[o - 1] < 0 ? S.end : (int)S.st_died[o - 1]); }
         auto graph = [&](const char* name, const int32_t* v, uint32_t c, auto show) {
-            int at = spark(name, s.size(), [&](int j) { return std::pair<int, float>(S.sr_y[s.a + j], (float)v[s.a + j]); }, born, stop, y, c, show(v[k]));
+            std::vector<Curve> more;
+            for (int o : compare) if (o != u) { Story::Span z = S.series(o); Curve q{tint(o) | 0xff000000, {}}; for (int j = z.a; j < z.b; j++) q.v.push_back({S.sr_y[j], (float)v[j]}); more.push_back(std::move(q)); }
+            int at = spark(name, s.size(), [&](int j) { return std::pair<int, float>(S.sr_y[s.a + j], (float)v[s.a + j]); }, g0, g1, y, c, show(v[k]), &more);
             if (at >= 0) { int q = S.seriesAt(u, at); SetTooltip("%s\n%s", S.ago(at).c_str(), show(v[q]).c_str()); if (IsItemClicked() && ch == CH_NATION) seek(at); }
         };
+        static const int32_t* areaOf = nullptr; static std::vector<int32_t> areaAll;              // 面積の列がないファイルでは、マスの数から出す
+        if (!S.sr_area && areaOf != S.sr_n) { areaOf = S.sr_n; Story::Span z = S.series(S.count); areaAll.resize(std::max(z.b, 1)); for (int j = 0; j < z.b; j++) areaAll[j] = (int)S.area(j); }
+        graph("面積の推移", S.sr_area ? S.sr_area : areaAll.data(), 0xff8cc878, [](int v) { return fmt("%.0f万km²", v / 1e4); });
+        graph("兵の推移", S.sr_men, 0xff6c7cf0, [](int v) { return manText(v * 10.0) + "人"; });
         graph("人口の推移", S.sr_pop, 0xffe0a050, [](int v) { return people(v); });
         graph("国庫の推移", S.sr_gold, 0xff60b8e8, [](int v) { return koku(v); });
     }
@@ -235,19 +278,49 @@ void App::statePanel() {
             PushID(n++);
             ImVec2 p = GetCursorPos();
             if (Selectable("##d", false)) select(o, true);
-            SetCursorPos(p); TextColored(ColorConvertU32ToFloat4(c), "%s", what); SameLine(84 * K); TextUnformatted((S.full(o, y) + more).c_str());
+            SetCursorPos(p); TextColored(ColorConvertU32ToFloat4(c), "%s", what); SetCursorPos({p.x + 76 * K, p.y}); TextUnformatted((S.full(o, y) + more).c_str());
             PopID();
         };
         for (int w : S.warsOf(u)) if (S.wr_from[w] <= y && (S.wr_to[w] < 0 || y < S.wr_to[w])) {
             int o = S.wr_a[w] == u ? S.wr_d[w] : S.wr_a[w];
+            PushID(w); if (SmallButton("見る")) openWar(w); tip("背景、参戦した国、会戦、経過をまとめて見る"); PopID(); SameLine(0, 6 * K);
             line(S.wr_a[w] == u ? "攻勢" : "防戦", o, "（" + std::string(S.wr_goal[w] >= 0 && S.wr_goal[w] < (int)S.goals.size() ? S.goals[S.wr_goal[w]] : "") + fmt("、%d年目）", y - S.wr_from[w] + 1), 0xff6c7cf0);
         }
         for (int p : S.pactsOf(u)) if (S.pc_from[p] <= y && (S.pc_to[p] < 0 || y < S.pc_to[p])) {
             int q = S.pc_kind[p], o = S.pc_a[p] == u ? S.pc_b[p] : S.pc_a[p]; bool low = S.pc_a[p] == u;
             if (q == 0) line("同盟", o, "", 0xff9be08c);
-            else line(low ? "宗主" : q == 1 ? "朝貢国" : q == 2 ? "属国" : "合同", o, "", 0xff6ed8ff);
+            else line(q == 3 ? (low ? "連合の上" : "連合の下") : low ? (q == 4 ? "主君" : "宗主") : q == 1 ? "朝貢国" : q == 2 ? "属国" : "封土", o, "", 0xff6ed8ff);
         }
         if (!n) TextColored(SUB, "同盟・従属・戦争なし");
+    }
+    // 戦争と会戦の一覧
+    if (!S.warsOf(u).empty() && CollapsingHeader(fmt("戦争（%d件）###wars", (int)S.warsOf(u).size()).c_str())) for (int w : S.warsOf(u)) {
+        const int o = S.wr_a[w] == u ? S.wr_d[w] : S.wr_a[w], v = S.wr_a[w] == u ? S.wr_score[w] : -S.wr_score[w]; const size_t n = S.battlesIn(w).size();
+        PushID(w); ImVec2 p = GetCursorPos();
+        if (Selectable("##w", war == w)) openWar(w);
+        tip(fmt("%s　%d年間\n%s\n会戦 %d回", S.wr_a[w] == u ? "攻めた戦争" : "守った戦争", (S.wr_to[w] < 0 ? S.end : S.wr_to[w]) - S.wr_from[w], S.wr_goal[w] >= 0 && S.wr_goal[w] < (int)S.goals.size() ? S.goals[S.wr_goal[w]].c_str() : "", (int)n));
+        SetCursorPos(p); TextColored(SUB, "%s", S.ago(S.wr_from[w]).c_str()); SetCursorPos({p.x + 76 * K, p.y}); TextUnformatted(S.full(o, S.wr_from[w]).c_str());
+        const char* r = S.wr_to[w] < 0 ? "続く" : v >= 20 ? "勝ち" : v <= -20 ? "負け" : "—"; SetCursorPos({p.x + GetContentRegionAvail().x - CalcTextSize(r).x, p.y}); TextColored(v >= 20 ? GOOD : v <= -20 ? BAD : SUB, "%s", r);
+        PopID();
+    }
+    if (!S.battlesOf(u).empty() && CollapsingHeader(fmt("会戦（%d件）###fights", (int)S.battlesOf(u).size()).c_str())) for (int b : S.battlesOf(u)) {
+        const bool a = S.bt_a[b] == u; const int win = S.bt_win[b] < 0 ? 0 : (S.bt_win[b] == 0) == a ? 1 : -1;
+        PushID(b); ImVec2 p = GetCursorPos();
+        if (Selectable("##b", battle == b)) openBattle(b);
+        tip(S.full(S.bt_a[b], S.bt_t[b] / 12) + fmt(" %s人\n", manText(S.bt_na[b]).c_str()) + S.full(S.bt_b[b], S.bt_t[b] / 12) + fmt(" %s人", manText(S.bt_nb[b]).c_str()));
+        SetCursorPos(p); TextColored(SUB, "%s", S.ago(S.bt_t[b] / 12).c_str()); SetCursorPos({p.x + 76 * K, p.y}); TextUnformatted(S.text(S.bt_name[b]));
+        const char* r = win > 0 ? "勝ち" : win < 0 ? "負け" : "引き分け"; SetCursorPos({p.x + GetContentRegionAvail().x - CalcTextSize(r).x, p.y}); TextColored(win > 0 ? GOOD : win < 0 ? BAD : SUB, "%s", r);
+        PopID();
+    }
+    // 同じ名を使った国
+    {
+        static std::vector<int> twins; static int of = -1; static const int32_t* from = nullptr;
+        if (of != u || from != S.st_born) { of = u; from = S.st_born; twins = S.namesakes(u); }
+        if (twins.size() > 1 && CollapsingHeader(fmt("同じ名の国（%d）###twins", (int)twins.size()).c_str())) {
+            const int me = (int)(std::find(twins.begin(), twins.end(), u) - twins.begin()); auto go = [&](int o) { seek(std::max((int)S.st_born[o - 1], 0)); select(o, true); };
+            BeginDisabled(me == 0); if (SmallButton("← 前の国")) go(twins[me - 1]); EndDisabled(); SameLine(); BeginDisabled(me + 1 >= (int)twins.size()); if (SmallButton("次の国 →")) go(twins[std::min(me + 1, (int)twins.size() - 1)]); EndDisabled();
+            for (int o : twins) { PushID(o); ImVec2 p = GetCursorPos(); if (Selectable("##t", o == u)) go(o); SetCursorPos(p); TextColored(SUB, "%s", fmt("%d〜%d年前", S.start - S.st_born[o - 1], S.start - (S.st_died[o - 1] < 0 ? S.end : S.st_died[o - 1])).c_str()); SetCursorPos({p.x + 120 * K, p.y}); TextUnformatted(S.full(o, S.st_born[o - 1]).c_str()); PopID(); }
+        }
     }
     // 歴代君主
     Story::Span r = S.rulers(u);
@@ -261,8 +334,8 @@ void App::statePanel() {
             PushID(j);
             ImVec2 p = GetCursorPos(); float w = GetContentRegionAvail().x;
             if (Selectable("##k", j == g) && ch == CH_NATION) seek(S.rg_from[j]);
-            tip(fmt("即位: %s（%d歳）\n%s\n統治 %d　軍事 %d　外交 %d\n野心 %d　寛容 %d　奢侈 %d", S.hows[clampf(S.rg_how[j], 0, S.hows.size() - 1)].c_str(), S.rg_age[j], S.rg_to[j] < 0 ? "在位中" : ("退位: " + S.exits[clampf(S.rg_exit[j], 0, S.exits.size() - 1)]).c_str(),
-                    S.rg_adm[j], S.rg_mil[j], S.rg_dip[j], S.rg_amb[j], S.rg_tol[j], S.rg_lux[j]));
+            tip(fmt("即位: %s（%d歳）\n%s\n統治 %d　軍事 %d　外交 %d\n野心 %d　寛容 %d　奢侈 %d\n%s", S.hows[clampf(S.rg_how[j], 0, S.hows.size() - 1)].c_str(), S.rg_age[j], S.rg_to[j] < 0 ? "在位中" : ("退位: " + S.exits[clampf(S.rg_exit[j], 0, S.exits.size() - 1)]).c_str(),
+                    S.rg_adm[j], S.rg_mil[j], S.rg_dip[j], S.rg_amb[j], S.rg_tol[j], S.rg_lux[j], S.nature(j).c_str()));
             std::string t = S.rg_to[j] < 0 ? fmt("%d年前〜", S.start - S.rg_from[j]) : fmt("%d〜%d年前", S.start - S.rg_from[j], S.start - S.rg_to[j]);
             SetCursorPos({p.x + 8 * K, p.y}); TextUnformatted(fmt("%d  %s", j - r.a + 1, S.text(S.rg_name[j])).c_str());
             SameLine(w - CalcTextSize(t.c_str()).x); TextColored(SUB, "%s", t.c_str());
@@ -336,5 +409,7 @@ void App::worldPanel() {
         graph("最大の都市", 2, 0xff60b8e8, [](float v) { return manText(v) + "人"; });
         graph("進行中の戦争", 4, 0xff6c7cf0, [](float v) { return fmt("%.0f", v); });
     }
+    Spacing(); if (Button("名前と読みの一覧を書き出す")) { auto p = exportNames(); say(p.empty() ? "保存に失敗しました" : "保存: " + narrow(p), 6); } tip("国名、地名、人名の読みを、1つの表（.csv）にして out フォルダーに保存");
+    Spacing(); if (CollapsingHeader("選んだ地点", ImGuiTreeNodeFlags_DefaultOpen)) spotPanel();
     Spacing(); PushTextWrapPos(0); TextColored(SUB, "都市国家（約6万km²未満）の領土は、最終状態まで非表示"); PopTextWrapPos();
 }
