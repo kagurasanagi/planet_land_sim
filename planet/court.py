@@ -150,7 +150,7 @@ class Court:
         """戦争の手がら。q がなければ、一番の将軍。"""
         q = self.best(s, [LEAD, ATT]) if q is None else q
         if q >= 0:
-            self.fame[s, q] = np.clip(self.fame[s, q] + v, 0, 3)
+            self.fame[s, q] = np.clip(self.fame[s, q] + np.float32(v), 0, 3)      # v は、呼ぶ所で float か np.float64 かが変わる。丸め方をそろえる
 
     def purge(self, s):
         """君主が倒され、一族の別の者が立った。くわだてた家臣は、処刑されることがある。"""
