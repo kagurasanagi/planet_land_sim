@@ -2,10 +2,14 @@
 //
 // {"shots": [{"a": 始まりの秒, "b": 終わりの秒, "fade": 前の場面から溶け替わる秒数, "ch": "earth",
 //             "keys": [{"s": 秒, "t": 百万年（ほかの章は "pos"）, "lon":, "lat":, "dist":, "pitch":, "heading":, "hour":}],
-//             "layers": [[秒, 番号], …], "look": {"map":, "star":, "path":, "plateline":, "axis":, "marks":, "grid":, "names":, "drain":, "sea":, "season":, "stars": 星空の明るさ},
-//             "date": 年代を出す, "news": 起きたばかりの出来事を出す, "state": 国の番号,
+//             "layers": [[秒, 番号], …], "look": {"map":, "star":, "path":, "plateline":, "axis":, "marks":, "grid":, "names":, "drain":, "sea":, "season":, "stars": 星空の明るさ, "army": 軍と会戦, "held": 占領した土地, "month": 年代に月を付ける, "fade": 国の色が替わる年数},
+//             "date": 年代を出す, "news": 起きたばかりの出来事を出す, "state": 国の番号, "focus": [目立たせる国の番号],
 //             "event": [{"kind": "impact", "t": 時刻, "a": 押す秒, "b": 閉じる秒}], "notes": [{"lon":, "lat":, "text":, "a":, "b":}],
 //             "graph": {"rows": ["temp", "co2"], "a":, "b":}}]}
+// 全体に "text": 1.3 と書くと、地名や札の文字がその倍になる（初めは1）
+// 札（notes）に "dx" と "dy"（印からのずれ。1080の高さでの画素）を書かないと、地名やほかの札と重ならない所を選ぶ
+// 全体に "vary": 1 と書くと、前と同じ場所を見る場面に、向き、傾き、高さの変化を付ける（keys に書いた値はそのまま使う）
+// 全体に "words": {"元の語": "出す語"} と書くと、君主と家臣の名の語を置きかえて出す（国と町の名は変えない）。文字を書くと、ファイルの場所とみなす（1行に「元の語:出す語」）
 // 秒は、どれも動画の始まりからの秒数
 #include "app.h"
 #include <windows.h>
@@ -41,8 +45,51 @@ static float along(const std::vector<Json>& k, const char* name, float t, float 
 bool App::loadScene(const std::wstring& path) {
     std::ifstream f(path, std::ios::binary);
     std::string s((std::istreambuf_iterator<char>(f)), {});
-    scene = Json::parse(s.data(), s.size());
+    scene = Json::parse(s.data(), s.size()); noteAt.clear();
+    if (scene["vary"].n() > 0) {                                                 // 同じ場所を見る場面に、変化を付ける
+        int n = 0;
+        auto& shots = scene.obj["shots"].arr;
+        auto first = [](const Json& q, const char* k, float d) { return along(q["keys"].arr, k, -1e9f, d); };
+        for (size_t i = 1; i < shots.size(); i++) {
+            auto &p = shots[i - 1], &q = shots[i]; const bool map = q["look"]["map"].n() > 0;
+            const float d0 = along(p["keys"].arr, "dist", 1e9f, 2.7f), d1 = first(q, "dist", 2.7f), gap = std::acos(clampf(dot(fromLonLat(along(p["keys"].arr, "lon", 1e9f, 0), along(p["keys"].arr, "lat", 1e9f, 0)), fromLonLat(first(q, "lon", 0), first(q, "lat", 0))), -1, 1));
+            if (map || q["ch"].s() == "birth" || gap > 0.25f * std::fmin(d0, d1) || std::fabs(std::log(d1 / d0)) > 0.25f) { n = 0; continue; }
+            n++;
+            auto& k = q.obj["keys"].arr;
+            if (k.empty()) continue;
+            const float side = n % 2 ? 1.0f : -1.0f, a = q["a"].f(), b = q["b"].f(), close = std::fmin(d1, 1);      // 左右に交互に振り、場面のあいだも少し動く
+            bool has[3] = {}; for (auto& x : k) { has[0] |= (bool)x["heading"]; has[1] |= (bool)x["pitch"]; }
+            auto num = [](double v) { Json j; j.type = Json::Num; j.num = v; return j; };
+            std::vector<Json> more = k;
+            for (auto& x : more) {
+                const float u = clampf((x["s"].f() - a) / std::fmax(b - a, 1e-3f), 0, 1);
+                if (!has[0]) x.obj["heading"] = num(side * (10 + 8 * u));
+                if (!has[1]) x.obj["pitch"] = num((n % 3 == 0 ? 8 : 22) * clampf(1.6f - close, 0.3f, 1) + 4 * u);
+                if (x["dist"]) x.obj["dist"] = num(x["dist"].f() * (n % 3 == 1 ? 0.88 : n % 3 == 2 ? 1.12 : 0.96) * (1 - 0.05 * u));
+            }
+            if (more.size() == 1) { Json x = more[0]; x.obj["s"] = num(b); if (!has[0]) x.obj["heading"] = num(side * 18); if (x["dist"]) x.obj["dist"] = num(x["dist"].f() * 0.95); more[0].obj["s"] = num(a); more.push_back(x); }
+            k = more;
+        }
+    }
+    if (scene["words"] && !loadWords(scene["words"])) return false;
     return scene["shots"].size() > 0;
+}
+// 人名の訳。{"語": "訳"} か、ファイル（1行に「語:訳」。「:」の3つ目からは読まない）
+bool App::loadWords(const Json& w) {
+    std::map<std::string, std::string> m;
+    for (auto& q : w.obj) m[q.first] = q.second.s();
+    if (!w.s().empty()) {
+        std::ifstream f(wide(w.s()), std::ios::binary);
+        if (!f) return false;
+        for (std::string l; std::getline(f, l);) {
+            while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
+            const size_t a = l.find(':'), b = a == std::string::npos ? a : l.find(':', a + 1);
+            if (l.empty() || l[0] == '#' || a == std::string::npos) continue;
+            m[l.substr(0, a)] = l.substr(a + 1, b == std::string::npos ? b : b - a - 1);
+        }
+    }
+    S.reword(m);
+    return true;
 }
 float App::sceneEnd() { auto& s = scene["shots"].arr; return s.empty() ? 0 : s.back()["b"].f(); }
 
@@ -59,6 +106,7 @@ static Shot shotAt(App& A, const Shot& base, const Json& q, float t, int layer) 
     s.look.star = l["star"].n() > 0; s.look.stars = l["stars"].f(1); s.look.hour = along(k, "hour", t, 9); s.look.season = l["season"].f(0);
     s.look.path = l["path"].n() > 0; s.look.plateLine = l["plateline"].n() > 0; s.look.axis = l["axis"].n(1) > 0; s.look.marks = l["marks"].n(1) > 0;
     s.look.grid = l["grid"].n() > 0; s.look.names = l["names"].n(1) > 0; s.look.drain = l["drain"].n() > 0; s.look.sea = along(k, "sea", t, 0);
+    s.look.army = l["army"].n() > 0; s.look.held = l["held"].n() > 0; s.look.month = l["month"].n() > 0; s.look.fade = l["fade"].f(10);
     return s;
 }
 
@@ -118,11 +166,53 @@ static void openEvent(App& A, ImDrawList* d, const Shot& s, const View& v, const
         d->AddConcavePolyFilled(p, 7, fadeOf(IM_COL32(255, 255, 255, 255), al)); d->AddPolyline(p, 7, fadeOf(IM_COL32(10, 14, 22, 255), al), ImDrawFlags_Closed, 1.8f * k);
     }
 }
+static ImVec2 noteBox(App& A, const Json& e, float k) { ImVec2 z = A.bold->CalcTextSizeA(30 * k, FLT_MAX, 0, e["text"].s().c_str()); return {z.x + 28 * k, z.y + 18 * k}; }
+// 札の位置が書いていないものは、札の出ているあいだのまん中の絵で、地名、印、ほかの札と重ならない所を選ぶ。1つの札は、出ているあいだ同じ側に置く
+void App::placeNotes(const Json& q, int w, int h, float k) {
+    for (auto& e : q["notes"].arr) {
+        if (e["dx"] || e["dy"] || noteAt.count(&e)) continue;
+        const float a = std::fmax(e["a"].f(), q["a"].f()), b = std::fmin(e["b"].f(1e9f), q["b"].f(1e9f)), mid = (a + b) / 2;
+        int layer = 0; for (auto& l : q["layers"].arr) if (l[0].f() <= mid || &l == &q["layers"].arr[0]) layer = (int)l[1].n();
+        Shot s = shotAt(*this, base, q, mid, layer); View v;
+        sel = (int)q["state"].n(0);
+        compose(s, v, w, h, true); Renderer::aim(v, w, h);
+        ImDrawList d(ImGui::GetDrawListSharedData()); d._ResetForNewFrame(); d.PushTexture(ImGui::GetIO().Fonts->TexRef); d.PushClipRectFullScreen();
+        const float was = nameInk; nameInk = 1; quiet = q["news"].n(0) <= 0;
+        overlay(&d, s, v, w, h, k * 1.35f, true);
+        nameInk = was; quiet = false;
+        std::vector<Box> busy = taken, soft = icons;
+        ImVec2 at;
+        if (!spot(*this, s, v, fromLonLat(e["lon"].f(), e["lat"].f()), (float)w, (float)h, at)) { noteAt[&e] = {110, -90}; continue; }
+        const ImVec2 z = noteBox(*this, e, k);
+        for (auto& o : q["notes"].arr) if (&o != &e && o["a"].f() < b && o["b"].f(1e9f) > a) {
+            ImVec2 p;
+            if (!spot(*this, s, v, fromLonLat(o["lon"].f(), o["lat"].f()), (float)w, (float)h, p)) continue;
+            busy.push_back({p.x - 12 * k, p.y - 12 * k, p.x + 12 * k, p.y + 12 * k});
+            auto i = noteAt.find(&o);
+            if (i == noteAt.end() && !o["dx"] && !o["dy"]) continue;
+            const float dx = (i != noteAt.end() ? i->second.first : o["dx"].f(110)) * k, dy = (i != noteAt.end() ? i->second.second : o["dy"].f(-90)) * k; const ImVec2 y = noteBox(*this, o, k);
+            const float x0 = dx < 0 ? p.x + dx - y.x : p.x + dx; busy.push_back({x0, p.y + dy - y.y / 2, x0 + y.x, p.y + dy + y.y / 2});
+        }
+        if (s.ch == CH_NATION && s.look.marks) busy.push_back({50 * k, h - 360 * k, 920 * k, h - 180 * k});      // 出来事の一覧
+        if (q["date"].n(1) > 0) busy.push_back({0, h - 100 * k, 420 * k, (float)h});
+        if (q["graph"]) busy.push_back({0.58f * w, h - 36 * k - 118 * k * q["graph"]["rows"].size(), (float)w, (float)h});
+        float best = 1e30f; std::pair<float, float> put{110, -90};
+        for (float r : {1.0f, 1.5f, 2.1f}) for (auto [x, y] : {std::pair{110.f, -90.f}, {-110.f, -90.f}, {110.f, 90.f}, {-110.f, 90.f}, {130.f, -20.f}, {-130.f, -20.f}, {60.f, -130.f}, {-60.f, -130.f}, {60.f, 130.f}, {-60.f, 130.f}}) {
+            const float dx = x * r * k, dy = y * r * k, x0 = dx < 0 ? at.x + dx - z.x : at.x + dx; const Box c{x0, at.y + dy - z.y / 2, x0 + z.x, at.y + dy + z.y / 2};
+            auto over = [&](const Box& o) { return std::fmax(std::fmin(c.c, o.c) - std::fmax(c.a, o.a), 0) * std::fmax(std::fmin(c.e, o.e) - std::fmax(c.b, o.b), 0); };
+            float bad = 60 * k * k * 10 * (r - 1), m = 24 * k;                     // 近いほどよい
+            for (auto& o : busy) bad += over(o); for (auto& o : soft) bad += 0.5f * over(o);
+            bad += 4 * (std::fmax(m - c.a, 0) + std::fmax(c.c - (w - m), 0)) * z.y + 4 * (std::fmax(m - c.b, 0) + std::fmax(c.e - (h - m), 0)) * z.x;      // 画面の外
+            if (bad < best) best = bad, put = {x * r, y * r};
+        }
+        noteAt[&e] = put;
+    }
+}
 static void note(App& A, ImDrawList* d, const Shot& s, const View& v, const Json& e, float t, float w, float h, float k) {
     const float u = shown(t, e);
     ImVec2 q;
     if (u <= 0 || !spot(A, s, v, fromLonLat(e["lon"].f(), e["lat"].f()), w, h, q)) return;
-    const float fs = 30 * k, dx = e["dx"].f(110) * k, dy = e["dy"].f(-90) * k;
+    const float fs = 30 * k, dx = (A.noteAt.count(&e) ? A.noteAt[&e].first : e["dx"].f(110)) * k, dy = (A.noteAt.count(&e) ? A.noteAt[&e].second : e["dy"].f(-90)) * k;
     ImVec2 z = A.bold->CalcTextSizeA(fs, FLT_MAX, 0, e["text"].s().c_str()), p{q.x + dx * u, q.y + dy * u};
     float x = dx < 0 ? p.x - z.x - 28 * k : p.x;
     d->AddLine(q, p, fadeOf(IM_COL32(8, 12, 20, 200), u), 7 * k); d->AddLine(q, p, fadeOf(IM_COL32(255, 226, 150, 255), u), 3 * k);
@@ -162,7 +252,7 @@ void App::drawScene(float t, int w, int h) {
     auto& shots = scene["shots"].arr;
     int i = 0;
     while (i + 1 < (int)shots.size() && t >= shots[i + 1]["a"].f()) i++;
-    const float k = h / 1080.0f;
+    const float k = h / 1080.0f * scene["text"].f(1);
     auto list = [&](ImDrawList& d) { d._ResetForNewFrame(); d.PushTexture(ImGui::GetIO().Fonts->TexRef); d.PushClipRect({0, 0}, {(float)w, (float)h}); };
     auto over = [&](Canvas& c, float a) {                                            // R.film の上に、薄めて重ねる
         ImDrawList d(ImGui::GetDrawListSharedData()); list(d);
@@ -175,7 +265,9 @@ void App::drawScene(float t, int w, int h) {
         const float mix = smooth((t - at) / 1.0f);
         const bool two = was != now && mix < 1 && spare;
         Shot s = shotAt(*this, base, q, t, two ? was : now); View v;
+        placeNotes(q, w, h, k);
         sel = (int)q["state"].n(0);
+        cast.clear(); for (auto& u : q["focus"].arr) cast.push_back((int)u.n());
         compose(s, v, w, h, true); R.draw(v, to);
         if (two) { s.layer = now; View v2; compose(s, v2, w, h, true); R.draw(v2, *spare); over(*spare, mix); v = v2; }
         ImDrawList d(ImGui::GetDrawListSharedData()); list(d);
@@ -191,12 +283,41 @@ void App::drawScene(float t, int w, int h) {
     const float f = shots[i]["fade"].f(0), a = f > 0 ? smooth((t - shots[i]["a"].f()) / f) : 1;
     if (a < 1 && i > 0) {
         R.prepare(film2, w, h, true);
+        // 前後の地名が二重に見えないよう、前の場面の地名が消えてから、次の場面の地名を出す。見ている所が同じなら、そのままにする
+        int l0 = 0, l1 = 0; Shot p = shotAt(*this, base, shots[i - 1], t, l0), q = shotAt(*this, base, shots[i], t, l1);
+        const bool same = p.ch == q.ch && p.look.map == q.look.map && std::fabs(p.pos - q.pos) < (p.ch == CH_NATION ? 2 : 0.02f) && std::fabs(p.cam.dist / q.cam.dist - 1) < 0.02f && dot(fromLonLat(p.cam.lon, p.cam.lat), fromLonLat(q.cam.lon, q.cam.lat)) > std::cos(0.01f * std::fmin(p.cam.dist, 1)) && std::fabs(p.cam.heading - q.cam.heading) < 1 && std::fabs(p.cam.pitch - q.cam.pitch) < 1;
+        nameInk = same ? 1 : smooth(a * 2.4f - 1.4f);
         whole(shots[i], film2, nullptr);
+        nameInk = same ? 1 : smooth(1 - a * 2.4f);
         whole(shots[i - 1], R.film, nullptr);
+        nameInk = 1;
         over(film2, a);
     } else {
         R.prepare(film2, w, h, true);
         whole(shots[i], R.film, &film2);
         if (a < 1) { ImDrawList d(ImGui::GetDrawListSharedData()); list(d); d.AddRectFilled({0, 0}, {(float)w, (float)h}, IM_COL32(0, 0, 0, (int)(255 * (1 - a)))); paint(&d, R.film); }
     }
+}
+
+// 全部の場面を、1枚の一覧にする（--sheet=）。場面ごとに、まん中の秒の絵と、番号、秒を入れる
+bool App::sceneSheet(const std::wstring& path, int w, int h, int cols) {
+    auto& shots = scene["shots"].arr;
+    const int n = (int)shots.size(), rows = (n + cols - 1) / cols, gap = 6, W = cols * (w + gap) + gap, H = rows * (h + gap) + gap;
+    if (!n || (double)W * H > 2.5e8) return false;
+    std::vector<uint8_t> out((size_t)W * H * 3, 24), px;
+    for (int i = 0; i < n; i++) {
+        const float a = shots[i]["a"].f(), b = shots[i]["b"].f(a + 1), f = std::fmin(shots[i]["fade"].f(0), b - a); int pw = 0, ph = 0;
+        ImGui::NewFrame();
+        drawScene((a + f + b) / 2, w, h);
+        const float k = h / 360.0f, fs = 17 * k; const std::string t = fmt("%d　%.1f〜%.1f秒", i + 1, a, b);
+        ImDrawList d(ImGui::GetDrawListSharedData()); d._ResetForNewFrame(); d.PushTexture(ImGui::GetIO().Fonts->TexRef); d.PushClipRect({0, 0}, {(float)w, (float)h});
+        const ImVec2 z = bold->CalcTextSizeA(fs, FLT_MAX, 0, t.c_str());
+        d.AddRectFilled({0, 0}, {z.x + 14 * k, z.y + 8 * k}, IM_COL32(8, 12, 20, 215)); d.AddText(bold, fs, {7 * k, 4 * k}, IM_COL32(255, 236, 190, 255), t.c_str());
+        paint(&d, R.film);
+        ImGui::EndFrame();
+        if (!R.pixels(R.film, px, pw, ph) || pw != w || ph != h) return false;
+        const int x = gap + i % cols * (w + gap), y = gap + i / cols * (h + gap);
+        for (int r = 0; r < h; r++) memcpy(&out[((size_t)(y + r) * W + x) * 3], &px[(size_t)r * w * 3], (size_t)w * 3);
+    }
+    return Renderer::savePng(path, out, W, H);
 }

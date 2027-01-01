@@ -179,13 +179,13 @@ class Faith:
         k = W.own[cs] == os
         cs, os = cs[k], os[k]
         a = np.flatnonzero(W.alive & (W.n >= 2))
-        due = a[(W.hand[a] == y) | ((W.uid[a] + y) % 10 == 0)]
+        due = a[(W.hand[a] > W.now - 1) | ((W.uid[a] + y) % 10 == 0)]
         if len(due):
             share = np.bincount(os * MAX + self.f[cs], W.eco.N[cs], S * MAX).reshape(S, MAX).astype(float)
             share /= np.maximum(share.sum(1, keepdims=True), 1)
             top = share[:, 1:].argmax(1) + 1
             for s in due[(top[due] != self.sf[due]) & (share[due, top[due]] > 0.25)]:
-                t, x, now, new = int(top[s]), float(share[s, top[s]]), int(self.sf[s]), W.hand[s] == y
+                t, x, now, new = int(top[s]), float(share[s, top[s]]), int(self.sf[s]), W.hand[s] > W.now - 1
                 if now == 0:
                     pal = any(self.sf[q] == t for q in (np.flatnonzero(W.wars.ally[s]).tolist() + [int(W.wars.lord[s])]) if q >= 0)
                     p = 0.10 * (1 + 2 * new + pal) * min(x / 0.4, 2) * (1.5 if self.f[W.cap[s]] == t else 0.6)

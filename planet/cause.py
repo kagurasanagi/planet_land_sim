@@ -28,7 +28,7 @@ def part(x):
 
 class Cause:
     def __init__(self, W):
-        self.W, self.b = W, {}
+        self.W, self.b, self.at = W, {}, -1                                   # at: いま数えている会戦の番号（君主の戦死の理由に使う）
 
     def snap(self):
         """年の初めの状態を覚える。出来事そのもので値が変わる前の、率を決めた値を使うため。"""
@@ -75,7 +75,12 @@ class Cause:
         return f"建国から{v:.0f}年たち、古い国ほど国号ごと替わりやすい" + ("。" + t if (t := self.fall(a)) else "")
 
     def _戦死(self, y, a, b, c, v, h):
-        return "戦争中で、君主が陣中にいた"
+        return f"会戦#{self.at}で討たれた" if self.at >= 0 else "戦争中で、君主が陣中にいた"
+
+    def _会戦(self, y, a, b, c, v, h):
+        return self.W.armies.tell(int(v))
+
+    _引き分け = _会戦
 
     def _断絶(self, y, a, b, c, v, h):
         return "君主に子がなく、継げる一族もいなかった"
@@ -126,10 +131,10 @@ class Cause:
                      self.legit(b, 2.0), (1.6 * (s["civ"][b] > 0), "内乱の最中"), (1.4 * (W.faith.odd[W.cap[a]] > 0.3), "国教と違う教えの土地")], most=3)
 
     def _離反(self, y, a, b, c, v, h):
-        return self._breakaway(a, b, False) or (NONE, DICE)
+        return h or self._breakaway(a, b, False) or (NONE, DICE)
 
     def _独立(self, y, a, b, c, v, h):
-        if v == -2:
+        if v == -2 or h:
             return h or "鎮圧の戦争がつかないまま終わり、もとの国が認めた"
         return self._breakaway(a, b, True) or (NONE, DICE)
 
@@ -169,7 +174,16 @@ class Cause:
         t = pick([(np.exp(1.1 * np.clip(np.log(ratio), -2, 2)), f"国力が相手の{ratio:.1f}倍"), (np.exp(0.8 * float(r[a, 3])), "君主の野心が強い"), (np.exp(w.gr0), "過去に領土を奪われた恨み"),
                   (np.exp(-1.5 * min(w.fr0, 0)), "もともと仲が悪い"), (1.65 * (W.hand[b] >= y - 1 or self.b["civ"][b] > 0), "相手の代替わりや内乱の隙"),
                   (np.exp(0.4 * float(W.faith.clash(W.faith.sf[a], W.faith.sf[b]))), "宗教の対立"), (2.0 * (w.stance[a] == 0), "拡張の方針")], 1.2, 3)
-        return (t, CHANCE) if t else (NONE, DICE)
+        return ("。".join(x for x in (h, t) if x), CHANCE) if t or h else (NONE, DICE)
+
+    def _正当化(self, y, a, b, c, v, h):
+        W = self.W
+        w = W.wars
+        w.gr0, w.fr0 = float(w.gr[a, b]), float(w.fr[a, b])
+        return self._宣戦(y, a, b, c, v, "")
+
+    def _断念(self, y, a, b, c, v, h):
+        return h
 
     def _参戦(self, y, a, b, c, v, h):
         return h
@@ -183,13 +197,12 @@ class Cause:
     _鎮圧 = _内乱終結 = _朝貢 = _属国 = _離脱 = _併合
 
     def _合同(self, y, a, b, c, v, h):
-        return "君主の家が絶え、婚姻でつながる国の君主が継いだ"
+        return h or "君主の家が絶え、婚姻でつながる国の君主が継いだ"
 
-    def _統一(self, y, a, b, c, v, h):
-        return "同じ君主をいただいて60年以上たち、国が一つになった"
+    _封土 = _連合王国 = _連邦 = _加盟 = _脱退 = _教皇 = _寄進 = _戴冠 = _不承認 = _破門 = _仲裁 = _聖戦の呼びかけ = _対立教皇 = _教皇の合一 = _併合
 
     def _同盟(self, y, a, b, c, v, h):
-        return "同じ国をおそれていた"
+        return h or "同じ国をおそれていた"
 
     def _連合(self, y, a, b, c, v, h):
         g = float(self.W.wars.grow[b]) if hasattr(self.W.wars, "grow") else 0

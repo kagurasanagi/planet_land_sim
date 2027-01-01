@@ -105,7 +105,12 @@ static void legend(App& A, int layer) {
         TextColored(SUB, "民族ごとに色分け。近い色は同じ語族");
         for (int i = 0; i < (int)A.familyNow.size() && i < 12; i++) { int f = A.familyNow[i].first; if (f < (int)A.S.familyRgb.size()) chip(A.S.familyRgb[f] | 0xff000000, A.S.family[f].c_str()); }
         break;
-    case FORM: chip(C(0xb0, 0xa3, 0x8f), "首長国"); chip(C(0xd8, 0x8f, 0x3f), "王国"); chip(C(0x9a, 0x5a, 0xc8), "帝国"); chip(C(0x4a, 0xb0, 0xb8), "共和国"); chip(C(0xf0, 0xe0, 0xe0), "教国"); chip(C(0xd0, 0x5f, 0x4a), "汗国"); break;
+    case FORM: for (int i = 0; i < (int)A.S.forms.size() && i < 12; i++) chip(formRgb(i) | 0xff000000, A.S.forms[i].c_str()); break;
+    case SPHERE: TextColored(SUB, "%s", "従う国（朝貢国、属国、封土、同君連合）を、主君の色を薄くして塗る。だれとも主従でない国は灰色"); break;
+    case GARRISON:
+        TextColored(SUB, "%s", A.S.guardSteps ? "マスごとの、守備の兵。記録は10年ごと" : "守備の記録がない版のファイル");
+        if (A.S.guardSteps) { chip(C(0xf0, 0xdc, 0xa8), "100人"); chip(C(0xf0, 0xb0, 0x4c), "700人"); chip(C(0xd8, 0x58, 0x38), "5000人"); chip(C(0x88, 0x1c, 0x40), "3万人以上"); chip(C(0xc8, 0xcc, 0xc8), "ほとんどいない"); }
+        break;
     case CREED:
         A.regions(A.now());
         TextColored(SUB, "宗教ごとに色分け。近い色は同じ教えの分派。着色なしは土地の信仰");
@@ -119,7 +124,7 @@ static std::vector<int> layersOf(int ch) {
     case CH_EARTH: return {LIVING, RELIEF, PLATE, AGE, CRUST, PROV, MANTLE, TEMP, RAIN};
     case CH_ICE: return {LIVING, RELIEF, TEMP, RAIN};
     case CH_PEOPLE: return {ARRIVE, LIVING, RELIEF, BIOME};
-    case CH_NATION: return {COUNTRY, FOLK, CREED, FORM, LIVING, RELIEF};
+    case CH_NATION: return {COUNTRY, FOLK, CREED, FORM, SPHERE, GARRISON, LIVING, RELIEF};
     case CH_NOW: return {LIVING, RELIEF, BIOME, COUNTRY, LANG, POP, TEMP, RAIN, PLATE};
     default: return {LIVING};
     }
@@ -303,7 +308,12 @@ static void newForm(App& A) {
     tip("その土地の言語の単語を組み合わせる");
     SameLine(0, 18 * K);
     if (RadioButton("一般名詞から", n.naming == 1)) n.naming = 1;
-    tip("日本語の一般名詞を使う。例: 歯ブラシ帝国でコロッケが即位。歴史の流れは「言語から」と同じ");
+    tip("日本語の一般名詞を使う。1つの語族は日本の地名になる。例: 歯ブラシ帝国でコロッケが即位。歴史の流れは「言語から」と同じ");
+    label("人名の付け方", "君主と家臣の名前", W);
+    if (RadioButton("国や町と同じ", n.people == 0)) n.people = 0;
+    SameLine(0, 18 * K);
+    if (RadioButton("戦国武将風", n.people == 1)) n.people = 1;
+    tip("名字と諱（いみな）を組み合わせた名。同じ家では1字を受けつぐ。例: 日森常晴、日森常明。歴史の流れは変わらない");
     Spacing();
     if (TreeNodeEx("詳細設定", ImGuiTreeNodeFlags_SpanAvailWidth)) {
         const float V = W;
@@ -317,7 +327,7 @@ static void newForm(App& A) {
         knob("恒星の明るさ", &n.star, 0.85f, 1.15f, "太陽 ×%.3f", def.star, "最終時点の明るさ。過去は太陽と同じ割合で暗くなる", V);
         knob("地軸の傾き", &n.tilt, 0, 60, "%.1f 度", def.tilt, "大きいほど季節差が大きい", V);
         TextColored(SUB, "地球の値から離れるほど精度は下がる");
-        if (Button("地球の値に戻す")) { NewPlanet k; k.quality = n.quality; k.naming = n.naming; k.total = n.total; memcpy(k.name, n.name, sizeof k.name); memcpy(k.seed, n.seed, sizeof k.seed); n = k; }
+        if (Button("地球の値に戻す")) { NewPlanet k; k.quality = n.quality; k.naming = n.naming; k.people = n.people; k.total = n.total; memcpy(k.name, n.name, sizeof k.name); memcpy(k.seed, n.seed, sizeof k.seed); n = k; }
         TreePop();
     }
     Spacing(); Separator(); Spacing();
@@ -626,7 +636,12 @@ void App::ui() {
     tip("再生・停止（スペースキー）");
     SameLine(0, 14 * K);
     { ImVec2 q = GetCursorPos(); std::string t = when(now()); PushFont(bold, 20); TextUnformatted(t.empty() ? CHAPTER_NAME[ch] : t.c_str()); PopFont(); SetCursorPos({q.x + 200 * K, q.y}); }
-    SetNextItemWidth(150 * K); SliderFloat("##speed", &speed, ch == CH_NATION ? 0.02f : 0.1f, 8, speed < 0.095f ? "再生速度 ×%.2f" : "再生速度 ×%.1f", ImGuiSliderFlags_Logarithmic);
+    {
+        const float rate = speed * last(CH_NATION) / span(CH_NATION);              // 国の歴史では、1秒に何年進むかで示す
+        std::string t = ch != CH_NATION ? "再生速度 ×%.1f" : rate >= 0.95f ? fmt("1秒に%.0f年", rate) : fmt("1秒に%.1fか月", rate * 12);
+        SetNextItemWidth(150 * K); SliderFloat("##speed", &speed, ch == CH_NATION ? 0.002f : 0.1f, 8, t.c_str(), ImGuiSliderFlags_Logarithmic);
+        if (ch != CH_NATION) speed = std::fmax(speed, 0.1f);
+    }
     if (IsItemClicked(ImGuiMouseButton_Right)) speed = 1;
     SameLine(0, 16 * K); Checkbox("連続再生", &chain); tip("章の終わりで止まらず、次の章へ進む");
     SameLine(0, 16 * K); Checkbox("自動回転", &turning);
@@ -634,10 +649,15 @@ void App::ui() {
         PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
         SameLine(0, 16 * K); if (Button("−10年")) seek((int)pos[ch] - 10);
         SameLine(0, 4 * K); if (Button("−1年")) seek((int)pos[ch] - 1);
+        if (this->S.months) { SameLine(0, 4 * K); if (Button("−1月")) seekMonth(month(now()) - 1); SameLine(0, 4 * K); if (Button("+1月")) seekMonth(month(now()) + 1); }
         SameLine(0, 4 * K); if (Button("+1年")) seek((int)pos[ch] + 1);
         SameLine(0, 4 * K); if (Button("+10年")) seek((int)pos[ch] + 10);
         PopItemFlag();
         SameLine(0, 16 * K); Checkbox("イベント", &look.marks);
+        if (this->S.hosts) { SameLine(0, 10 * K); Checkbox("軍", &look.army); tip("大きな戦争（両国が約12万km²以上、大きいほうが約37万km²以上）の軍と会戦。枠の赤は攻めた側、青は守った側"); }
+        if (this->S.heldRows) { SameLine(0, 10 * K); Checkbox("占領", &look.held); tip("戦争の途中で占領されている土地を、占領した国の色に寄せる"); }
+        SameLine(0, 10 * K); Checkbox("選択国を強調", &look.focus); tip("選んだ国だけを目立たせ、ほかの国の色を薄くする");
+        SameLine(0, 10 * K); if (pill("検索", finding)) finding = !finding;
     }
     if (ch == CH_EARTH) {
         SameLine(0, 16 * K); Checkbox("自動追尾", &tour); tip("再生中、大陸の分裂や衝突の場所へ視点を移動");
@@ -669,11 +689,12 @@ void App::ui() {
         if (past || (ch == CH_NOW && this->S.ready)) { if (BeginTabItem("国家", nullptr, showState ? ImGuiTabItemFlags_SetSelected : 0)) { statePanel(); EndTabItem(); } }
         showState = false;
         if (past && BeginTabItem("年表", nullptr, tab == 1 ? ImGuiTabItemFlags_SetSelected : 0)) { chronicle(); EndTabItem(); }
-        if (BeginTabItem("データ", nullptr, tab == 2 ? ImGuiTabItemFlags_SetSelected : 0)) { if (past) worldPanel(); else factPanel(*this); EndTabItem(); }
+        if (BeginTabItem("データ", nullptr, tab == 2 ? ImGuiTabItemFlags_SetSelected : 0)) { if (past) worldPanel(); else factPanel(*this);  EndTabItem(); }
         if (BeginTabItem("表示設定")) { BeginChild("l"); lookPanel(*this); EndChild(); EndTabItem(); }
         EndTabBar();
     }
     End();
+    if (ch == CH_NATION && this->S.ready) { warWindow(); battleWindow(); findWindow(); }
     // カーソルの場所
     if (!GetIO().WantCaptureMouse && ch != CH_BIRTH) {
         V3 d; ImVec2 m = GetIO().MousePos;

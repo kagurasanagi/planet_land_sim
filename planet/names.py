@@ -49,6 +49,8 @@ DIG = "〇一二三四五六七八九"
 def label(n, suffix):
     """地形の名の表示。黒河＋川 → 黒河、大山＋山脈 → 大山脈。"""
     t = n.text
+    if not n.head and len(t) > 1 and t.endswith(suffix):                     # 白川＋川 → 白川
+        return t
     if n.yomi and n.head and t[-1] in SAME.get(suffix, ""):                   # 一般名詞の名（主な語がない）は、そのまま後ろに付ける
         return t if suffix in ("川", "湖", "海", "島", "山", "湾") else t[:-1] + suffix
     return t + suffix
@@ -170,8 +172,8 @@ class Namer:
             return self.make(t, mod, "", w, "", True, "", "", of(mod) + "人々" if mod != "民" else "人々", g)
         return self.fit(make, used, 7)
 
-    def land(self, t, g, folk, town, used=(), living=()):
-        """国の名（後ろに「王国」などを付けて表示する）。used はこれまでに使った名、living はそのうち今ある国の名（こちらとは決して重ねない）。"""
+    def land(self, t, g, folk, town, used=(), living=(), kin=(), folks=(), side={}):
+        """国の名（後ろに「王国」などを付けて表示する）。used はこれまでに使った名、living はそのうち今ある国の名（こちらとは決して重ねない）。kin・folks・side は nouns.py だけが使う。"""
         S = t.style
 
         def make():

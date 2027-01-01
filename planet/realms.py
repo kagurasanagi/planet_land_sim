@@ -1,7 +1,7 @@
 """国の移り変わりを、地図で見られる形に整える（計算の結果そのものは変えない）。
 
   - 国の計算は1年ごとに進む。その1歩ごとの持ち主を並べる
-  - 5年続かなかった持ち主の変化は、争いのうちとみなして動かさない
+  - 5年続かなかった持ち主の変化は、争いのうちとみなして動かさない。もとの国が滅びていれば、すぐ動かす
   - 小さな国（都市国家）は、最後の状態になるまで領土を出さない
   - 国ごとに一つの色を決め、続いているあいだ変えない。一度でも境を接した国どうしは、なるべく違う色にする
 """
@@ -45,6 +45,12 @@ def settle(H: np.ndarray) -> np.ndarray:
         if len(k):
             now[k] = h[k]
             D[t - HOLD + 1:t + 1, k] = h[k]
+            n[k], cand[k] = 0, none
+        live = np.zeros(65536, bool)
+        live[h] = True
+        k = np.flatnonzero(~live[now] & (now != h))                       # 滅びた国の名と色を、残さない
+        if len(k):
+            now[k] = D[t, k] = h[k]
             n[k], cand[k] = 0, none
     D[-1] = H[-1]
     return D
@@ -149,13 +155,18 @@ def history(st, keep, host, uids, f: int) -> dict:
     more = more[back[host[more]] >= 0]
     src = np.r_[np.arange(len(cells)), back[host[more]]]
     full = np.r_[cells, more]
-    last, at, cell, own = np.zeros(len(full), np.uint16), [0], [], []
+    last, at, cell, own, mon = np.zeros(len(full), np.uint16), [0], [], [], []
+    when = np.zeros(len(cells) + 1, np.uint8)                               # その年の、持ち主が変わった月
+    place = np.searchsorted(cells, st.log_cell)
     for t in range(T):
         d = D[t][src]
+        when[:] = 0
+        when[place[st.log_at[t]:st.log_at[t + 1]]] = st.log_mon[st.log_at[t]:st.log_at[t + 1]]
         k = np.flatnonzero(d != last)
         cell.append(full[k])
         own.append(d[k])
+        mon.append(when[src[k]])
         at.append(at[-1] + len(k))
         last = d
-    return dict(at=np.array(at, np.uint32), cell=np.concatenate(cell).astype(np.uint16), own=np.concatenate(own).astype(np.uint16), rgb=rgb,
+    return dict(at=np.array(at, np.uint32), cell=np.concatenate(cell).astype(np.uint16), own=np.concatenate(own).astype(np.uint16), mon=np.concatenate(mon).astype(np.uint8), rgb=rgb,
                 states=states, cities=cities, top=np.round(top / 1e4).astype(np.uint16), contact=contact, order=order)

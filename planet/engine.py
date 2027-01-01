@@ -411,7 +411,7 @@ class Engine:
         if R:
             story = json.loads((out / "story.json").read_text(encoding="utf8"))
             self.w.add("HIST", dict(steps=len(R["hist_states"]), dt=1, start=story["start"], cells=get_mesh(FS).n, cube=n),
-                       map=(names(P["cell"]), False), **{k: (R["hist_" + k], False) for k in ("at", "cell", "own", "rgb", "states", "cities", "top")})
+                       map=(names(P["cell"]), False), **{k: (R["hist_" + k], False) for k in ("at", "cell", "own", "mon", "rgb", "states", "cities", "top") if "hist_" + k in R})
             self.w.add("STOR", story, spot=(R.pop("spot"), False),
                        **{k: (v, k not in ("text", "fk_rgb", "fm_rgb")) for k, v in R.items() if not k.startswith("hist_")})
         self.note("")
@@ -435,7 +435,7 @@ class Engine:
         seed = HERE.number()
         self.w.add("META", dict(version=2, number=seed, f=o.f, fine=o.fine, zstep=Z_STEP, run_in=pl.RUN_IN, **asdict(HERE)))
         # 計算は何十分も続く。途中でプログラムが更新されても止まらないよう、後の章で使うものも、ここで全部読みこむ
-        from . import atlas, chronicle, debugview, earth, folk, people, places, realms, refine, world  # noqa: F401
+        from . import atlas, chronicle, debugview, earth, folk, people, places, realms, refine, season, unions, church, world  # noqa: F401
         if o.source:
             self.world(o.source)
         else:

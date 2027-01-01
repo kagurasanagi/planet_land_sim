@@ -68,21 +68,21 @@ static void style(App& a, float k) {
     s.FontSizeBase = 16; s.FontScaleDpi = k;
     a.scale = k;
 }
-static void fonts(App& a) {
+static void fonts(App& a, const std::string& font, const std::string& bold) {       // font と bold は、代わりに使う書体のファイル（空なら Windows の書体）
     auto& f = *ImGui::GetIO().Fonts;
     wchar_t w[MAX_PATH]; GetWindowsDirectoryW(w, MAX_PATH);
     std::string dir = narrow(w) + "\\Fonts\\";
     auto exists = [](const std::string& p) { return GetFileAttributesW(wide(p).c_str()) != INVALID_FILE_ATTRIBUTES; };
-    auto add = [&](std::initializer_list<const char*> names) {
-        ImFont* r = nullptr;
+    auto add = [&](const std::string& own, std::initializer_list<const char*> names) {
+        ImFont* r = own.empty() || !exists(own) ? nullptr : f.AddFontFromFileTTF(own.c_str(), 16);
         for (auto n : names) if (!r && exists(dir + n)) r = f.AddFontFromFileTTF((dir + n).c_str(), 16);
         if (!r) r = f.AddFontDefault();
         ImFontConfig c; c.MergeMode = true;
         if (exists(dir + "seguisym.ttf")) f.AddFontFromFileTTF((dir + "seguisym.ttf").c_str(), 16, &c);
         return r;
     };
-    a.font = add({"YuGothM.ttc", "meiryo.ttc", "msgothic.ttc"});
-    a.bold = add({"YuGothB.ttc", "meiryob.ttc", "msgothic.ttc"});
+    a.font = add(font, {"YuGothM.ttc", "meiryo.ttc", "msgothic.ttc"});
+    a.bold = add(bold.empty() ? font : bold, {"YuGothB.ttc", "meiryob.ttc", "msgothic.ttc"});
 }
 
 // マウスとキーで視点を動かす
@@ -115,7 +115,9 @@ static void control(App& a, HWND h, float dt) {
     if (ImGui::IsMouseDragging(1, 1)) { g.pitch -= io.MouseDelta.y * 0.25f; g.heading += io.MouseDelta.x * 0.25f; }
     if (ImGui::IsMouseReleased(0) && io.MouseDragMaxDistanceSqr[0] < 16 && a.S.ready && (a.ch == CH_NATION || (a.ch == CH_NOW && a.layerOf[CH_NOW] == COUNTRY))) {      // 押した場所の国を選ぶ
         V3 d;
-        if (a.pick(io.MousePos.x, io.MousePos.y, (int)io.DisplaySize.x, (int)io.DisplaySize.y, a.view, a.now(), d)) a.select(a.stateAt(d, a.now()), false);
+        bool hit = false;
+        for (auto& q : a.hot) if (std::hypot(q.x - io.MousePos.x, q.y - io.MousePos.y) < q.r) { const auto keep = a.goal; a.openBattle(q.battle); a.goal = keep; hit = true; break; }      // 会戦の印
+        if (!hit && a.pick(io.MousePos.x, io.MousePos.y, (int)io.DisplaySize.x, (int)io.DisplaySize.y, a.view, a.now(), d)) { a.spotAt = d; a.hasSpot = true; a.select(a.stateAt(d, a.now()), false); }
     }
     if (io.MouseWheel) g.dist *= std::pow(0.86f, io.MouseWheel);
     if (ImGui::IsMouseDoubleClicked(0)) {
@@ -136,7 +138,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
         else file = s;
     }
     auto num = [&](const wchar_t* k, float d) { auto i = opt.find(k); return i == opt.end() ? d : (float)_wtof(i->second.c_str()); };
-    const bool batch = opt.count(L"shot") || opt.count(L"movie") || opt.count(L"bench") || opt.count(L"at");
+    const bool batch = opt.count(L"shot") || opt.count(L"movie") || opt.count(L"bench") || opt.count(L"at") || opt.count(L"sheet");
     int W = 1600, H = 960;
     if (opt.count(L"size")) swscanf_s(opt[L"size"].c_str(), L"%dx%d", &W, &H);
     WNDCLASSEXW wc{sizeof wc, CS_HREDRAW | CS_VREDRAW, proc, 0, 0, inst, LoadIconW(inst, MAKEINTRESOURCEW(1)), LoadCursorW(nullptr, IDC_ARROW), nullptr, nullptr, L"PlanetAtlas", nullptr};
@@ -152,7 +154,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
     { wchar_t p[2048]; GetModuleFileNameW(nullptr, p, 2048); std::wstring e = p; e.resize(e.find_last_of(L'\\')); a.outDir = (a.root.empty() ? e : a.root) + L"\\out"; }
     ImGui::CreateContext();
     ImGui::GetIO().IniFilename = nullptr;
-    fonts(a);
+    fonts(a, narrow(opt[L"font"]), narrow(opt[L"bold"]));
     style(a, batch ? num(L"scale", 1) : GetDpiForWindow(h) / 96.0f);
     ImGui_ImplWin32_Init(h);
     ImGui_ImplDX11_Init(a.R.device(), a.R.context());
@@ -198,6 +200,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
         a.wantMovie = num(L"moviepanel", 0) > 0;
         if (int u = (int)num(L"state", 0)) a.select(u, num(L"fly", 0) > 0), a.cam = a.goal;
         a.tab = (int)num(L"tab", -1);
+        if (opt.count(L"month")) a.pos[a.ch] = num(L"month", 0) / 12;
+        if (opt.count(L"battle")) { const auto c = a.cam; a.openBattle((int)num(L"battle", 0)); a.battleAt = num(L"stage", 0); if (opt.count(L"lon")) a.goal = c; a.cam = a.goal; }
+        if (opt.count(L"war")) { const auto c = a.cam; a.openWar((int)num(L"war", 0)); if (opt.count(L"pos")) a.pos[CH_NATION] = num(L"pos", 0); if (opt.count(L"lon")) a.goal = c; a.cam = a.goal; }
+        l.focus = num(L"focus", 0) > 0; l.held = num(L"held", 1) > 0; l.army = num(L"army", 1) > 0; a.finding = num(L"find", 0) > 0;
+        if (opt.count(L"place")) { a.spotAt = fromLonLat(a.cam.lon, a.cam.lat); a.hasSpot = true; }
+        if (opt.count(L"export")) { tell(narrow(a.exportState((int)num(L"export", 1)))); tell(narrow(a.exportNames())); }
         if (opt.count(L"bench")) {
             a.update(0.001f);
             int n = (int)num(L"n", 200); double t0 = 0;
@@ -240,6 +248,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
             if (!a.R.capture(a.R.screen, opt[L"shot"])) code = 3;
         }
         if (opt.count(L"scene") && !a.loadScene(opt[L"scene"])) { tell("台本を読めません"); if (log) fclose(log); return 5; }
+        if (a.scene && opt.count(L"sheet")) {                                   // 台本の全部の場面を、小さな絵の一覧にする。--sheet=一覧.png --size=480x270 --cols=5
+            a.base = a.now(); a.R.prepare(a.R.film, W, H, true);
+            ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame();
+            if (!a.sceneSheet(opt[L"sheet"], W, H, std::max((int)num(L"cols", 5), 1))) code = 3;
+        }
         if (a.scene && opt.count(L"at")) {                                      // 台本の、書いた秒の絵だけを PNG にする。--at=3,12.5 --shots=フォルダー
             a.base = a.now(); a.R.prepare(a.R.film, W, H, true);
             std::wstring s = opt[L"at"];

@@ -24,6 +24,7 @@ def test_values_are_kept_in_range():
     assert isinstance(s.plates, int)
     assert Setting().naming == 0 and Setting.of(dict(naming=5)).naming == 1
     assert Setting(name="A", naming=1).number() == Setting(name="A").number()          # 名前の付け方では、惑星は変わらない
+    assert Setting().people == 0 and Setting(name="A", people=1).number() == Setting(name="A").number()
 
 
 def test_recording_can_be_read_back(tmp_path):

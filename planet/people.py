@@ -102,6 +102,14 @@ class Land:
         return coo_matrix((w[ok], (i[ok], j[ok])), shape=(m.n, m.n)).tocsr()
 
 
+def monthly(clim, L: Land):
+    """国の格子での、月ごとの気温（℃）と降水量（mm/日）。(12か月 × マス) が2つ。1月が0番。"""
+    p = parents(int(clim["f"]), L.f)
+    n = np.maximum(np.bincount(p, minlength=L.m.n), 1)
+    mean = lambda a: np.stack([np.bincount(p, v, L.m.n) / n for v in a]).astype(np.float32)
+    return mean(clim["T_sl"]) - 6.0 * np.maximum(L.elev, 0) / 1000, mean(clim["P"])
+
+
 def suitability(w: dict):
     """細かい格子での、農耕の向き（0〜1）と、人口密度（人/km2、産業化より前）。"""
     b = w["bio"]
@@ -270,14 +278,15 @@ def spread(w, seeds, labels, cost, iters=60, d_seed=None):
 class People:
     """人の歴史をまとめて計算する。"""
 
-    def __init__(self, w: dict, seed: int, say=print, geology=None, tick=None):
-        """geology: 地質の図（tect.npz）。資源の場所に使う。なければ起伏から代わりを作る。tick(y): 国の計算の途中の呼び出し。"""
+    def __init__(self, w: dict, seed: int, say=print, geology=None, tick=None, climate=None):
+        """geology: 地質の図（tect.npz）。資源の場所に使う。なければ起伏から代わりを作る。climate: 月ごとの気候（climate.npz）。作柄と行軍の季節に使う。tick(y): 国の計算の途中の呼び出し。"""
         self.w, self.say, self.seed, self.tick = w, say, seed % 2 ** 31, tick
         self.rng = np.random.default_rng(seed * 1000 + 17)
         w["crop"], w["dens"] = suitability(w)
         self.f, self.fine = int(w["f"]), get_mesh(int(w["f"]))
         self.L, self.S = Land(w, FL), Land(w, FS)
         self.res = resources(geology, self.S, self.seed) if geology is not None else None
+        self.S.season = monthly(climate, self.S) if climate is not None else None
         self.pop_total = float((w["dens"] * self.fine.area_np).sum() * R_KM ** 2)
         say(f"土地の評価。農耕に向く陸 {(self.fine.area_np * (w['crop'] > .2)).sum() / self.fine.area_np[~w['sea']].sum():.0%}、人口 {self.pop_total / 1e6:.0f} 百万人")
 
