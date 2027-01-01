@@ -684,7 +684,8 @@ void App::overlay(ImDrawList* d, const Shot& s, const View& v, int w, int h, flo
             if (nat && b.kind == 0 && b.pri < 10 && dist > (era ? 0.45f : 0.0f)) continue;
             const char* text = b.text.c_str();                                 // その年の名前
             if (year >= 0) for (auto& w : b.was) if (w.first >= year) text = w.second.c_str();
-            if (era && b.cell >= 0) { if (dist > 0.3f) continue; text = S.town(b.cell, liveYear); if (!*text) continue; }
+            if (era && b.cell >= 0) { if (dist > 0.3f) continue; text = S.town(b.cell, liveYear); if (!*text) continue;
+                if (b.cell < (int)S.spot.size() && std::any_of(live.begin(), live.end(), [&](const Label& o) { return o.kind == 3 && dot(o.d, S.spot[b.cell]) > 0.9999999f; })) continue; }      // その年の都は、王都などの名で別に出している
             if (b.kind == 3 && b.pri < 4.2f && dist > 0.5f) continue;
             if (b.kind == 3 && dist > (b.pri >= 4 ? 0.75f + (b.pri - 4) * 0.25f : 0.05f + b.pri * 0.25f)) continue;
             ImVec2 q;
