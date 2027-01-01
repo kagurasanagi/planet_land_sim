@@ -54,16 +54,24 @@ void App::drawArmies(ImDrawList* d, const Shot& s, const View& v, int w, int h, 
     if (battle >= 0 && battle < S.battles && S.bt_t[battle] <= T) mark(battle);
     if (war >= 0) { for (int b : S.battlesIn(war)) if (S.bt_t[b] <= T && b != battle) mark(b); }
     else if (dist < 3) for (int b = (int)(std::upper_bound(S.bt_t, S.bt_t + S.battles, T) - S.bt_t) - 1, n = 0; b >= 0 && S.bt_t[b] > T - 12 && n < 60; b--, n++) if (b != battle) mark(b);
-    for (const Piece& m : pieces) if (const int f = fought(m, T)) {            // 会戦のあとの3か月は、勝った軍と負けた軍に印を付ける
+    for (const Fate& f : fates) {                                             // 包囲の終わり。3か月のあいだ出す
+        float x, y; if (dist > 2.5f || !project(f.d, f.up, x, y)) continue;
+        const char* t = f.fell ? "落城" : "囲みが解ける"; const float fs = 14 * k; const ImVec2 z = bold->CalcTextSizeA(fs, FLT_MAX, 0, t), at2{x - z.x / 2, 0}; float top = y - 26 * k - z.y / 2;
+        for (const Piece& m : pieces) { float px, py; if (project(m.d, m.up, px, py) && std::fabs(px - x) < m.r + z.x / 2 && std::fabs(py - y) < m.r + 24 * k) top = std::fmin(top, py - m.r - 14 * k - z.y); }      // 駒があれば、その上に出す
+        const ImVec2 q{at2.x, top}; if (!plan) taken.push_back({q.x - 8 * k, q.y - 4 * k, q.x + z.x + 8 * k, q.y + z.y + 4 * k});
+        d->AddRectFilled({q.x - 6 * k, q.y - 2 * k}, {q.x + z.x + 6 * k, q.y + z.y + 2 * k}, f.fell ? IM_COL32(176, 48, 36, 235) : IM_COL32(46, 92, 132, 235), 4 * k); d->AddText(bold, fs, q, IM_COL32(255, 246, 232, 255), t);
+    }
+    for (const Piece& m : pieces) if (const int f = m.shut ? 0 : fought(m, T)) {            // 会戦のあとの3か月は、勝った軍と負けた軍に印を付ける
         float x, y; if ((!m.own && dist > 2.5f) || !project(m.d, m.up, x, y)) continue;
         const float r = clampf(m.r * 0.5f, 7 * k, 12 * k), fs = r * 1.45f; const ImVec2 q{x + m.r * 0.78f, y - m.r * 0.78f}; const char* t = f > 0 ? "勝" : "敗"; const ImVec2 z = bold->CalcTextSizeA(fs, FLT_MAX, 0, t);
         d->AddCircleFilled(q, r, f > 0 ? IM_COL32(255, 206, 72, 255) : IM_COL32(52, 56, 66, 255)); d->AddCircle(q, r, f > 0 ? IM_COL32(92, 58, 8, 255) : IM_COL32(206, 212, 222, 255), 0, 1.4f * k);
         d->AddText(bold, fs, {q.x - z.x / 2, q.y - z.y / 2}, f > 0 ? IM_COL32(64, 38, 4, 255) : IM_COL32(236, 240, 246, 255), t);
     }
     for (const Tag& g : tags) {                                               // 率いる人と人数。下、上、右、左の順に、空いた所へ
-        const int a = g.m->a, al = g.m->mode == 4 || g.m->mode == 5 ? 170 : 255;
+        const int a = g.m->a, al = !g.m->siege && (g.m->mode == 4 || g.m->mode == 5) ? 170 : 255;
         std::string t = S.ar_gen[a] >= 0 ? S.general(S.ar_gen[a]) : S.ar_king[a] >= 0 ? S.general(-2 - S.ar_king[a]) : "";
         t += (t.empty() ? "" : " ") + manText(g.m->men) + "人";
+        if (g.m->shut) t = fmt("籠城 %dか月目　", g.m->siege) + t; else if (g.m->siege) t = (std::any_of(pieces.begin(), pieces.end(), [&](const Piece& o) { return o.shut && length(o.d - g.m->d) < 1e-6f; }) ? "包囲　" : fmt("包囲 %dか月目　", g.m->siege)) + t;
         const float fs = 12.5f * k, e = g.m->r + 3 * k; const ImVec2 tz = font->CalcTextSizeA(fs, FLT_MAX, 0, t.c_str()), q = g.q;
         const ImVec2 o[4] = {{q.x - tz.x / 2, q.y + e}, {q.x - tz.x / 2, q.y - e - tz.y}, {q.x + e, q.y - tz.y / 2}, {q.x - e - tz.x, q.y - tz.y / 2}};
         const auto was = tagSide.find(g.m->i); const int first = was == tagSide.end() ? 0 : was->second;      // 前と同じ側が空いていれば、そこに置く。動画で名前が跳び回らないように

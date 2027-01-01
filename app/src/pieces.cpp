@@ -109,8 +109,8 @@ void App::tread(const Shot& s) {
             int f = e; while (f > r.a && S.ar_cell[S.trackRow(f - 1)] == S.ar_cell[S.trackRow(e)]) f--;      // f〜e: 同じマスにいた行
             const float gone = e == j ? 0 : now - S.ar_t[S.trackRow(e + 1)];
             if (gone > 12) break;
-            bool held = false; for (int q = f; q <= e; q++) held |= S.ar_mode[S.trackRow(q)] != 6;             // 退却で通っただけの所は塗らない
-            if (held) R.natMarch.push_back({S.ar_cell[S.trackRow(e)], S.hs_state[i], std::fmin(ease((now - S.ar_t[S.trackRow(f)]) * 3), 1 - gone / 12), foes});
+            bool held = false, siege = false; for (int q = f; q <= e; q++) { const int o = S.ar_mode[S.trackRow(q)]; held |= o != 6; siege |= o == 3; }      // 退却で通っただけの所と、落ちていない町は塗らない
+            if (held && !siege) R.natMarch.push_back({S.ar_cell[S.trackRow(e)], S.hs_state[i], std::fmin(ease((now - S.ar_t[S.trackRow(f)]) * 3), 1 - gone / 12), foes});
             e = f - 1;
         }
     }
@@ -128,7 +128,7 @@ int App::fought(const Piece& m, int T) const {
 }
 
 void App::muster(const Shot& s, View& v, int h, float k) {
-    pieces.clear();
+    pieces.clear(); fates.clear();
     if (s.ch != CH_NATION || !S.ready || !S.hosts || !s.look.army) return;
     const float now = (s.pos + 1e-3f) * 12; const int T = month(s);
     gather(s);
@@ -138,7 +138,7 @@ void App::muster(const Shot& s, View& v, int h, float k) {
     auto pixel = [&](V3 p) { return ray * std::sqrt(dist * length(v.eye - p)); };                       // 1画素ぶんの長さ。遠くの駒が小さくなりすぎないように、手前と平均する
 
     // ---- 居場所と、進む向き ----
-    struct Unit { int i, a, j, mode, since, here, dest; Story::Span r; V3 p, leg, was, came; bool own; float men, z; Trail road; float x; float face = 0; V3 d; };      // road, x: 進んだ道と、いまの区間のどこにいるか
+    struct Unit { int i, a, j, mode, since, here, dest; Story::Span r; V3 p, leg, was, came; bool own; float men, z; Trail road; float x; float face = 0; V3 d; float room = 0; int camp = -1; };      // road, x: 進んだ道と、いまの区間のどこにいるか
     std::vector<Unit> units;
     auto legAt = [&](Story::Span r, int t) {                                  // t の月に進む区間。止まっていれば、最後に進んだ区間（まだなら、これから進む区間）
         auto leg = [&](int e) { return ok(cell(e)) && ok(cell(e + 1)) ? S.spot[cell(e + 1)] - S.spot[cell(e)] : V3{0, 0, 0}; };
@@ -174,7 +174,42 @@ void App::muster(const Shot& s, View& v, int h, float k) {
     }
 
     units.erase(std::remove_if(units.begin(), units.end(), [&](const Unit& m) { return !v.map && dot(m.p, v.eye - m.p) <= 0; }), units.end());      // 惑星の裏側
+    // ---- 包囲と籠城 ---- 城にこもる軍は駒を出さず、囲む軍は、町のまわりに並ぶ何個もの駒にする。会戦のあった月だけは、両軍を1つずつ出す
+    struct Camp { int cell, war, lead = -1, since, fight = -1; std::vector<int> out, in; float z = 0, men = 0, shut = 0, open = 1, size = 0; uint32_t lord = 0; };
+    std::vector<Camp> camps;
+    const auto &owners = R.owners(), &heldBy = R.heldBy();
+    auto lordOf = [&](int c) { return c < (int)heldBy.size() && heldBy[c] ? heldBy[c] : c < (int)owners.size() ? owners[c] : 0; };
+    for (size_t u = 0; u < units.size(); u++) {
+        Unit& m = units[u]; m.room = m.z;
+        if (m.dest != m.here || m.mode == 6 || m.camp >= 0) continue;
+        const int w = S.hs_war[m.i], lord = lordOf(m.here), side = S.sideIn(w, lord);
+        if (!side || side == S.hs_side[m.i]) continue;                        // 攻める側から調べる
+        Camp c{m.here, w}; c.since = m.since; bool siege = false;
+        for (size_t o = 0; o < units.size(); o++) if (units[o].here == m.here && units[o].dest == m.here && units[o].mode != 6 && S.hs_war[units[o].i] == w) {
+            const bool att = S.hs_side[units[o].i] != side; (att ? c.out : c.in).push_back((int)o); if (att) siege |= units[o].mode == 3, c.since = std::min(c.since, units[o].since);
+        }
+        if (!siege && (c.in.empty() || S.capitalAt(lord, T / 12) != m.here)) continue;
+        for (int b : S.battlesIn(w)) if (S.bt_cell[b] == m.here && S.bt_t[b] <= T && S.bt_t[b] >= c.since) c.fight = std::max(c.fight, (int)S.bt_t[b]);
+        if (c.fight == T) continue;
+        c.lead = c.out[0]; c.lord = tint(lord); c.open = ease(std::fmin(now - c.since, now - c.fight - 1) * 2 + 0.3f);
+        for (int o : c.out) { Unit& q = units[o]; q.camp = (int)camps.size(); q.room = 0; c.men += q.men; if (q.men > units[c.lead].men) c.lead = o; }
+        for (int o : c.in) { units[o].camp = (int)camps.size(); units[o].room = 0; c.shut += units[o].men; }
+        c.z = bigness(c.men) / bigness(units[c.lead].men) * units[c.lead].z * 0.52f; c.size = c.z * 3.6f; units[c.lead].room = c.size;
+        camps.push_back(c);
+    }
+    for (int i : liveHosts) {                                                 // 直前の3か月に終わった包囲
+        if (war >= 0 && S.hs_war[i] != war) continue;
+        const Story::Span r = S.track(i); int j = r.a; while (j + 1 < r.b && S.ar_t[S.trackRow(j + 1)] <= T) j++;
+        for (int e = j; e > r.a && S.ar_t[S.trackRow(e)] > T - 3; e--) {
+            const int c = cell(e - 1); if (S.ar_mode[S.trackRow(e - 1)] != 3 || !ok(c) || (cell(e) == c && S.ar_mode[S.trackRow(e)] == 3)) continue;
+            const bool fell = S.sideIn(S.hs_war[i], lordOf(c)) == S.hs_side[i], camp = std::any_of(camps.begin(), camps.end(), [&](const Camp& q) { return q.cell == c; });
+            const bool peace = fell && S.ar_mode[S.trackRow(e)] == 6;          // 負けて退いたのに攻めた側の土地になったのは、講和のため
+            if (camp || peace || (!fell && cell(j) == c) || (!v.map && dot(S.spot[c], v.eye - S.spot[c]) <= 0) || std::any_of(fates.begin(), fates.end(), [&](const Fate& q) { return length(q.d - S.spot[c]) < 1e-6f; })) break;
+            fates.push_back({S.spot[c], ground(S.spot[c], s) + 0.002f, fell}); break;
+        }
+    }
     for (Unit& m : units) {
+        if (m.camp >= 0) { m.d = m.p; continue; }
         const Spot g(m.p, v);
         const float px = pixel(g.o), Y = m.z * px * 0.86f;
         // ---- 向き ---- 進む方へ。約380km以内に敵がいれば、そちらへ
@@ -186,7 +221,7 @@ void App::muster(const Shot& s, View& v, int h, float k) {
         for (const Unit& o : units) if (S.hs_war[o.i] == S.hs_war[m.i] && S.hs_side[o.i] != S.hs_side[m.i]) { const float a = length(o.p - m.p); if (a < gap) { gap2 = gap; next = foe; gap = a; foe = &o; } else if (a < gap2) { gap2 = a; next = &o; } }
         P2 side{dot(v.right, g.e), dot(v.right, g.n)}; side = side * (1 / std::fmax(std::hypot(side.x, side.y), 1e-3f));
         if (foe) {                                                            // 近い敵とは、間をあけて向き合う。同じマスなら、後から来たほうの道筋で
-            const float room = Y + 0.86f * foe->z * px + 26 * k * px, near_ = ease((0.06f - gap) / 0.03f), close = ease((room * 1.2f - gap) / (room * 0.6f));
+            const float room = Y + 0.86f * std::fmax(foe->room, foe->z) * px + 26 * k * px, near_ = ease((0.06f - gap) / 0.03f), close = ease((room * 1.2f - gap) / (room * 0.6f));
             // 同じマスで会うときの軸: 後から来たほうの道筋。離れていくにつれて、実際の向きへ移す
             const auto into = [&](const Unit& a, const Unit& b) { return a.dest != a.here && a.dest == b.dest; };
             const int tm = into(m, *foe) ? T + 1 : m.since, tf = into(*foe, m) ? T + 1 : foe->since; const bool mine = tm > tf || (tm == tf && m.i < foe->i);
@@ -200,8 +235,8 @@ void App::muster(const Shot& s, View& v, int h, float k) {
                 side = side * (1 - close) + w * close; side = side * (1 / std::fmax(std::hypot(side.x, side.y), 1e-3f));
             }
         }
-        for (const Unit& o : units) if (o.i != m.i && S.hs_war[o.i] == S.hs_war[m.i] && S.hs_side[o.i] == S.hs_side[m.i]) {      // 味方と重なるなら、間をあける。同じ所なら横に並び、少し離れていれば、その向きに離れる
-            const float w = (m.z + o.z) * 1.18f * px, a = length(o.p - m.p);
+        for (const Unit& o : units) if (o.i != m.i && S.hs_war[o.i] == S.hs_war[m.i] && S.hs_side[o.i] == S.hs_side[m.i] && o.room > 0) {      // 味方と重なるなら、間をあける。同じ所なら横に並び、少し離れていれば、その向きに離れる
+            const float w = (m.room + o.room) * 1.18f * px, a = length(o.p - m.p);
             if (a >= w) continue;
             const float sg = o.i < m.i ? 1.0f : -1.0f; float go = std::atan2(side.x * sg, side.y * sg), real;
             if (angle(m.p - o.p, real)) go = turn(go, real, ease(a / (0.6f * w)));
@@ -210,16 +245,55 @@ void App::muster(const Shot& s, View& v, int h, float k) {
         m.face = face; m.d = g.dir(push);
     }
     for (int turnNo = 0; turnNo < 16; turnNo++) for (size_t i = 0; i < units.size(); i++) for (size_t j = i + 1; j < units.size(); j++) {      // まだ重なる駒を、少しずつ離す
-        V3 &a = units[i].d, &b = units[j].d; const V3 r = b - a; const float l = length(r), w = (units[i].z + units[j].z) * 1.14f * pixel(Spot(a, v).o);
-        if (l < w && l > 1e-6f) { const V3 o = r * (0.25f * (w - l) / l); a = normalize(a - o); b = normalize(b + o); }
+        V3 &a = units[i].d, &b = units[j].d; const V3 r = b - a; const float l = length(r), w = (units[i].room + units[j].room) * 1.14f * pixel(Spot(a, v).o); const bool fa = units[i].camp >= 0, fb = units[j].camp >= 0;
+        if ((fa && fb) || units[i].room <= 0 || units[j].room <= 0) continue;
+        if (l < w && l > 1e-6f) { const V3 o = r * ((fa || fb ? 0.5f : 0.25f) * (w - l) / l); if (!fa) a = normalize(a - o); if (!fb) b = normalize(b + o); }
     }
     Maker solid{v.solid}, veil{v.veil};
-    for (const Unit& m : units) {
-        const V3 d = m.d; const Spot q(d, v); const float face = m.face, px = pixel(q.o), X = m.z * px, Y = X * 0.86f, H = X * 0.80f;
+    // ---- 駒を1つ立てる ---- 戻り値: 札を付ける高さと、画面での半径
+    auto stand = [&](V3 d, float face, float size, int mode, uint32_t body, bool dull) {
+        const Spot q(d, v); const float px = pixel(q.o), X = size * px, Y = X * 0.86f, H = X * 0.80f;
         const auto [hi, lo] = footing(*this, s, d, X);
         const float z0 = hi + px * 1.5f;
+        // ---- 形 ---- (x, y) は、右と前
+        const P2 f = heading(face), r{f.y, -f.x};
+        auto world = [&](P2 p, float z) { return q.at(r * p.x + f * p.y, z); };
+        auto normal = [&](P2 o, float z) { return normalize((q.e * (r.x * o.x + f.x * o.y)) + (q.n * (r.y * o.x + f.y * o.y)) + q.u * z); };
+        auto shape = [&](float e, P2* o) { const float x0 = X + e, x1 = X * 0.43f + e, top = Y + e, mid = Y * 0.10f + e, low = -Y - e; const P2 t[8] = {{-x0, low}, {-x0, mid}, {-x1, mid}, {-x1, top}, {x1, top}, {x1, mid}, {x0, mid}, {x0, low}}; std::copy(t, t + 8, o); };
+        auto wall = [&](const P2* a, float za, const P2* b, float zb, float inset, uint32_t c) { for (int n = 0; n < 8; n++) { const int j = (n + 1) % 8; const P2 t = a[j] + a[n] * -1; const float l = std::fmax(std::hypot(t.x, t.y), 1e-9f); solid.quad(world(a[n], za), world(a[j], za), world(b[j], zb), world(b[n], zb), normal(P2{-t.y / l, t.x / l} * (zb - za), inset), c); } };
+        auto lid = [&](const P2* a, float z, uint32_t c) { const V3 n = q.u; solid.quad(world(a[0], z), world(a[1], z), world(a[6], z), world(a[7], z), n, c); solid.quad(world(a[2], z), world(a[3], z), world(a[4], z), world(a[5], z), n, c); };
+        const float cut = X * 0.11f, top = z0 + H * 0.9f;
+        P2 c[8], e[8]; shape(0, c); shape(-cut, e);
+        wall(c, std::fmin(lo, hi) - X * 0.1f, c, top - cut, 0, body); wall(c, top - cut, e, top, cut, blend(body, 0xffffffff, dull ? 0.35f : 0.6f)); lid(e, top, body);
+        if (mode == 6) {                                                    // 退却: 斜めの線
+            const P2 u{-X * 0.72f, -Y * 0.80f}, w{X * 0.72f, 0}; const P2 t = w + u * -1; const float l = std::hypot(t.x, t.y) / (X * 0.085f); const P2 n{-t.y / l, t.x / l};
+            solid.quad(world(u + n, top + X * 0.02f), world(w + n, top + X * 0.02f), world(w + n * -1, top + X * 0.02f), world(u + n * -1, top + X * 0.02f), q.u, 0xff1c1410);
+        }
+        // ---- 影 ---- 足もとの形と、光の反対へずらした上の面を、まとめて囲む
+        const float lu = dot(v.sun, q.u);
+        if (lu > 0.05f) {
+            const P2 away = P2{dot(v.sun, q.e) * r.x + dot(v.sun, q.n) * r.y, dot(v.sun, q.e) * f.x + dot(v.sun, q.n) * f.y} * (-(H + X * 0.12f) / std::fmax(lu, 0.45f));
+            std::vector<P2> pt(c, c + 8), hull; for (P2 p : c) pt.push_back(p + away);
+            std::sort(pt.begin(), pt.end(), [](P2 x, P2 y) { return x.x < y.x || (x.x == y.x && x.y < y.y); });
+            auto add = [&](P2 p, size_t keep) { while (hull.size() >= keep + 2) { const P2 o = hull[hull.size() - 2], m2 = hull.back(); if ((m2.x - o.x) * (p.y - o.y) - (m2.y - o.y) * (p.x - o.x) > 0) break; hull.pop_back(); } hull.push_back(p); };
+            for (P2 p : pt) add(p, 0);
+            const size_t half = hull.size() - 1; for (int n = (int)pt.size() - 2; n >= 0; n--) add(pt[n], half);
+            hull.pop_back();
+            P2 mid; for (P2 p : hull) mid = mid + p * (1.0f / hull.size());
+            const uint32_t dark = (uint32_t)(150 * clampf(lu * 3, 0, 1)) << 24 | 0x0c0604, none = dark & 0xffffff; const float zs = hi + px;
+            for (size_t n = 0; n < hull.size(); n++) {
+                const P2 o = hull[n], t = hull[(n + 1) % hull.size()]; auto grow = [&](P2 p, float x) { const P2 g2 = p + mid * -1; return p + g2 * (x * X / std::fmax(std::hypot(g2.x, g2.y), 1e-9f)); };
+                const V3 i0 = world(grow(o, -0.08f), zs), i1 = world(grow(t, -0.08f), zs), o0 = world(grow(o, 0.22f), zs), o1 = world(grow(t, 0.22f), zs);
+                veil.tri(world(mid, zs), i0, i1, {0, 0, 0}, dark);
+                for (auto [p, col] : {std::pair{i0, dark}, {o0, none}, {o1, none}, {i0, dark}, {o1, none}, {i1, dark}}) v.veil.push_back({p, {0, 0, 0}, col});
+            }
+        }
+        return std::pair{z0 + H * 0.5f, std::hypot(X, Y) * 1.12f / (ray * std::fmax(length(v.eye - q.at({}, z0)), 1e-4f))};
+    };
+    for (const Unit& m : units) {
+        const V3 d = m.d;
         const uint32_t flag = S.hs_side[m.i] == 1 ? 0xff3a46e0 : 0xffe08a30, grey = 0xff74706c; const bool dull = m.mode == 4 || m.mode == 5;      // 冬営と休養は、くすんだ色
-        const uint32_t body = dull ? blend(tint(S.hs_state[m.i]), grey, 0.55f) : blend(tint(S.hs_state[m.i]), 0xffffffff, 0.06f), base = dull ? blend(flag, grey, 0.45f) : flag;
+        const uint32_t body = dull ? blend(tint(S.hs_state[m.i]), grey, 0.55f) : blend(tint(S.hs_state[m.i]), 0xffffffff, 0.06f);
 
         // ---- 進んだ道 ----
         if (m.own || dist < 1.2f) {
@@ -242,43 +316,29 @@ void App::muster(const Shot& s, View& v, int h, float k) {
             }
         }
 
-        // ---- 形 ---- (x, y) は、右と前
-        const P2 f = heading(face), r{f.y, -f.x};
-        auto world = [&](P2 p, float z) { return q.at(r * p.x + f * p.y, z); };
-        auto normal = [&](P2 o, float z) { return normalize((q.e * (r.x * o.x + f.x * o.y)) + (q.n * (r.y * o.x + f.y * o.y)) + q.u * z); };
-        auto shape = [&](float e, P2* o) { const float x0 = X + e, x1 = X * 0.43f + e, top = Y + e, mid = Y * 0.10f + e, low = -Y - e; const P2 t[8] = {{-x0, low}, {-x0, mid}, {-x1, mid}, {-x1, top}, {x1, top}, {x1, mid}, {x0, mid}, {x0, low}}; std::copy(t, t + 8, o); };
-        auto wall = [&](const P2* a, float za, const P2* b, float zb, float inset, uint32_t c) { for (int n = 0; n < 8; n++) { const int j = (n + 1) % 8; const P2 t = a[j] + a[n] * -1; const float l = std::fmax(std::hypot(t.x, t.y), 1e-9f); solid.quad(world(a[n], za), world(a[j], za), world(b[j], zb), world(b[n], zb), normal(P2{-t.y / l, t.x / l} * (zb - za), inset), c); } };
-        auto lid = [&](const P2* a, float z, uint32_t c) { const V3 n = q.u; solid.quad(world(a[0], z), world(a[1], z), world(a[6], z), world(a[7], z), n, c); solid.quad(world(a[2], z), world(a[3], z), world(a[4], z), world(a[5], z), n, c); };
-        const float cut = X * 0.11f, top = z0 + H * 0.9f;
-        P2 c[8], e[8]; shape(0, c); shape(-cut, e);
-        wall(c, std::fmin(lo, hi) - X * 0.1f, c, top - cut, 0, body); wall(c, top - cut, e, top, cut, blend(body, 0xffffffff, dull ? 0.35f : 0.6f)); lid(e, top, body);
-        if (m.mode == 6) {                                                    // 退却: 斜めの線
-            const P2 u{-X * 0.72f, -Y * 0.80f}, w{X * 0.72f, 0}; const P2 t = w + u * -1; const float l = std::hypot(t.x, t.y) / (X * 0.085f); const P2 n{-t.y / l, t.x / l};
-            solid.quad(world(u + n, top + X * 0.02f), world(w + n, top + X * 0.02f), world(w + n * -1, top + X * 0.02f), world(u + n * -1, top + X * 0.02f), q.u, 0xff1c1410);
+        if (m.camp < 0) { const auto [up, r] = stand(d, m.face, m.z, m.mode, body, dull); pieces.push_back({m.i, m.a, m.mode, m.own, d, up, r, m.men}); continue; }
+        // ---- 包囲 ---- 囲む軍の数に合わせて4〜8個を、町を向けて並べる。真ん中に城壁を置く
+        const Camp& c = camps[m.camp];
+        if (&m != &units[c.lead]) continue;
+        const Spot q(d, v); const float px = pixel(q.o); const int n = std::max(c.men < 10000 ? 4 : c.men < 30000 ? 6 : 8, (int)c.out.size());
+        const float ring = c.z * px * std::fmax(2.5f, 0.38f * n + 0.3f) * mixf(0.45f, 1, c.open); float up = 0, sum = 0; size_t who = 0;
+        for (int e = 0; e < n; e++) {
+            while (who + 1 < c.out.size() && (e + 0.5f) / n * c.men > sum + units[c.out[who]].men) sum += units[c.out[who++]].men;      // 兵の数に合わせて、国ごとに受け持つ
+            const float a = (e + 0.5f) * 2 * PI / n; const Unit& h2 = units[c.out[who]];
+            up = std::fmax(up, stand(q.dir(heading(a) * ring), a + PI, c.z, 3, h2.mode == 4 ? blend(tint(S.hs_state[h2.i]), grey, 0.55f) : blend(tint(S.hs_state[h2.i]), 0xffffffff, 0.06f), h2.mode == 4).first);
         }
-        if (m.mode == 3) for (int n = 0; n < 48; n++) {                       // 包囲: 丸い輪
-            const P2 o = heading(n * PI / 24), t = heading((n + 1) * PI / 24); const float r0 = X * 1.60f, r1 = X * 1.74f, zt = z0 + X * 0.14f, zb = lo - X * 0.1f;
-            solid.quad(world(o * r0, zt), world(t * r0, zt), world(t * r1, zt), world(o * r1, zt), q.u, base); solid.quad(world(o * r1, zb), world(t * r1, zb), world(t * r1, zt), world(o * r1, zt), normal(o, 0), base); solid.quad(world(o * r0, zb), world(t * r0, zb), world(t * r0, zt), world(o * r0, zt), normal(o * -1, 0), base);
-        }
-        // ---- 影 ---- 足もとの形と、光の反対へずらした上の面を、まとめて囲む
-        const float lu = dot(v.sun, q.u);
-        if (lu > 0.05f) {
-            const P2 away = P2{dot(v.sun, q.e) * r.x + dot(v.sun, q.n) * r.y, dot(v.sun, q.e) * f.x + dot(v.sun, q.n) * f.y} * (-(H + X * 0.12f) / std::fmax(lu, 0.45f));
-            std::vector<P2> pt(c, c + 8), hull; for (P2 p : c) pt.push_back(p + away);
-            std::sort(pt.begin(), pt.end(), [](P2 x, P2 y) { return x.x < y.x || (x.x == y.x && x.y < y.y); });
-            auto add = [&](P2 p, size_t keep) { while (hull.size() >= keep + 2) { const P2 o = hull[hull.size() - 2], m2 = hull.back(); if ((m2.x - o.x) * (p.y - o.y) - (m2.y - o.y) * (p.x - o.x) > 0) break; hull.pop_back(); } hull.push_back(p); };
-            for (P2 p : pt) add(p, 0);
-            const size_t half = hull.size() - 1; for (int n = (int)pt.size() - 2; n >= 0; n--) add(pt[n], half);
-            hull.pop_back();
-            P2 mid; for (P2 p : hull) mid = mid + p * (1.0f / hull.size());
-            const uint32_t dark = (uint32_t)(150 * clampf(lu * 3, 0, 1)) << 24 | 0x0c0604, none = dark & 0xffffff; const float zs = hi + px;
-            for (size_t n = 0; n < hull.size(); n++) {
-                const P2 o = hull[n], t = hull[(n + 1) % hull.size()]; auto grow = [&](P2 p, float x) { const P2 g2 = p + mid * -1; return p + g2 * (x * X / std::fmax(std::hypot(g2.x, g2.y), 1e-9f)); };
-                const V3 i0 = world(grow(o, -0.08f), zs), i1 = world(grow(t, -0.08f), zs), o0 = world(grow(o, 0.22f), zs), o1 = world(grow(t, 0.22f), zs);
-                veil.tri(world(mid, zs), i0, i1, {0, 0, 0}, dark);
-                for (auto [p, col] : {std::pair{i0, dark}, {o0, none}, {o1, none}, {i0, dark}, {o1, none}, {i1, dark}}) v.veil.push_back({p, {0, 0, 0}, col});
-            }
-        }
-        pieces.push_back({m.i, m.a, m.mode, m.own, d, z0 + H * 0.5f, std::hypot(X, Y) * 1.12f / (ray * std::fmax(length(v.eye - q.at({}, z0)), 1e-4f)), m.men});
+        const float w = c.z * px * 1.05f; const auto [hi, lo] = footing(*this, s, d, w * 1.2f);
+        auto box = [&](float x, float y, float h2, float top, uint32_t col) {
+            const P2 b4[4] = {{x - h2, y - h2}, {x - h2, y + h2}, {x + h2, y + h2}, {x + h2, y - h2}}; const float zb = lo - w * 0.1f, zt = hi + px + top;
+            for (int e = 0; e < 4; e++) { const P2 a = b4[e], b = b4[(e + 1) % 4], t = b + a * -1; const float l = std::hypot(t.x, t.y); solid.quad(q.at(a, zb), q.at(b, zb), q.at(b, zt), q.at(a, zt), normalize(q.e * (-t.y / l) + q.n * (t.x / l)), col); }
+            solid.quad(q.at(b4[0], zt), q.at(b4[1], zt), q.at(b4[2], zt), q.at(b4[3], zt), q.u, col);
+        };
+        const uint32_t stone = blend(c.lord, 0xffc4ccd2, 0.62f), roof = blend(c.lord, 0xffffffff, 0.06f);
+        box(0, 0, w, w * 0.45f, stone); for (float x : {-1.0f, 1.0f}) for (float y : {-1.0f, 1.0f}) box(x * w, y * w, w * 0.30f, w * 0.85f, stone);
+        box(0, 0, w * 0.48f, w * 1.5f, roof);
+        const float rs = (ring + c.z * px * 1.1f) / (ray * std::fmax(length(v.eye - q.at({}, hi)), 1e-4f)); const int months = T - c.since + 1;
+        bool own = false; for (int o : c.out) own |= units[o].own; for (int o : c.in) own |= units[o].own;
+        pieces.push_back({m.i, m.a, 3, own, d, up, rs, c.men, months});
+        if (!c.in.empty()) { const Unit& h3 = units[c.in[0]]; pieces.push_back({h3.i, h3.a, h3.mode, own, d, up, rs, c.shut, months, true}); }
     }
 }

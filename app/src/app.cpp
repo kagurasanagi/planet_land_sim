@@ -67,7 +67,7 @@ void App::closePlanet() {
     for (float& p : pos) p = 0;
     playing = follow = false;
     look.sea = 0;
-    hot.clear(); battle = war = warStop = -1; battleAt = 0; hasSpot = false; compare.clear(); cast.clear(); liveHosts.clear(); tagSide.clear(); pieces.clear(); liveT = -1; liveFrom = nullptr;
+    hot.clear(); battle = war = warStop = -1; battleAt = 0; hasSpot = false; compare.clear(); cast.clear(); liveHosts.clear(); tagSide.clear(); pieces.clear(); fates.clear(); liveT = -1; liveFrom = nullptr;
 }
 bool App::open(const std::wstring& path) {
     closePlanet();
