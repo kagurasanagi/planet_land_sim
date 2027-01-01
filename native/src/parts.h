@@ -1,7 +1,6 @@
 // 国の歴史の関数のうち、ほかの部品から呼ぶもの。namespace と関数の名前は、planet/*.py の同じ名前のものと同じ
 //
 // 引数の順も Python と同じ（省ける引数は、構造体にまとめたものがある）。国は席の番号 s、マスは c、年は y。
-// まだ C++ にない関数の代わりは stub.cpp にある。移したら、そちらの行を消す。
 #pragma once
 #include <cmath>
 #include <limits>

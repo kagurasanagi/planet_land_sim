@@ -201,7 +201,7 @@ class Nations:
         self.own[c], self.since[c], self.occ[c], self.occw[c] = s, y, -1, 0
         self.n[s] = self.last_n[s] = self.top_n[s] = len(c)
         self.cap[s] = c[np.argmax(N[c])] if cap is None else cap
-        self.rul[s] = self.main_folk(np.array([self.cap[s]])) if rul is None else rul
+        self.rul[s] = self.main_folk(np.array([self.cap[s]])) if rul is None or rul < 0 else rul
         self.born[s], self.hold[s], self.leg[s] = y, 0, leg
         self.con[s] = self.atwar[s] = False
         self.civ[s] = self.gain[s] = self.loss[s] = 0

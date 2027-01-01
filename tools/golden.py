@@ -6,14 +6,13 @@
   uv run python tools/golden.py history --years 300 --every 50                         # 始めから300年を通しで計算し、50年ごとの状態を比べる
   uv run python tools/golden.py roads.year way --world out/ソラネ --seed 5 --years 1500  # 計算ずみの世界の上で取る（遅い）
 
-国の歴史の関数の見本は、入る前の状態の全部（planet/state.py の pack）と引数、出た後に変わった項目、戻り値、ほかの組の関数を呼んだ記録。どの関数でも取れる。
+国の歴史の関数の見本は、入る前の状態の全部（planet/state.py の pack）と引数、出た後に変わった項目、戻り値。どの関数でも取れる。
 C++ の側は native/test/test_nations.cpp のように Part を1行書くと、core_test 部品.関数 で比べられる。ファイルの中身は、名前、型、形、値の並び。
 """
 from __future__ import annotations
 
 import argparse
 import inspect
-import re
 import struct
 import sys
 import time
@@ -141,10 +140,6 @@ SEATS = 256                                                                  # �
 WAY = "nb pos rough SI SJ SD EI own occ alive y roads.q roads.eid roads.gain".split()
 
 
-# 国の歴史の部品の組。組の外の関数を呼んだところは、見本に記録を残し、C++ ではその記録を代わりに使う（native/src/outside.h）
-GROUP = {m: g for g, ms in dict(N="nations", A="armies", B="wars", C="economy folk faith season roads", D="rulers court unions church cause").items() for m in ms.split()}
-
-
 class Say:
     """引数や戻り値を、数の並びと文の並びにしたもの。一覧は長さを先に書き、None は NaN。"""
     def __init__(self, *v):
@@ -192,54 +187,40 @@ class Watch:
     """「部品.関数」を、見本を取るものに差しかえる。back で元に戻す。"""
 
     def __init__(self, W, names, save_as, due):
-        self.W, self.undo, self.now, self.clock = W, [], None, {n: [0.0, 0, 0] for n in names}      # clock: 時間、呼ばれた回数、取った見本の数
-        cross = re.findall(r'outside\((?:w|const_cast<State&>\(w\)), "([\w.]+)"', (ROOT / "native" / "src" / "stub.cpp").read_text(encoding="utf8"))
-        for n in dict.fromkeys([*cross, *names]):
+        self.W, self.undo, self.busy, self.clock = W, [], False, {n: [0.0, 0, 0] for n in names}      # clock: 時間、呼ばれた回数、取った見本の数
+        for n in names:
             part, _, f = n.rpartition(".")
             of = type(W if part == "nations" else getattr(W, dict(economy="eco").get(part, part)))
             self.undo.append((of, f, getattr(of, f)))
-            setattr(of, f, self.wrap(n, getattr(of, f), n in cross, n in names, save_as, due))
+            setattr(of, f, self.wrap(n, getattr(of, f), save_as, due))
 
     def args(self, real, me, a, kw):
         b = inspect.signature(real).bind(me, *a, **kw)
         b.apply_defaults()
         return Say(*(x for k, v in list(b.arguments.items())[1:] for x in (v if b.signature.parameters[k].kind == inspect.Parameter.VAR_POSITIONAL else [v])))
 
-    def wrap(self, name, real, cross, take, save_as, due):
-        W, group = self.W, GROUP[name.split(".")[0]]
+    def wrap(self, name, real, save_as, due):
+        W, clock = self.W, self.clock[name]
 
         def call(me, *a, **kw):
-            now = self.now
-            if now is not None:
-                if not cross or now["busy"] or now["group"] == group:
-                    return real(me, *a, **kw)
-                now["busy"] = True                                           # 組の外の関数。中で呼ばれるものは、まとめて1つの記録にする
-                old, said = pack(W, now["since"]), self.args(real, me, a, kw)
-                r = real(me, *a, **kw)
-                head = f"call/{now['count']:04d}/"
-                now["calls"] |= {head + "name": np.frombuffer(name.encode(), np.uint8), **said.arrays(head + "args"), **returned(r).arrays(head + "ret")}
-                now["calls"] |= {head + "at/" + k: v for k, v in old.items() if k.endswith("rng")}
-                now["calls"] |= {head + "set/" + k: v for k, v in changed(old, pack(W, now["since"])).items()}
-                now["count"] += 1
-                now["busy"] = False
-                return r
-            if not take or not due(name):
+            if self.busy:                                                    # 見本を取っている関数の中から呼ばれた
+                return real(me, *a, **kw)
+            if not due(name):
                 t = time.perf_counter()
                 r = real(me, *a, **kw)
-                if take:
-                    self.clock[name][0] += time.perf_counter() - t
-                    self.clock[name][1] += 1
+                clock[0] += time.perf_counter() - t
+                clock[1] += 1
                 return r
             since = lengths(W)
-            self.now = dict(group=group, since=since, calls={}, count=0, busy=False)
+            self.busy = True
             try:
                 old, said = pack(W, since), self.args(real, me, a, kw)
                 r = real(me, *a, **kw)
-                out, calls = changed(old, pack(W, since)), self.now["calls"]
+                out = changed(old, pack(W, since))
             finally:
-                self.now = None
-            save(save_as(name, self.clock[name][2]), **said.arrays("args"), **returned(r).arrays("ret"), **{"in/" + k: v for k, v in old.items()}, **{"out/" + k: v for k, v in out.items()}, **calls)
-            self.clock[name][2] += 1
+                self.busy = False
+            save(save_as(name, clock[2]), **said.arrays("args"), **returned(r).arrays("ret"), **{"in/" + k: v for k, v in old.items()}, **{"out/" + k: v for k, v in out.items()})
+            clock[2] += 1
             return r
         return call
 
@@ -324,7 +305,7 @@ def nations(out, parts, world="", seed=3, years=600, every=50, most=24, first=0,
             a["path"] += p
         return p
 
-    watch = Watch(W, [n for n in parts if "." in n], lambda n, k: out / f"{n}_{tag}_{W.y:04d}_{k:03d}.gold", due)
+    watch = Watch(W, [n for n in parts if "." in n], lambda n, k: out / f"{n}@{tag}_{W.y:04d}_{k:03d}.gold", due)
     if "way" in parts:
         Armies.way = get_way
     try:

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <format>
 #include <stdexcept>
 
 extern std::filesystem::path gold_dir;
@@ -56,9 +57,12 @@ void Check::states(const std::string& what, const Store& got, const Store& want,
             continue;
         }
         if (a.type != b.type) number(what + " " + name + " の型 " + a.type + "（見本 " + b.type + "）", 1, 0);
-        if (exact)
-            number(what + " " + name, a.bytes == b.bytes, 1, 0);
-        else
+        if (exact) {
+            auto x = a.list<double>(), y = b.list<double>();
+            size_t k = 0, n = std::min(x.size(), y.size());
+            while (k < n && (x[k] == y[k] || (std::isnan(x[k]) && std::isnan(y[k])))) k++;
+            number(what + " " + name + std::format(" の{}個め。個数は {}（見本 {}）。値", k, x.size(), y.size()), k < n ? x[k] : 0, k < n ? y[k] : 1, 0);
+        } else
             same(what + " " + name, a.bytes.data(), a.size(), a.type, b);
     }
     for (auto& [name, b] : want)

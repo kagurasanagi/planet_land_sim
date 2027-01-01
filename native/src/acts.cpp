@@ -19,7 +19,7 @@ void run_act(State& w, int64_t y, const Act& act) {
     case ACT_bankrupt: return event("破綻", i(0), w.eco_coin[i(0)]);
     case ACT_road: return roads::opened(w, i(0), i(1), v.at(2), i(3), i(4), y);
     case ACT_end: return rulers::end(w, i(0), y, i(1));
-    case ACT_law: return event("継承法", i(0), w.rulers_succ[i(0)]);
+    case ACT_law: return nations::event(w, y, "継承法", {.a = i(0), .val = (double)w.rulers_succ[i(0)]});
     case ACT_tie: return wars::tie(w, i(0), i(1), i(2), v.at(3), i(4), y);
     case ACT_submit: return wars::submit(w, i(0), i(1), y);
     case ACT_part_ways: return wars::part_ways(w, i(0), i(1), y);

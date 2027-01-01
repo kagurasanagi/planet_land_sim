@@ -32,43 +32,6 @@ static void same(Check& c, const std::string& what, const Say& got, const Say& w
         if (got.text[i] != want.text[i]) c.number(what + "「" + got.text[i] + "」（見本「" + want.text[i] + "」）", 1, 0);
 }
 
-// まだ C++ にない関数が呼ばれたら、見本の記録から、同じ名前のつぎの呼び出しを探す。引数と乱数の状態を比べ、変わった項目を状態に入れて、戻り値を返す
-struct Replay {
-    Check& c;
-    const Store& g;
-    std::string file;
-    int at = 0;
-    std::string skipped;
-};
-static Replay* replay;
-static Say play(State& w, const std::string& name, const Say& args) {
-    Replay& r = *replay;
-    for (;; r.at++) {
-        char head[16];
-        snprintf(head, sizeof head, "call/%04d/", r.at);
-        Store q = part(r.g, head);
-        if (q.empty()) throw std::runtime_error(r.file + ": " + name + " の呼び出しが、見本の記録にない（記録は全部で " + std::to_string(r.at) + "）" + r.skipped);
-        if (text(q["name"]) != name) {
-            r.skipped += "\n      呼ばれなかった記録: " + std::to_string(r.at) + " " + text(q["name"]);
-            continue;
-        }
-        std::string what = r.file + " " + std::to_string(r.at) + "番目の呼び出し " + name;
-        same(r.c, what, args, say(q, "args"));
-        Store now = part(q, "at/");
-#define F(name, path)                                                                                                            \
-    {                                                                                                                            \
-        uint64_t s[6];                                                                                                           \
-        w.name.save(s);                                                                                                          \
-        if (memcmp(s, now.at(path).bytes.data(), sizeof s)) r.c.number(what + " のときの乱数 " path " の状態", 1, 0); \
-    }
-        RNGS(F)
-#undef F
-        w.patch(part(q, "set/"));
-        r.at++;
-        return say(q, "ret");
-    }
-}
-
 static double ms_since(std::chrono::steady_clock::time_point t) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); }
 
 std::vector<std::pair<std::string, Part::Run>>& Part::all() {
@@ -79,20 +42,16 @@ Part::Part(const char* name, Run run) { all().push_back({name, std::move(run)});
 
 void test_part(Check& c, const std::string& part_name, const Part::Run& run) {
     double ms = 0, n = 0;
-    for (auto& f : files(part_name + "_")) {
+    for (auto& f : files(part_name + "@")) {
         Store g = load_store(f), want = part(g, "in/");
         State w(want);
         for (auto& [k, a] : part(g, "out/")) want[k] = a;               // out/ には、変わった項目だけが入っている
         auto t = std::chrono::steady_clock::now();
         Say args = say(g, "args");
-        int bad = c.bad;
-        Replay now{c, g, name_of(f)};
-        replay = &now, on_outside = play;
         Say r = run(w, args);
         ms += ms_since(t), n++;
         c.states(name_of(f), w.save(), want);
         same(c, name_of(f) + " 戻り値", r, say(g, "ret"));
-        if (c.bad > bad && !now.skipped.empty()) printf("    %s%s\n", now.file.c_str(), now.skipped.c_str());
     }
     printf("    %s: 平均 %.3f ミリ秒（%.0f 回）\n", part_name.c_str(), ms / n, n);
 }
