@@ -823,23 +823,29 @@ class Nations:
         self.record(y)
 
     def run(self, say=None, years=None, tick=None):
-        """tick(y): 25年ごとの呼び出し（進み具合の表示と、中止の確認）。"""
+        """始めから終わりまで計算する。core.dll があれば C++ で、なければ Python で（答えは同じ）。tick(y): 25年ごとの呼び出し（進み具合の表示と、中止の確認）。"""
         import time
-        self.time, self.clocks = {}, []
-        for name in ("activate", "tally", "quarrels", "govern", "traits", "skirmish", "breakup", "tidy", "record"):
-            self._clock(self, name)
-        self._clock(self.eco, "year", "eco"), self._clock(self.roads, "year", "roads"), self._clock(self.rulers, "year", "rulers"), self._clock(self.court, "year", "court"), self._clock(self.wars, "year", "wars"), self._clock(self.wars, "month", "wars.month"), self._clock(self.armies, "month", "armies"), self._clock(self.unions, "year", "unions"), self._clock(self.church, "year", "church"), self._clock(self.folk, "year", "folk"), self._clock(self.faith, "year", "faith")
-        t0 = time.time()
+
+        from . import native, state
+        self.time, self.clocks, t0 = {}, [], time.time()
+        h = native.History(self) if native.ready() else None
+        if h is None:
+            for name in ("activate", "tally", "quarrels", "govern", "traits", "skirmish", "breakup", "tidy", "record"):
+                self._clock(self, name)
+            self._clock(self.eco, "year", "eco"), self._clock(self.roads, "year", "roads"), self._clock(self.rulers, "year", "rulers"), self._clock(self.court, "year", "court"), self._clock(self.wars, "year", "wars"), self._clock(self.wars, "month", "wars.month"), self._clock(self.armies, "month", "armies"), self._clock(self.unions, "year", "unions"), self._clock(self.church, "year", "church"), self._clock(self.folk, "year", "folk"), self._clock(self.faith, "year", "faith")
         for y in range(years or self.start + 1):
-            self.step(y)
+            (h or self).step(y)
             if tick and y % 25 == 0:
                 tick(y)
             if say and y % 500 == 0 and y:
-                a = self.alive & (self.n >= 5)
-                say(f"  {self.start - y}年前: 国 {a.sum()}、最大 {self.n.max()}マス、人口 {self.eco.N.sum() / 1e6:.0f} 百万人（{time.time() - t0:.0f}秒）")
+                d = h.state() if h else {"alive": self.alive, "n": self.n, "eco.N": self.eco.N}
+                say(f"  {self.start - y}年前: 国 {(d['alive'] & (d['n'] >= 5)).sum()}、最大 {d['n'].max()}マス、人口 {d['eco.N'].sum() / 1e6:.0f} 百万人（{time.time() - t0:.0f}秒）")
         for o, name in self.clocks:
             delattr(o, name)
         self.clocks = []
+        (h or self).finish(self.start)
+        if h:
+            state.unpack(self, h.state())
         self.close()
         return self
 
@@ -862,8 +868,7 @@ class Nations:
             self.states[int(self.uid[s])][5] = int(self.top_n[s])
 
     def close(self):
-        """記録をまとめる。"""
-        self.finish(self.start)
+        """計算のあとで、記録をまとめる。"""
         self.log_at = np.cumsum([0] + [len(x[0]) for x in self.log])
         self.log_cell, self.log_own, self.log_mon = (np.concatenate([x[k] for x in self.log]) for k in (0, 1, 2))
         self.series = np.concatenate(self.series) if self.series else np.zeros((0, 20), np.float32)

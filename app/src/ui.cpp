@@ -419,7 +419,7 @@ static void lookPanel(App& A) {
     Look& l = A.look; static const Look def;
     const ImGuiTreeNodeFlags open = ImGuiTreeNodeFlags_DefaultOpen;
     if (CollapsingHeader("起伏", open)) {
-        knob("標高の強調", &l.exag, 1, 80, "×%.0f", def.exag, "標高と法線を強調。×1が実際の比率", 104, true);
+        knob("標高の強調", &l.tall(A.ch), 1, 80, "×%.0f", def.tall(A.ch), "標高と法線を強調。×1が実際の比率。国家変遷の値は、ほかの章とは別に持つ", 104, true);
         knob("細部の起伏", &l.detail, 0, 2, "%.2f", def.detail, "計算格子より細かい谷と尾根。表示用の装飾で、計算結果ではない");
         knob("陰影", &l.contrast, 0, 1.6f, "%.2f", def.contrast);
         knob("海の透明度", &l.clear, 0, 1, "%.2f", def.clear, "大きいほど海底地形が見える");
@@ -454,7 +454,7 @@ static void lookPanel(App& A) {
         float w = 150 * K;
         Checkbox("地名", &l.names); SameLine(w); Checkbox("都市", &l.cities);
         Checkbox("川", &l.rivers); SameLine(w); Checkbox("国境・言語境界", &l.border);
-        if (A.S.roads && (A.ch == CH_NATION || A.ch == CH_NOW)) { Checkbox("街道", &l.roads); tip("国が造った道。薄い線は、手入れをする国がなくなって荒れた道"); }
+        if (A.S.roads && (A.ch == CH_NATION || A.ch == CH_NOW)) { Checkbox("街道", &l.roads); tip("国が造った道。太いほど、その道で都とつながる人口が多い（幹線 150万人以上、街道 30万人以上、支道）。薄い線は、手入れをする国がなくなって荒れた道"); }
         Checkbox("自転軸", &l.axis); SameLine(w); Checkbox("経緯線", &l.grid);
         Checkbox("イベント", &l.marks); SameLine(w); Checkbox("プレート境界", &l.plateLine);
         Checkbox("極移動の軌跡", &l.path); tip("真の極移動による北極の軌跡（地殻変動のみ）");
@@ -617,7 +617,7 @@ void App::ui() {
         CreateDirectoryW(outDir.c_str(), nullptr);
         View v; Shot s = now(); int w = (int)S.x * 2, h = (int)S.y * 2;
         while (w > 7680) w /= 2, h /= 2;
-        R.prepare(R.film, w, h, true); compose(s, v, w, h, true); R.draw(v, R.film);
+        R.prepare(R.film, w, h, true); compose(s, v, w, h, true, K * w / S.x); R.draw(v, R.film);
         bool ok = R.capture(R.film, p); R.film = Canvas();
         say(ok ? "保存: " + narrow(p) : "保存に失敗しました", 6);
         if (ok) reveal(p);
@@ -656,7 +656,7 @@ void App::ui() {
         SameLine(0, 4 * K); if (Button("+10年")) seek((int)pos[ch] + 10);
         PopItemFlag();
         SameLine(0, 16 * K); Checkbox("イベント", &look.marks);
-        if (this->S.hosts) { SameLine(0, 10 * K); Checkbox("軍", &look.army); tip("大きな戦争（両国が約12万km²以上、大きいほうが約37万km²以上）の軍と会戦。枠の赤は攻めた側、青は守った側。凸の先は、進む方向か、近くの敵のほうを向く"); }
+        if (this->S.hosts) { SameLine(0, 10 * K); Checkbox("軍", &look.army); tip("大きな戦争（両国が約12万km²以上、大きいほうが約37万km²以上）の軍と会戦。進んだ道の赤は攻めた側、青は守った側。駒の先は、進む方向か、近くの敵のほうを向く。大きさは、兵3千、1万、3万、10万人を境に5段階"); }
         if (this->S.heldRows) { SameLine(0, 10 * K); Checkbox("占領", &look.held); tip("戦争の途中で占領されている土地を、占領した国の色に寄せる"); }
         SameLine(0, 10 * K); Checkbox("選択国を強調", &look.focus); tip("選んだ国だけを目立たせ、ほかの国の色を薄くする");
         SameLine(0, 10 * K); if (pill("検索", finding)) finding = !finding;

@@ -139,7 +139,7 @@ Windows 11 で動くアプリです。惑星名を入力して生成を開始す
 - 言葉の音: [NorthEuraLex](https://github.com/lexibank/northeuralex)（Dellert et al. 2020）、[Intercontinental Dictionary Series](https://github.com/lexibank/ids)（Key & Comrie 編）、[World Loanword Database](https://github.com/lexibank/wold)（Haspelmath & Tadmor 編）。いずれも CC BY 4.0。かなで書ける音に直して使っています
 - 地球との比較: [NOAA ETOPO](https://upwell.pfeg.noaa.gov/erddap/griddap/etopo180)（地形）、[PB2002](https://github.com/fraxen/tectonicplates)（プレートの形。Bird 2003、Hugo Ahlenius、Nordpil。ODC-BY）、[Müller et al. 2022](https://zenodo.org/records/13636799)（プレートの動きの復元。CC BY 4.0）
 - 画面: [Dear ImGui](https://github.com/ocornut/imgui)（MIT）
-- 計算: [NVIDIA Warp](https://github.com/NVIDIA/warp)（Apache License 2.0。NVIDIA の CUDA の部品を含みます）、[NumPy](https://numpy.org/)、[SciPy](https://scipy.org/)（BSD）、[Pillow](https://python-pillow.org/)（MIT-CMU）
+- 計算: [NVIDIA Warp](https://github.com/NVIDIA/warp)（Apache License 2.0。NVIDIA の CUDA の部品を含みます）、[NumPy](https://numpy.org/)、[SciPy](https://scipy.org/)（BSD。NumPy の乱数と SciPy の最短経路は、C++ の計算部分にも組みこんでいます）、[Pillow](https://python-pillow.org/)（MIT-CMU）
 - 実行環境: [Python](https://www.python.org/)（PSF License）
 
 Releases の zip には、計算と実行環境のソフトウェアを同梱しています。それぞれの使用許諾の文の場所は、zip の `licenses\同梱物の使用許諾.txt` に書いています。

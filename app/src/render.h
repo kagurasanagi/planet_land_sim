@@ -4,6 +4,7 @@
 #include <wrl/client.h>
 #include "planet.h"
 #include "story.h"
+#include "lines.h"
 template <class T> using Com = Microsoft::WRL::ComPtr<T>;
 
 enum Layer { LIVING, RELIEF, PLATE, AGE, CRUST, PROV, MANTLE, BIOME, COUNTRY, LANG, POP, TEMP, RAIN, ARRIVE, FOLK, FORM, CREED, SPHERE, GARRISON, LAYER_COUNT };
@@ -26,6 +27,7 @@ struct Birth {                         // 誕生の場面（演出）の、あ�
     std::vector<float> rocks;          // 位置と半径。32個まで
 };
 
+struct Solid { V3 p, n; uint32_t c; };      // 駒と影の頂点。n が0なら、光を当てない
 struct View {
     bool map = false;
     V3 eye, right, up, fwd;
@@ -43,6 +45,7 @@ struct View {
     V3 geoSun{1, 0, 0};                                                    // 惑星から見た恒星の向き
     const Birth* birth = nullptr;
     std::vector<float> scars;                                              // 巨大噴火と衝突の跡。8個ずつ（common.hlsli の Rock）。16個まで
+    std::vector<Solid> solid, veil;                                        // 軍の駒、半透明の影と道（pieces.cpp）。3つずつで三角形
     M4 vp;                             // draw が入れる
 };
 
@@ -67,6 +70,7 @@ struct WorldInfo {                     // 画面の表示に使う、世界の�
     int n = 0, nc = 0;
     std::vector<int16_t> z, temp;
     std::vector<uint8_t> arrive, biome, ice, sea, lake, rain;
+    std::vector<uint8_t> dens;         // 人口密度の平方根×50（縦横4画素に1つ）
     std::vector<uint16_t> country, lang;
     std::vector<uint32_t> landCount;   // 標高ごとの面積（海面を動かしたときの陸の割合）
     int at(V3 d, int n) const;
@@ -121,10 +125,10 @@ private:
     void ramps();
 
     Com<ID3D11Device> dev; Com<ID3D11DeviceContext> ctx; Com<IDXGISwapChain> swap;
-    Com<ID3D11VertexShader> vsT, vsR, vsF;
-    Com<ID3D11PixelShader> psT, psR, psSky, psDown, psUp, psTone;
+    Com<ID3D11VertexShader> vsT, vsR, vsF, vsP;
+    Com<ID3D11PixelShader> psT, psR, psP, psSky, psDown, psUp, psTone;
     Com<ID3D11ComputeShader> csCells, csCoarse, csCompose, csBlend, csSlope, csYoung;
-    Com<ID3D11InputLayout> ilT, ilR;
+    Com<ID3D11InputLayout> ilT, ilR, ilP;
     Com<ID3D11Buffer> cbF, cbJ, gridV, gridI, instV, rivV;
     Com<ID3D11SamplerState> sLin, sClamp;
     Com<ID3D11DepthStencilState> dsOn, dsRead, dsOff;
@@ -153,5 +157,5 @@ private:
     std::vector<uint16_t> pastMap; std::vector<uint8_t> pastPx; float pastAt = -1; static const int PAST = 128;
     std::shared_ptr<History> hist[2];
     std::vector<float> riverQ;
-    Com<ID3D11Buffer> roadV; const uint32_t* roadOf = nullptr; int roadAt = -1; std::vector<uint8_t> roadNow; std::vector<std::vector<float>> roadSeg;      // 街道: 読んだ記録、いまの年、区間ごとの段階と線分
+    Com<ID3D11Buffer> roadV; const uint32_t* roadOf = nullptr; int roadAt = -1, roadDone = -1; std::vector<uint8_t> roadNow; std::vector<uint16_t> roadOwn; std::vector<float> roadEnd, roadPts; RoadNet net;      // 街道: 読んだ記録、いまの年、太さを決めた時期（5年ごと）、区間ごとの段階、領域ごとの国と最後の年の人口、送る線分、線
 };

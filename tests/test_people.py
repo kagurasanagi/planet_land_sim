@@ -42,6 +42,7 @@ def history():
         W.step(y)
         if y % 50 == 0:
             W.check()
+    W.finish(W.start)
     W.close()
     return W
 

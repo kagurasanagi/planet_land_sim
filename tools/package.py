@@ -1,9 +1,10 @@
 """頒布用の zip を作る。展開して planet.exe を押すだけで、惑星の生成まで動く形にする。
 
   app\\build.bat                     先に planet.exe を作る
+  native\\build.bat                  国の歴史の計算（core.dll）を作る
   uv run python tools/package.py     out/release/planet_land_sim-版.zip ができる
 
-中身: planet.exe、計算プログラム（planet/）、Python と計算に使うパッケージ（python/）、文書、使用許諾。
+中身: planet.exe、計算プログラム（planet/ と native/build/core.dll）、Python と計算に使うパッケージ（python/）、文書、使用許諾。
 Python は、いま使っている環境のもとになった本体を写す。パッケージの一覧は、pyproject.toml ではなく下の PACKS に書く（計算に使うものだけにして、小さくするため）。
 """
 import hashlib
@@ -44,6 +45,7 @@ NOTICE = """同梱しているソフトウェアとデータ
 
 {list}
 ・Dear ImGui（planet.exe に組みこみ）: MIT License。文は licenses/imgui.txt
+・NumPy の乱数と、SciPy の最短経路をもとにした部分（native/build/core.dll に組みこみ）: BSD License と MIT License。文は licenses の numpy-*.md と scipy.txt
 ・言葉と地形のデータ: README.md の「使っているデータとソフトウェア」に出どころと条件を書いています
 
 Warp には、NVIDIA の CUDA の部品が組みこまれています。使用許諾は warp_lang の licenses フォルダーの cuda-LICENSE.txt、nvrtc-LICENSE.txt、libmathdx-LICENSE.txt です。
@@ -62,6 +64,10 @@ def main():
     made = subprocess.run(["powershell", "-NoProfile", "-Command", f"(Get-Item -LiteralPath '{exe}').VersionInfo.ProductVersion"], capture_output=True, text=True).stdout.strip()
     if made != v:
         sys.exit(f"planet.exe の版（{made or 'なし'}）が pyproject.toml（{v}）と違います。先に app\\build.bat を実行してください")
+    core = ROOT / "native/build/core.dll"
+    parts = [f for d in ("src", "third_party") for f in (ROOT / "native" / d).rglob("*") if f.suffix in (".cpp", ".h", ".c")]
+    if not core.exists() or core.stat().st_mtime < max(f.stat().st_mtime for f in parts):
+        sys.exit("core.dll がないか、ソースより古いものです。先に native\\build.bat を実行してください")
     name = f"planet_land_sim-{v}"
     top = ROOT / "out/release" / name
     if top.exists():
@@ -72,7 +78,11 @@ def main():
     files = subprocess.run(["git", "-c", "core.quotepath=off", "ls-files", "-z", "--", "planet", "data", "docs", "README.md", "LICENSE"], cwd=ROOT, capture_output=True).stdout.decode("utf8").split("\0")
     for f in filter(None, files):
         copy(ROOT / f, top / f)
+    copy(core, top / "native/build/core.dll")
     copy(ROOT / "app/third_party/imgui/LICENSE.txt", top / "licenses/imgui.txt")
+    for f in (ROOT / "native/third_party/numpy").glob("LICENSE-*.md"):
+        copy(f, top / f"licenses/numpy-{f.stem[8:]}.md")
+    copy(ROOT / "native/third_party/scipy/LICENSE.txt", top / "licenses/scipy.txt")
 
     # Python 本体
     base, py = Path(sys.base_prefix), top / "python"

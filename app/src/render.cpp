@@ -6,6 +6,8 @@
 #include "sh_terrain_ps.h"
 #include "sh_terrain_rvs.h"
 #include "sh_terrain_rps.h"
+#include "sh_piece_pvs.h"
+#include "sh_piece_pps.h"
 #include "sh_sky_sky.h"
 #include "sh_post_full.h"
 #include "sh_post_down.h"
@@ -54,8 +56,8 @@ bool Renderer::init(HWND hwnd, int w, int h, std::string& err) {
 #define VS(v, b) dev->CreateVertexShader(b, sizeof b, nullptr, &v)
 #define PS(v, b) dev->CreatePixelShader(b, sizeof b, nullptr, &v)
 #define CS(v, b) dev->CreateComputeShader(b, sizeof b, nullptr, &v)
-    VS(vsT, sh_terrain_vs); VS(vsR, sh_terrain_rvs); VS(vsF, sh_post_full);
-    PS(psT, sh_terrain_ps); PS(psR, sh_terrain_rps); PS(psSky, sh_sky_sky); PS(psDown, sh_post_down); PS(psUp, sh_post_up); PS(psTone, sh_post_tone);
+    VS(vsT, sh_terrain_vs); VS(vsR, sh_terrain_rvs); VS(vsP, sh_piece_pvs); VS(vsF, sh_post_full);
+    PS(psT, sh_terrain_ps); PS(psR, sh_terrain_rps); PS(psP, sh_piece_pps); PS(psSky, sh_sky_sky); PS(psDown, sh_post_down); PS(psUp, sh_post_up); PS(psTone, sh_post_tone);
     CS(csCells, sh_compute_cells); CS(csCoarse, sh_compute_coarse); CS(csCompose, sh_compute_compose); CS(csBlend, sh_compute_blend); CS(csSlope, sh_compute_slope); CS(csYoung, sh_compute_young);
     D3D11_INPUT_ELEMENT_DESC a[] = {{"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
                                     {"PATCH", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 0, D3D11_INPUT_PER_INSTANCE_DATA, 1},
@@ -67,6 +69,11 @@ bool Renderer::init(HWND hwnd, int w, int h, std::string& err) {
                                     {"TB", 0, DXGI_FORMAT_R8G8B8A8_SNORM, 0, 32, D3D11_INPUT_PER_INSTANCE_DATA, 1},
                                     {"CC", 0, DXGI_FORMAT_R32G32_FLOAT, 1, 0, D3D11_INPUT_PER_INSTANCE_DATA, 0x7fffffff}};
     dev->CreateInputLayout(r, 5, sh_terrain_rvs, sizeof sh_terrain_rvs, &ilR);
+
+    D3D11_INPUT_ELEMENT_DESC s3[] = {{"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
+                                     {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0},
+                                     {"COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 24, D3D11_INPUT_PER_VERTEX_DATA, 0}};
+    dev->CreateInputLayout(s3, 3, sh_piece_pvs, sizeof sh_piece_pvs, &ilP);
 
     D3D11_BUFFER_DESC bd{};
     bd.Usage = D3D11_USAGE_DYNAMIC; bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
@@ -441,45 +448,11 @@ bool Renderer::setWorld(Planet& p) {
         }
     }
     upload(palB, palS, palette.data(), 4, 4096);
-    // 川: 1つを短い線分に分けて、なめらかに曲げる
-    size_t rn = a["rivers"].n / 10;
+    // 川
+    const size_t rn = a["rivers"].n / 10;
     auto rv = a["rivers"].as<float>();
-    static constexpr int BEND = 6, WIDE = 9;                                                // 1つの流れを、いくつの線分で描くか。線分1つの数の個数
-    std::vector<float> seg(rn * WIDE * BEND);
-    riverQ.resize(rn);
-    double span = 0; for (size_t i = 0; i < rn; i += 64) span += length(V3{rv[i * 10 + 6], rv[i * 10 + 7], rv[i * 10 + 8]} - V3{rv[i * 10], rv[i * 10 + 1], rv[i * 10 + 2]});
-    const float cellLen = (float)std::fmax(span / std::fmax((rn + 63) / 64, 1), 1e-5);      // 計算の格子の間隔
-    // 蛇行（表示用）。場所だけで決まるずれなので、上流と下流の線分は離れない
-    auto hash = [](int x, int y, int z) { uint32_t h = (uint32_t)x * 73856093u ^ (uint32_t)y * 19349663u ^ (uint32_t)z * 83492791u; h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15; h *= 0x9e3779b1u; h ^= h >> 16; return V3{(h & 1023) / 511.5f - 1, (h >> 10 & 1023) / 511.5f - 1, (h >> 20 & 1023) / 511.5f - 1}; };
-    auto wave = [&](V3 p) {
-        const int x = (int)std::floor(p.x), y = (int)std::floor(p.y), z = (int)std::floor(p.z); float fx = p.x - x, fy = p.y - y, fz = p.z - z;
-        fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy); fz = fz * fz * (3 - 2 * fz);
-        auto row = [&](int j, int l) { return hash(x, j, l) * (1 - fx) + hash(x + 1, j, l) * fx; };
-        return (row(y, z) * (1 - fy) + row(y + 1, z) * fy) * (1 - fz) + (row(y, z + 1) * (1 - fy) + row(y + 1, z + 1) * fy) * fz;
-    };
-    auto wander = [&](V3 p) { V3 o = wave(p * (1 / (0.55f * cellLen))) * (0.30f * cellLen) + wave(p * (1 / (0.20f * cellLen))) * (0.11f * cellLen); return normalize(p + (o - p * dot(o, p))); };
-    auto pack = [](V3 u) { const uint32_t z = (uint32_t)(uint8_t)(int8_t)std::lround(u.x * 127) | (uint32_t)(uint8_t)(int8_t)std::lround(u.y * 127) << 8 | (uint32_t)(uint8_t)(int8_t)std::lround(u.z * 127) << 16; float f; memcpy(&f, &z, 4); return f; };
-    auto work = [&](size_t from, size_t to) { for (size_t i = from; i < to; i++) {
-        const float* q = rv + i * 10;
-        V3 A{q[0], q[1], q[2]}, B{q[3], q[4], q[5]}, C{q[6], q[7], q[8]}, w[BEND + 1]; float turn[BEND + 1];      // turn: つなぎ目ごとの流れの向き。となりの線分と同じ向きに切ると、太い川でも岸がつながる
-        auto curve = [&](float s) { return A * ((1 - s) * (1 - s)) + B * (2 * s * (1 - s)) + C * (s * s); };
-        for (int t = 0; t <= BEND; t++) w[t] = wander(curve(t / (float)BEND));
-        const float half = 0.9f * std::pow(q[9] / 500, 0.42f) / 6371, reach = std::fmax(cellLen * 0.08f, half);
-        for (int t = 0; t <= BEND; t++) {
-            const float s = t / (float)BEND;
-            if (t && t < BEND && half < cellLen * 0.08f) { turn[t] = pack(normalize(w[t + 1] - w[t - 1])); continue; }
-            const V3 p = curve(s), g = normalize((B - A) * (1 - s) + (C - B) * s) * reach;
-            turn[t] = pack(normalize(wander(normalize(p + g)) - wander(normalize(p - g))));
-        }
-        float* o = &seg[i * WIDE * BEND];
-        for (int t = 0; t < BEND; t++) for (float x : {w[t].x, w[t].y, w[t].z, q[9], w[t + 1].x, w[t + 1].y, w[t + 1].z, turn[t], turn[t + 1]}) *o++ = x;
-        riverQ[i] = q[9];
-    } };
-    {
-        std::vector<std::thread> th; const size_t part = rn / 4 + 1;
-        for (size_t a = 0; a < rn; a += part) th.emplace_back(work, a, std::min(a + part, rn));
-        for (auto& x : th) x.join();
-    }
+    const std::vector<float> seg = riverLines(rv, rn);
+    riverQ.resize(rn); for (size_t i = 0; i < rn; i++) riverQ[i] = rv[i * 10 + 9];
     if (!seg.empty()) {
         D3D11_BUFFER_DESC d{(UINT)(seg.size() * 4), D3D11_USAGE_IMMUTABLE, D3D11_BIND_VERTEX_BUFFER};
         D3D11_SUBRESOURCE_DATA s{seg.data()};
@@ -488,6 +461,7 @@ bool Renderer::setWorld(Planet& p) {
     world.n = n; world.nc = c;
     auto copy = [&](auto& v, const char* f) { using T = std::remove_reference_t<decltype(v[0])>; v.assign(a[f].as<T>(), a[f].as<T>() + a[f].n); };
     copy(world.z, "z"); copy(world.temp, "temp"); copy(world.biome, "biome"); copy(world.ice, "ice"); copy(world.sea, "sea"); copy(world.lake, "lake"); copy(world.rain, "rain"); copy(world.country, "country"); copy(world.lang, "lang");
+    { const int m = n / 4; auto d = a["dens"].as<uint8_t>(); world.dens.resize((size_t)m * m * 6); for (int f = 0; f < 6; f++) for (int y = 0; y < m; y++) for (int x = 0; x < m; x++) world.dens[((size_t)f * m + y) * m + x] = d[((size_t)f * n + y * 4 + 2) * n + x * 4 + 2]; }
     world.landCount.assign(1002, 0);                         // -1000m〜1000m を2m刻みで。立方体の画素は面の端ほど小さいので、面積で重みをつける
     {
         std::vector<double> cnt(1002, 0); double total = 0;
@@ -618,29 +592,36 @@ bool Renderer::setNation(Planet& p, float pos, int layer, const Story* st) {
 }
 
 // その年の人口。50年ごとの記録を、5年刻みでなめらかにつなぐ
-// 街道。線分の形は川と同じ。流量の代わりに、段階を負の数で入れる
+// 街道。線分の形は川と同じ。流量の代わりに、太さの段階を負の数で入れる
 void Renderer::setRoads(const Story* st, int year) {
-    if (!st->roads) { roadV.Reset(); roadCount = 0; return; }
-    year = std::min(std::max(year, 0), st->roadYears - 1);
+    if (!st->roads || !rl.steps) { roadV.Reset(); roadCount = 0; return; }
+    year = std::min(std::max(year, 0), std::min(st->roadYears, rl.steps) - 1);
     if (roadOf == st->rd_at && roadAt == year) return;
-    auto pack = [](V3 u) { const uint32_t z = (uint32_t)(uint8_t)(int8_t)std::lround(u.x * 127) | (uint32_t)(uint8_t)(int8_t)std::lround(u.y * 127) << 8 | (uint32_t)(uint8_t)(int8_t)std::lround(u.z * 127) << 16; float f; memcpy(&f, &z, 4); return f; };
     if (roadOf != st->rd_at) {
-        roadOf = st->rd_at; roadAt = -1; roadSeg.assign(st->roads, {});
-        for (int e = 0; e < st->roads; e++) {
-            std::vector<V3> p; for (uint32_t i = st->rl_at[e]; i < st->rl_at[e + 1]; i++) p.push_back(normalize({st->rl_pos[3 * i] / 32767.0f, st->rl_pos[3 * i + 1] / 32767.0f, st->rl_pos[3 * i + 2] / 32767.0f}));
-            const int n = (int)p.size();
-            auto turn = [&](int i) { V3 t = p[std::min(i + 1, n - 1)] - p[std::max(i - 1, 0)]; return pack(length(t) > 1e-7f ? normalize(t) : V3{0, 0, 1}); };
-            for (int i = 0; i + 1 < n; i++) if (length(p[i + 1] - p[i]) > 1e-7f) for (float x : {p[i].x, p[i].y, p[i].z, 0.0f, p[i + 1].x, p[i + 1].y, p[i + 1].z, turn(i), turn(i + 1)}) roadSeg[e].push_back(x);
+        roadOf = st->rd_at; roadAt = -1;
+        net.build(*st);
+        roadEnd.assign(rl.cells, 0);                                             // 領域ごとの、最後の年の人口
+        if (world.dens.size() == rl.map.size()) for (size_t f = 0, i = 0; f < 6; f++) for (int y = 0; y < rl.mapN; y++) for (int x = 0; x < rl.mapN; x++, i++) if (const int c = rl.map[i]; c && c <= rl.cells) {
+            const float u = (x + 0.5f) / rl.mapN * 2 - 1, v = (y + 0.5f) / rl.mapN * 2 - 1, q = world.dens[i] / 50.0f;
+            roadEnd[c - 1] += q * q * 4 * 6371 * 6371 / (rl.mapN * (float)rl.mapN * std::pow(1 + u * u + v * v, 1.5f));
         }
     }
     bool moved = roadAt < 0;
-    if (roadAt < 0 || year < roadAt) { roadNow.assign(st->roads, 0); roadAt = -1; moved = true; }
+    if (roadAt < 0 || year < roadAt) { roadNow.assign(st->roads, 0); roadOwn.assign(rl.cells, 0); roadAt = -1; moved = true; }
     for (uint32_t i = st->rd_at[roadAt + 1]; i < st->rd_at[year + 1]; i++) if (st->rd_edge[i] < roadNow.size()) { roadNow[st->rd_edge[i]] = st->rd_level[i]; moved = true; }
+    for (uint32_t i = rl.at[roadAt + 1]; i < rl.at[year + 1]; i++) if (rl.cell[i] < rl.cells) { roadOwn[rl.cell[i]] = rl.own[i]; moved = true; }
     roadAt = year;
-    if (!moved) return;
-    std::vector<float> v;
-    for (int lv = 1; lv <= 2; lv++) for (int e = 0; e < st->roads; e++) if (roadNow[e] == lv) { const size_t o = v.size(); v.insert(v.end(), roadSeg[e].begin(), roadSeg[e].end()); for (size_t i = o + 3; i < v.size(); i += 9) v[i] = (float)-lv; }
-    roadV.Reset(); roadCount = (int)(v.size() / 9);
+    if (!moved && year / 5 == roadDone) return;
+    roadDone = year / 5;
+    std::vector<float> mass = roadEnd;
+    if (st->pastSteps > 0) { const uint8_t* r = st->pn_rate + (size_t)std::min((year + 25) / 50, st->pastSteps - 1) * st->pastCells; for (int i = 0; i < st->pastCells; i++) if (st->pn_cell[i] < rl.cells) mass[st->pn_cell[i]] *= r[i] ? std::exp2((r[i] - 128) / 16.0f) : 0; }
+    std::vector<int> seat(st->count + 1, -1); for (int u = 1; u <= st->count; u++) if (st->alive(u, year)) seat[u] = st->capitalAt(u, year);
+    const auto was = net.rank;
+    net.rate(roadNow, roadOwn, mass, seat);
+    if (net.rank == was && roadV) return;
+    std::vector<float>& v = roadPts; v.clear();
+    for (int k = RUIN; k <= TRUNK; k++) for (size_t e = 0; e < net.rank.size(); e++) if (net.rank[e] == k) { const size_t o = v.size(); v.insert(v.end(), net.line[e].begin(), net.line[e].end()); for (size_t i = o + 3; i < v.size(); i += LINE) v[i] = (float)-k; }      // 太い道を上に重ねる
+    roadV.Reset(); roadCount = (int)(v.size() / LINE);
     if (v.empty()) return;
     D3D11_BUFFER_DESC d{(UINT)(v.size() * 4), D3D11_USAGE_IMMUTABLE, D3D11_BIND_VERTEX_BUFFER};
     D3D11_SUBRESOURCE_DATA s{v.data()};
@@ -848,9 +829,25 @@ void Renderer::draw(View& v, Canvas& c) {
         float qmin = 9000 * std::pow(dist, 1.35f);             // 引くほど、大きな川だけにする
         size_t k = std::lower_bound(riverQ.begin(), riverQ.end(), qmin, std::greater<float>()) - riverQ.begin();
         riverCount = (int)k;
-        strokes(rivV.Get(), (UINT)k * 6);
+        strokes(rivV.Get(), (UINT)k * BEND);
     }
     if (roadV && roadCount && v.roads && (v.chapter == CH_NATION || (v.chapter == CH_NOW && v.sea == 0)) && mapLayer && !(v.flags & F_DRAIN)) strokes(roadV.Get(), (UINT)roadCount);
+    for (int lay = 0; lay < 2; lay++) {                                      // 軍の影と道、そのあとに駒
+        auto& from = lay ? v.solid : v.veil;
+        if (from.empty()) continue;
+        Com<ID3D11Buffer> b;
+        D3D11_BUFFER_DESC d{(UINT)(from.size() * sizeof(Solid)), D3D11_USAGE_IMMUTABLE, D3D11_BIND_VERTEX_BUFFER};
+        D3D11_SUBRESOURCE_DATA sd{from.data()};
+        if (FAILED(dev->CreateBuffer(&d, &sd, &b))) continue;
+        UINT st = sizeof(Solid), of = 0;
+        ctx->OMSetDepthStencilState(lay ? dsOn.Get() : dsRead.Get(), 0);
+        ctx->OMSetBlendState(lay ? nullptr : blAlpha.Get(), nullptr, ~0u);
+        ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        ctx->IASetInputLayout(ilP.Get());
+        ctx->IASetVertexBuffers(0, 1, b.GetAddressOf(), &st, &of);
+        ctx->VSSetShader(vsP.Get(), nullptr, 0); ctx->PSSetShader(psP.Get(), nullptr, 0);
+        ctx->Draw((UINT)from.size(), 0);
+    }
     // 仕上げ
     ctx->OMSetRenderTargets(0, nullptr, nullptr);
     ctx->ResolveSubresource(resolved.t.Get(), 0, msaa.t.Get(), 0, DXGI_FORMAT_R16G16B16A16_FLOAT);

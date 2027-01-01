@@ -514,8 +514,8 @@ RO rvs(RI i) {
         wp = float3(lon, asin(clamp(d.z, -1, 1)), h);
     }
     dist = length(Eye.xyz - wp);
-    float q = i.a.w, km = q < 0 ? 0.5 : 0.9 * pow(q / 500, 0.42);                     // q が負なら街道（-2 街道、-1 荒れた道）
-    float px = P2.w * dist, w = max(km / 6371, px * (q < 0 ? 1.15 : 0.55));
+    float q = i.a.w, km = q < 0 ? float4(0.4, 0.4, 0.8, 1.3)[uint(-q) - 1] : 0.9 * pow(abs(q) / 500, 0.42);      // q が負なら街道（-1 荒れた道、-2 支道、-3 街道、-4 幹線）
+    float px = P2.w * dist, w = max(km / 6371, px * (q < 0 ? float4(0.8, 0.8, 1.35, 2.3)[uint(-q) - 1] : 0.55));
     o.k = float4(s, saturate(km / 6371 / px * 1.6) * 0.75 + 0.25 * saturate(q / 3000), min(q, 0), dist);
     if (FLATMAP) {
         float3 E, N; tangents(d, E, N);
@@ -532,9 +532,10 @@ float4 rps(RO i) : SV_Target {
     float sunUp = FLATMAP ? 0.8 : dot(d, Sun.xyz), day = FLATMAP ? 1 : 0.06 + smoothstep(-0.12, 0.3, sunUp);
     float ice = M.SampleLevel(Lin, d, 0).y;
     if (i.k.z < 0) {                                                          // 街道: 明るい線に、暗いふち。荒れた道は薄い
+        uint r_ = uint(-i.k.z + 0.5) - 1;
         float near_ = smoothstep(2.6, 0.5, i.k.w), edge = smoothstep(0.35, 0.65, abs(i.k.x));
         float3 r = lerp(lin(255, 236, 190), lin(58, 36, 18), edge) * max(day, 0.35);
-        return float4(r, (i.k.z < -1.5 ? lerp(0.5, 0.95, near_) : lerp(0.10, 0.40, near_)) * smoothstep(1.0, 0.8, abs(i.k.x)));
+        return float4(r, lerp(float4(0.10, 0.40, 0.60, 0.85)[r_], float4(0.40, 0.90, 0.95, 1.0)[r_], near_) * smoothstep(1.0, 0.8, abs(i.k.x)));
     }
     float3 c = (LAYER == L_LIVING ? lin(40, 92, 116) : lin(70, 126, 176)) * day * 1.5;
     return float4(c, i.k.y * smoothstep(1.0, 0.55, abs(i.k.x)) * (1 - smoothstep(0.3, 0.6, ice)));

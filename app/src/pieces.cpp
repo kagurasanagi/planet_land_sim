@@ -1,0 +1,243 @@
+// 地図の上の軍の駒（3D）。凸の形で、先の出たほうが前。進んだ道の赤は攻めた側、青は守った側。大きさは、兵の人数の段階で決まる
+// 並べ方と形をここで作り、render.cpp が地形と同じ光で描く。名前と人数は、あとで ui_war.cpp が重ねる
+#include "app.h"
+#include <algorithm>
+
+static const float MEN[4] = {3000, 10000, 30000, 100000}, BIG[5] = {0.58f, 0.78f, 1.04f, 1.38f, 1.85f};      // 段階の境目の人数と、段階ごとの大きさ
+static float bigness(float men) { int r = 0; while (r < 4 && men >= MEN[r]) r++; return BIG[r]; }
+static float ease(float x) { x = clampf(x, 0, 1); return x * x * (3 - 2 * x); }
+static float turn(float a, float b, float x) { return a + std::remainder(b - a, 2 * PI) * x; }
+static uint32_t blend(uint32_t a, uint32_t b, float x) { uint32_t o = 0; for (int n = 0; n < 24; n += 8) o |= (uint32_t)std::lround(mixf(a >> n & 255, b >> n & 255, x)) << n; return o | 0xff000000; }
+
+struct P2 { float x = 0, y = 0; P2 operator+(P2 b) const { return {x + b.x, y + b.y}; } P2 operator*(float k) const { return {x * k, y * k}; } };
+static P2 heading(float a) { return {std::sin(a), std::cos(a)}; }              // 0 = 北、時計回り
+
+// 地面に立てた座標。x は東、y は北、z は上
+struct Spot {
+    V3 o, e, n, u; bool map;
+    Spot(V3 d, const View& v) : map(v.map) {
+        if (map) { float lon = std::atan2(d.y, d.x); while (lon - v.eye.x > PI) lon -= 2 * PI; while (lon - v.eye.x < -PI) lon += 2 * PI; o = {lon, std::asin(clampf(d.z, -1, 1)), 0}; e = {1, 0, 0}; n = {0, 1, 0}; u = {0, 0, 1}; }
+        else { o = u = d; e = normalize(V3{-d.y, d.x, 0}); n = cross(d, e); }
+    }
+    V3 at(P2 p, float z) const { return o + e * p.x + n * p.y + u * z; }
+    V3 dir(P2 p) const { return map ? fromLonLat((o.x + p.x) * 180 / PI, clampf(o.y + p.y, -1.57f, 1.57f) * 180 / PI) : normalize(o + e * p.x + n * p.y); }
+    P2 flat(V3 d, V3 to) const {                                              // d から to への、地図の上の向きと距離
+        const V3 r = to - d;
+        if (!map) return {dot(r, e), dot(r, n)};
+        const V3 E = normalize(V3{-d.y, d.x, 0}), N = cross(d, E);
+        return {dot(r, E) / std::fmax(std::cos(o.y), 0.05f), dot(r, N)};
+    }
+};
+
+// 駒の下の地面。足もとの一番高い所に立て、一番低い所まで側面を延ばす。動いても跳ねないように、離れた所ほど低く見積もる
+static std::pair<float, float> footing(App& A, const Shot& s, V3 d, float r) {
+    r = std::fmin(r, 0.02f); const float step = r / 3; const Spot p(d, View());
+    float hi = -1, lo = 1;
+    for (int j = -4; j <= 4; j++) for (int i = -4; i <= 4; i++) {
+        const P2 q{i * step, j * step}; const float a = std::hypot(q.x, q.y), g = A.ground(p.dir(q), s);
+        if (a > r * 1.34f) continue;
+        hi = std::fmax(hi, g - 1.2f * std::fmax(a - r * 0.6f, 0)); lo = std::fmin(lo, g);
+    }
+    return {hi, lo};
+}
+
+// 道の下の地面。まわり約25kmの9か所で一番高い所
+static float bedOf(App& A, const Shot& s, V3 d) {
+    const Spot p(d, View()); float hi = -1;
+    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) hi = std::fmax(hi, A.ground(p.dir({i * 0.0028f, j * 0.0028f}), s));
+    return hi;
+}
+
+// 軍の進んだ道を、なめらかな曲線にしたもの（Catmull-Rom スプライン。点の間隔の平方根で刻む形なので、間隔がばらばらでも輪にならない）
+struct Trail {
+    std::vector<V3> p, in, out;                                               // 通る点と、そこに入る向き・出る向き（単位は、点の間を1とした速さ÷間隔の平方根）
+    std::vector<int> at;                                                      // 記録の行 → 点の番号
+    void smooth(const std::vector<bool>& stay) {
+        const int n = (int)p.size();
+        // マスの中心は六角形に並ぶので、まっすぐ進んでもジグザグになる。通りすぎただけの点を、前後の点へ35kmまで寄せる
+        const std::vector<V3> was = p;
+        for (int turn = 0; turn < 2; turn++) { const std::vector<V3> q = p; for (int i = 1; i + 1 < n; i++) if (!stay[i] && !back(q, i)) p[i] = normalize(q[i] * 2 + q[i - 1] + q[i + 1]); }
+        for (int i = 0; i < n; i++) { const V3 o = p[i] - was[i]; const float l = length(o); if (l > 0.0055f) p[i] = normalize(was[i] + o * (0.0055f / l)); }
+        in.assign(n, {0, 0, 0}); out = in;
+        auto step = [&](int i) { return std::sqrt(std::fmax(length(p[i + 1] - p[i]), 1e-6f)); };
+        for (int i = 0; i < n; i++) {
+            const V3 a = i ? (p[i] - p[i - 1]) * (1 / step(i - 1)) : V3{0, 0, 0}, b = i + 1 < n ? (p[i + 1] - p[i]) * (1 / step(i)) : a;
+            in[i] = i ? a : b; out[i] = b;
+            if (i && i + 1 < n && !back(p, i)) in[i] = out[i] = a - (p[i + 1] - p[i - 1]) * (1 / (step(i - 1) + step(i))) + b;
+        }
+    }
+    static bool back(const std::vector<V3>& q, int i) { return dot(normalize(q[i] - q[i - 1]), normalize(q[i + 1] - q[i])) < -0.6f; }      // 来た道を引き返す所。丸めずに、とがらせておく
+    V3 point(int i, float x) const {
+        if (x <= 0 || i + 1 >= (int)p.size()) return p[i];
+        const float d = std::sqrt(std::fmax(length(p[i + 1] - p[i]), 1e-6f)), x2 = x * x, x3 = x2 * x;
+        return normalize(p[i] * (2 * x3 - 3 * x2 + 1) + out[i] * (d * (x3 - 2 * x2 + x)) + p[i + 1] * (3 * x2 - 2 * x3) + in[i + 1] * (d * (x3 - x2)));
+    }
+    V3 way(int i, float x) const {                                            // 進む向き
+        if (x <= 0 || i + 1 >= (int)p.size()) return out[i];
+        const float d = std::sqrt(std::fmax(length(p[i + 1] - p[i]), 1e-6f)), x2 = x * x;
+        return (p[i] - p[i + 1]) * (6 * x2 - 6 * x) + out[i] * (d * (3 * x2 - 4 * x + 1)) + in[i + 1] * (d * (3 * x2 - 2 * x));
+    }
+};
+
+struct Maker {
+    std::vector<Solid>& out;
+    void tri(V3 a, V3 b, V3 c, V3 n, uint32_t col) { out.push_back({a, n, col}); out.push_back({b, n, col}); out.push_back({c, n, col}); }
+    void quad(V3 a, V3 b, V3 c, V3 d, V3 n, uint32_t col) { tri(a, b, c, n, col); tri(a, c, d, n, col); }
+};
+
+void App::muster(const Shot& s, View& v, int h, float k) {
+    pieces.clear();
+    if (s.ch != CH_NATION || !S.ready || !S.hosts || !s.look.army) return;
+    const float now = (s.pos + 1e-3f) * 12; const int T = month(s);
+    if (T != liveT || liveFrom != S.hs_war) {                                 // この月にいる軍
+        liveT = T; liveFrom = S.hs_war; liveHosts.clear();
+        for (int i = 0; i < S.hosts; i++) if (S.hs_from[i] <= T && T <= S.hs_to[i]) liveHosts.push_back(i);
+    }
+    const float dist = v.map ? v.eye.z : s.cam.dist, ray = 2 * std::tan(v.fov / 2) / h, far_ = mixf(1, 0.55f, ease((dist - 0.6f) / 1.6f));
+    auto ok = [&](int c) { return c >= 0 && c < (int)S.spot.size(); };
+    auto cell = [&](int e) { return S.ar_cell[S.trackRow(e)]; };
+    auto pixel = [&](V3 p) { return ray * std::sqrt(dist * length(v.eye - p)); };                       // 1画素ぶんの長さ。遠くの駒が小さくなりすぎないように、手前と平均する
+
+    // ---- 居場所と、進む向き ----
+    struct Unit { int i, a, j, mode, since, here, dest; Story::Span r; V3 p, leg, was, came; bool own; float men, z; Trail road; float x; float face = 0; V3 d; };      // road, x: 進んだ道と、いまの区間のどこにいるか
+    std::vector<Unit> units;
+    auto legAt = [&](Story::Span r, int t) {                                  // t の月に進む区間。止まっていれば、最後に進んだ区間（まだなら、これから進む区間）
+        auto leg = [&](int e) { return ok(cell(e)) && ok(cell(e + 1)) ? S.spot[cell(e + 1)] - S.spot[cell(e)] : V3{0, 0, 0}; };
+        int j = r.a; while (j + 1 < r.b && S.ar_t[S.trackRow(j + 1)] <= t) j++;
+        if (j + 1 < r.b && S.ar_t[S.trackRow(j + 1)] == t + 1 && cell(j + 1) != cell(j)) return leg(j);
+        for (int e = j - 1; e >= r.a; e--) if (cell(e) != cell(e + 1)) return leg(e);
+        for (int e = j; e + 1 < r.b; e++) if (cell(e) != cell(e + 1)) return leg(e);
+        return V3{0, 0, 0};
+    };
+    for (int i : liveHosts) {
+        if (war >= 0 && S.hs_war[i] != war) continue;
+        Story::Span r = S.track(i);
+        int j = r.a; while (j + 1 < r.b && S.ar_t[S.trackRow(j + 1)] <= T) j++;
+        if (j >= r.b || S.ar_t[S.trackRow(j)] > T) continue;
+        const int a = S.trackRow(j);
+        if (!ok(S.ar_cell[a]) || S.ar_mode[a] >= 8) continue;
+        Trail road; std::vector<bool> stay; int came_ = 0;
+        for (int e = r.a; e < r.b; e++) {
+            const int c = ok(cell(e)) ? cell(e) : -1; const bool same = e > r.a && (c < 0 || (!road.p.empty() && length(S.spot[c] - road.p.back()) < 1e-6f));
+            if (!same && c >= 0) { road.p.push_back(S.spot[c]); stay.push_back(false); came_ = S.ar_t[S.trackRow(e)]; }
+            road.at.push_back(std::max((int)road.p.size() - 1, 0));
+            if (!stay.empty() && (e + 1 < r.b ? S.ar_t[S.trackRow(e + 1)] : S.hs_to[i]) - came_ >= 3) stay.back() = true;      // 3か月いた所は、動かさない
+        }
+        road.smooth(stay);
+        const int here = road.at[j - r.a];
+        const float x = j + 1 < r.b && road.at[j + 1 - r.a] > here ? clampf(now - (S.ar_t[S.trackRow(j + 1)] - 1), 0, 1) : 0;
+        const V3 p = road.point(here, x);
+        int since = j; while (since > r.a && cell(since - 1) == cell(since)) since--;
+        const V3 leg = legAt(r, T), came = since > r.a && ok(cell(since - 1)) ? S.spot[cell(since)] - S.spot[cell(since - 1)] : leg;
+        const float men = S.ar_men[a] * 10.0f, before = j > r.a ? S.ar_men[S.trackRow(j - 1)] * 10.0f : men;      // 段階が変わるときは、月の初めに大きさを移す
+        const bool own = war >= 0 || (sel && S.hs_state[i] == sel);
+        units.push_back({i, a, j, S.ar_mode[a], S.ar_t[S.trackRow(since)], cell(j), j + 1 < r.b && S.ar_t[S.trackRow(j + 1)] == T + 1 ? cell(j + 1) : cell(j), r, p, leg, legAt(r, T - 1), came, own, men, mixf(bigness(before), bigness(men), ease((now - S.ar_t[a]) * 3)) * (own ? 1.08f : 1) * far_ * 17 * k, road, x});
+    }
+
+    units.erase(std::remove_if(units.begin(), units.end(), [&](const Unit& m) { return !v.map && dot(m.p, v.eye - m.p) <= 0; }), units.end());      // 惑星の裏側
+    for (Unit& m : units) {
+        const Spot g(m.p, v);
+        const float px = pixel(g.o), Y = m.z * px * 0.86f;
+        // ---- 向き ---- 進む方へ。約380km以内に敵がいれば、そちらへ
+        float face = 0; P2 push;
+        auto angle = [&](V3 d, float& o) { const P2 q = g.flat(m.p, m.p + d); if (std::hypot(q.x, q.y) < 1e-6f) return false; o = std::atan2(q.x, q.y); return true; };
+        const int now_ = m.road.at[m.j - m.r.a];
+        float old = 0; if (angle(m.road.way(now_, m.x), face) && angle(m.road.in[now_], old)) face = turn(old, face, m.x > 0 ? ease(m.x * 3) : 0);      // 曲線の向き。引き返す所だけは、少しずつ向きを変える
+        const Unit *foe = nullptr, *next = nullptr; float gap = 1, gap2 = 1;      // 一番近い敵と、2番目に近い敵
+        for (const Unit& o : units) if (S.hs_war[o.i] == S.hs_war[m.i] && S.hs_side[o.i] != S.hs_side[m.i]) { const float a = length(o.p - m.p); if (a < gap) { gap2 = gap; next = foe; gap = a; foe = &o; } else if (a < gap2) { gap2 = a; next = &o; } }
+        P2 side{dot(v.right, g.e), dot(v.right, g.n)}; side = side * (1 / std::fmax(std::hypot(side.x, side.y), 1e-3f));
+        if (foe) {                                                            // 近い敵とは、間をあけて向き合う。同じマスなら、後から来たほうの道筋で
+            const float room = Y + 0.86f * foe->z * px + 26 * k * px, near_ = ease((0.06f - gap) / 0.03f), close = ease((room * 1.2f - gap) / (room * 0.6f));
+            // 同じマスで会うときの軸: 後から来たほうの道筋。離れていくにつれて、実際の向きへ移す
+            const auto into = [&](const Unit& a, const Unit& b) { return a.dest != a.here && a.dest == b.dest; };
+            const int tm = into(m, *foe) ? T + 1 : m.since, tf = into(*foe, m) ? T + 1 : foe->since; const bool mine = tm > tf || (tm == tf && m.i < foe->i);
+            float aim = 0, axis = 0; bool ok2 = angle(foe->p - m.p, aim);
+            if ((m.dest == foe->dest || m.here == foe->here) && angle(mine ? (into(m, *foe) ? m.leg : m.came) : (into(*foe, m) ? foe->leg : foe->came) * -1, axis)) { aim = ok2 ? turn(axis, aim, ease(gap / 0.014f)) : axis; ok2 = true; }
+            if (float other; ok2 && next && angle(next->p - m.p, other)) aim = turn(aim, other, 0.5f * ease(1 - (gap2 - gap) / 0.014f) * ease(gap / 0.008f));      // 近い敵が入れ替わるときに、向きが跳ばないように
+            if (ok2) {
+                if (m.mode != 6) face = turn(face, aim, near_);
+                push = heading(aim) * (-0.5f * std::fmax(room - gap, 0));
+                P2 w{std::cos(aim), -std::sin(aim)}; if (w.x * side.x + w.y * side.y < 0) w = w * -1;
+                side = side * (1 - close) + w * close; side = side * (1 / std::fmax(std::hypot(side.x, side.y), 1e-3f));
+            }
+        }
+        for (const Unit& o : units) if (o.i != m.i && S.hs_war[o.i] == S.hs_war[m.i] && S.hs_side[o.i] == S.hs_side[m.i]) {      // 味方と重なるなら、間をあける。同じ所なら横に並び、少し離れていれば、その向きに離れる
+            const float w = (m.z + o.z) * 1.18f * px, a = length(o.p - m.p);
+            if (a >= w) continue;
+            const float sg = o.i < m.i ? 1.0f : -1.0f; float go = std::atan2(side.x * sg, side.y * sg), real;
+            if (angle(m.p - o.p, real)) go = turn(go, real, ease(a / (0.6f * w)));
+            push = push + heading(go) * (0.5f * (w - a));
+        }
+        m.face = face; m.d = g.dir(push);
+    }
+    for (int turnNo = 0; turnNo < 16; turnNo++) for (size_t i = 0; i < units.size(); i++) for (size_t j = i + 1; j < units.size(); j++) {      // まだ重なる駒を、少しずつ離す
+        V3 &a = units[i].d, &b = units[j].d; const V3 r = b - a; const float l = length(r), w = (units[i].z + units[j].z) * 1.14f * pixel(Spot(a, v).o);
+        if (l < w && l > 1e-6f) { const V3 o = r * (0.25f * (w - l) / l); a = normalize(a - o); b = normalize(b + o); }
+    }
+    Maker solid{v.solid}, veil{v.veil};
+    for (const Unit& m : units) {
+        const V3 d = m.d; const Spot q(d, v); const float face = m.face, px = pixel(q.o), X = m.z * px, Y = X * 0.86f, H = X * 0.80f;
+        const auto [hi, lo] = footing(*this, s, d, X);
+        const float z0 = hi + px * 1.5f;
+        const uint32_t flag = S.hs_side[m.i] == 1 ? 0xff3a46e0 : 0xffe08a30, grey = 0xff74706c; const bool dull = m.mode == 4 || m.mode == 5;      // 冬営と休養は、くすんだ色
+        const uint32_t body = dull ? blend(tint(S.hs_state[m.i]), grey, 0.55f) : blend(tint(S.hs_state[m.i]), 0xffffffff, 0.06f), base = dull ? blend(flag, grey, 0.45f) : flag;
+
+        // ---- 進んだ道 ----
+        if (m.own || dist < 1.2f) {
+            int from = m.r.a; while (from < m.j && war < 0 && S.ar_t[S.trackRow(from)] < T - 24) from++;
+            const int here = m.road.at[m.j - m.r.a];
+            std::vector<V3> fine;
+            for (int e = m.road.at[from - m.r.a]; e < here + (m.x > 0); e++) { const float end = e < here ? 1 : m.x; const int n = std::max(1, (int)std::ceil(length(m.road.p[e + 1] - m.road.p[e]) * end / 0.005f)); for (int x = 0; x < n; x++) fine.push_back(m.road.point(e, end * x / n)); }
+            fine.push_back(m.p);
+            const V3 off = d - m.p; const float soft = std::fmax(length(off) * 3, 0.01f); float gone = 0;      // 重ならないようにずらした駒へ、道の終わりのほうを少しずつ寄せる
+            for (size_t e = fine.size(); e-- > 0;) { const V3 was = fine[e]; fine[e] = normalize(was + off * ease(1 - gone / soft)); if (e) gone += length(was - fine[e - 1]); }
+            std::vector<Spot> sp; std::vector<float> up; for (V3 p : fine) { sp.emplace_back(p, v); up.push_back(bedOf(*this, s, p)); }
+            for (int lay = 0; lay < 2; lay++) for (size_t e = 0; e + 1 < fine.size(); e++) {
+                const V3 a = sp[e].o, b = sp[e + 1].o;
+                if (length(b - a) < 1e-7f || (v.map && std::fabs(a.x - b.x) > PI) || (!v.map && (dot(a, v.eye - a) < 0 || dot(b, v.eye - b) < 0))) continue;
+                const V3 w = normalize(cross(normalize(b - a), sp[e].u)), t = normalize(b - a); const float r = (lay ? 1.3f : 2.6f) * k;
+                auto lift = [&](size_t i, float sg, float ext) { const V3 o = sp[i].o; const float q1 = ray * length(v.eye - o); const V3 p = o + sp[i].u * (up[i] + q1 * 2) + w * (sg * r * q1) + t * (ext * r * q1 * 0.6f); return p + normalize(v.eye - p) * (q1 * (3.0f + lay)); };
+                veil.quad(lift(e, -1, -1), lift(e, 1, -1), lift(e + 1, 1, 1), lift(e + 1, -1, 1), {0, 0, 0}, lay ? (flag & 0xffffff) | 0xf0000000 : 0x8c140c08);
+            }
+        }
+
+        // ---- 形 ---- (x, y) は、右と前
+        const P2 f = heading(face), r{f.y, -f.x};
+        auto world = [&](P2 p, float z) { return q.at(r * p.x + f * p.y, z); };
+        auto normal = [&](P2 o, float z) { return normalize((q.e * (r.x * o.x + f.x * o.y)) + (q.n * (r.y * o.x + f.y * o.y)) + q.u * z); };
+        auto shape = [&](float e, P2* o) { const float x0 = X + e, x1 = X * 0.43f + e, top = Y + e, mid = Y * 0.10f + e, low = -Y - e; const P2 t[8] = {{-x0, low}, {-x0, mid}, {-x1, mid}, {-x1, top}, {x1, top}, {x1, mid}, {x0, mid}, {x0, low}}; std::copy(t, t + 8, o); };
+        auto wall = [&](const P2* a, float za, const P2* b, float zb, float inset, uint32_t c) { for (int n = 0; n < 8; n++) { const int j = (n + 1) % 8; const P2 t = a[j] + a[n] * -1; const float l = std::fmax(std::hypot(t.x, t.y), 1e-9f); solid.quad(world(a[n], za), world(a[j], za), world(b[j], zb), world(b[n], zb), normal(P2{-t.y / l, t.x / l} * (zb - za), inset), c); } };
+        auto lid = [&](const P2* a, float z, uint32_t c) { const V3 n = q.u; solid.quad(world(a[0], z), world(a[1], z), world(a[6], z), world(a[7], z), n, c); solid.quad(world(a[2], z), world(a[3], z), world(a[4], z), world(a[5], z), n, c); };
+        const float cut = X * 0.11f, top = z0 + H * 0.9f;
+        P2 c[8], e[8]; shape(0, c); shape(-cut, e);
+        wall(c, std::fmin(lo, hi) - X * 0.1f, c, top - cut, 0, body); wall(c, top - cut, e, top, cut, blend(body, 0xffffffff, dull ? 0.35f : 0.6f)); lid(e, top, body);
+        if (m.mode == 6) {                                                    // 退却: 斜めの線
+            const P2 u{-X * 0.72f, -Y * 0.80f}, w{X * 0.72f, 0}; const P2 t = w + u * -1; const float l = std::hypot(t.x, t.y) / (X * 0.085f); const P2 n{-t.y / l, t.x / l};
+            solid.quad(world(u + n, top + X * 0.02f), world(w + n, top + X * 0.02f), world(w + n * -1, top + X * 0.02f), world(u + n * -1, top + X * 0.02f), q.u, 0xff1c1410);
+        }
+        if (m.mode == 3) for (int n = 0; n < 48; n++) {                       // 包囲: 丸い輪
+            const P2 o = heading(n * PI / 24), t = heading((n + 1) * PI / 24); const float r0 = X * 1.60f, r1 = X * 1.74f, zt = z0 + X * 0.14f, zb = lo - X * 0.1f;
+            solid.quad(world(o * r0, zt), world(t * r0, zt), world(t * r1, zt), world(o * r1, zt), q.u, base); solid.quad(world(o * r1, zb), world(t * r1, zb), world(t * r1, zt), world(o * r1, zt), normal(o, 0), base); solid.quad(world(o * r0, zb), world(t * r0, zb), world(t * r0, zt), world(o * r0, zt), normal(o * -1, 0), base);
+        }
+        // ---- 影 ---- 足もとの形と、光の反対へずらした上の面を、まとめて囲む
+        const float lu = dot(v.sun, q.u);
+        if (lu > 0.05f) {
+            const P2 away = P2{dot(v.sun, q.e) * r.x + dot(v.sun, q.n) * r.y, dot(v.sun, q.e) * f.x + dot(v.sun, q.n) * f.y} * (-(H + X * 0.12f) / std::fmax(lu, 0.45f));
+            std::vector<P2> pt(c, c + 8), hull; for (P2 p : c) pt.push_back(p + away);
+            std::sort(pt.begin(), pt.end(), [](P2 x, P2 y) { return x.x < y.x || (x.x == y.x && x.y < y.y); });
+            auto add = [&](P2 p, size_t keep) { while (hull.size() >= keep + 2) { const P2 o = hull[hull.size() - 2], m2 = hull.back(); if ((m2.x - o.x) * (p.y - o.y) - (m2.y - o.y) * (p.x - o.x) > 0) break; hull.pop_back(); } hull.push_back(p); };
+            for (P2 p : pt) add(p, 0);
+            const size_t half = hull.size() - 1; for (int n = (int)pt.size() - 2; n >= 0; n--) add(pt[n], half);
+            hull.pop_back();
+            P2 mid; for (P2 p : hull) mid = mid + p * (1.0f / hull.size());
+            const uint32_t dark = (uint32_t)(150 * clampf(lu * 3, 0, 1)) << 24 | 0x0c0604, none = dark & 0xffffff; const float zs = hi + px;
+            for (size_t n = 0; n < hull.size(); n++) {
+                const P2 o = hull[n], t = hull[(n + 1) % hull.size()]; auto grow = [&](P2 p, float x) { const P2 g2 = p + mid * -1; return p + g2 * (x * X / std::fmax(std::hypot(g2.x, g2.y), 1e-9f)); };
+                const V3 i0 = world(grow(o, -0.08f), zs), i1 = world(grow(t, -0.08f), zs), o0 = world(grow(o, 0.22f), zs), o1 = world(grow(t, 0.22f), zs);
+                veil.tri(world(mid, zs), i0, i1, {0, 0, 0}, dark);
+                for (auto [p, col] : {std::pair{i0, dark}, {o0, none}, {o1, none}, {i0, dark}, {o1, none}, {i1, dark}}) v.veil.push_back({p, {0, 0, 0}, col});
+            }
+        }
+        pieces.push_back({m.i, m.a, m.mode, m.own, d, z0 + H * 0.5f, std::hypot(X, Y) * 1.12f / (ray * std::fmax(length(v.eye - q.at({}, z0)), 1e-4f)), m.men});
+    }
+}

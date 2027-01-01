@@ -1,12 +1,14 @@
-"""計算の一部を C++（native/）に差しかえる。Python をなくすまでの、確かめのための道具。
+"""計算を C++（native/ の core.dll）で行う。
 
-  use(["roads", "way"])   その部品だけを C++ で計算する（pytest では --native=roads,way）
+  history(W, years)       国の歴史を、C++ だけで計算する。答えは Python と全部のビットまで同じ。core.dll があれば Nations.run が使う（環境変数 PLANET_CORE=python で使わない）
+  use(["roads", "way"])   その部品だけを C++ で計算する。確かめのための道具（pytest では --native=roads,way）
 差しかえた部品も、Python の配列と乱数の状態をそのまま使う。だから、ほかの部品は Python のままで動き、答えを比べられる。
 C++ の側の配列の表は native/src/fields.h。部品が増えたら、使う配列の名前を下に足す。
 """
 from __future__ import annotations
 
 import ctypes as C
+import os
 from operator import attrgetter
 from pathlib import Path
 
@@ -23,6 +25,8 @@ def lib():
             raise FileNotFoundError(f"{DLL} がありません。native\\build.bat でビルドしてください")
         L, p, i8, i4, f8 = C.CDLL(str(DLL)), C.c_void_p, C.c_int64, C.c_int, C.c_double
         for name, res, *args in (("new", p, i8, i8, i8, i8), ("free", None, p), ("bind", i4, p, C.c_char_p, C.c_char_p, i8, p), ("number", i4, p, C.c_char_p, f8),
+                                 ("error", C.c_char_p), ("store", p), ("put", None, p, C.c_char_p, C.c_char_p, i8, p, i8, p), ("open", p, p), ("step", i4, p, i8), ("finish", i4, p, i8), ("save", i8, p),
+                                 ("item", None, p, i8, *(C.POINTER(t) for t in (C.c_char_p, C.c_char_p, i8, p, i8, p))),
                                  ("roads_year", None, p, p, p, i8), ("roads_out", i8, p, C.c_char_p, C.POINTER(p)), ("sea_links", None, p), ("way", i4, p, p, i4, i4, i4, i4, p),
                                  ("shortest", None, i8, i8, p, p, p, i8, p, p, p), ("components", i4, i8, i8, p, p, p)):
             f = getattr(L, "core_" + name)
@@ -31,6 +35,52 @@ def lib():
     return _lib
 
 
+# ---- 国の歴史 -----------------------------------------------------------------
+def ready():
+    return DLL.exists() and os.environ.get("PLANET_CORE") != "python"
+
+
+class History:
+    """国の歴史の状態を C++ の側に持ち、1年ずつ進める。"""
+
+    def __init__(self, W):
+        from .state import pack
+        L, s = lib(), None
+        s = C.c_void_p(L.core_store())
+        for k, a in pack(W).items():
+            a = np.asarray(a)
+            a = np.ascontiguousarray(a).reshape(a.shape)
+            L.core_put(s, k.encode(), a.dtype.str[1:].encode(), a.ndim, np.array(a.shape, np.int64).ctypes.data, a.nbytes, a.ctypes.data)
+        self.L, self.at = L, C.c_void_p(L.core_open(s))
+        self.ok(self.at.value)
+
+    def ok(self, r):
+        if not r:
+            raise RuntimeError("国の歴史の計算が止まりました: " + self.L.core_error().decode("utf8", "replace"))
+        return r
+
+    def step(self, y):
+        self.ok(self.L.core_step(self.at, y))
+
+    def finish(self, y):
+        self.ok(self.L.core_finish(self.at, y))
+
+    def state(self):
+        """いまの状態。planet/state.py の pack と同じ形。"""
+        d, p, i8 = {}, C.c_void_p, C.c_int64
+        name, kind, dims, shape, size, data = C.c_char_p(), C.c_char_p(), i8(), p(), i8(), p()
+        for i in range(self.ok(self.L.core_save(self.at))):
+            self.L.core_item(self.at, i, *(C.byref(v) for v in (name, kind, dims, shape, size, data)))
+            n = np.frombuffer(C.string_at(shape, dims.value * 8), np.int64) if dims.value else ()
+            d[name.value.decode()] = np.frombuffer(C.string_at(data, size.value) if size.value else b"", kind.value.decode()).reshape(n).copy()
+        return d
+
+    def __del__(self):
+        if getattr(self, "at", None):
+            self.L.core_free(self.at)
+
+
+# ---- 部品 --------------------------------------------------------------------
 # 差しかえた部品が使う配列
 WAY = "nb pos rough SI SJ SD own occ roads.q roads.eid".split()
 ROADS = WAY + """EI EJ cap alive made civ hold n atwar dist reach bur area eco.dmg eco.N eco.town eco.gold eco.out eco.paid eco.rev wars.trd rulers.eff

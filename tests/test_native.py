@@ -2,8 +2,13 @@
 import re
 from pathlib import Path
 
+import numpy as np
+import pytest
+import test_people
+
+from planet import native
 from planet.acts import ACTS
-from planet.state import TABLES, pack
+from planet.state import TABLES, pack, unpack
 from test_people import world
 
 SRC = Path(__file__).parent.parent / "native" / "src"
@@ -30,3 +35,27 @@ def test_fields_have_the_same_types():
             elif name not in ("K", "S"):
                 table = next((t for t in TABLES if name == t or name.startswith(t + ".")), None)
                 assert table and f'("{table}", w.' in tables, name
+
+
+@pytest.mark.skipif(not native.DLL.exists(), reason="native/build.bat でビルドしていない")
+@pytest.mark.parametrize("seed", [3, 7])
+def test_history_is_the_same_in_cpp(seed, monkeypatch):
+    """同じ世界を、C++ と Python で計算する。まとめる前の状態の全部が、型、形、全部のビットまで同じか。"""
+    flat = test_people.toy
+
+    def uneven(*a):                                                      # 平らだと、同じ長さの道が2本できて、どちらを選ぶかが計算の順番で変わる
+        L, g = flat(*a)
+        L.walk = 1 + 3 * np.random.default_rng(seed).random(L.m.n)
+        return L, g
+    monkeypatch.setattr(test_people, "toy", uneven)
+    (A, _), (B, _) = world(seed), world(seed)
+    h = native.History(B)
+    for y in range(301):
+        A.step(y)
+        h.step(y)
+    A.finish(300)
+    h.finish(300)
+    unpack(B, h.state())
+    a, b = pack(A), pack(B)
+    assert a.keys() == b.keys()
+    assert [k for k in a if a[k].dtype != b[k].dtype or a[k].shape != b[k].shape or a[k].tobytes() != b[k].tobytes()] == []

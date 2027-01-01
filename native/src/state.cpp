@@ -415,6 +415,8 @@ Store State::save() const {
     RNGS(F)
 #undef F
     tables(*this, io);
+    io.d["series.0"].shape = {(int64_t)std::get<0>(series.data).size() / 20, 20};           // 国の記録は1行20個、となり合う国の組は2行
+    io.d["wars.pairs"].shape = {2, (int64_t)wars_pairs.size() / 2};
     for (auto [n, v] : {std::pair{"K", K}, {"S", S}}) io.d[n] = empty("i8", {}), push(io.d[n], v);
     return std::move(io.d);
 }

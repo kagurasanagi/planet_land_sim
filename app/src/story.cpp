@@ -125,10 +125,10 @@ bool Story::load(Planet& p) {
     if (a->count("pl_temp") && a->count("pl_rain") && a->count("pl_sea") && a->count("pl_res") && a->count("pl_reap") && (*a)["pl_temp"].n >= spot.size() * 12 && (*a)["pl_rain"].n >= spot.size() * 12 && std::min({(*a)["pl_sea"].n, (*a)["pl_res"].n, (*a)["pl_reap"].n}) >= spot.size()) {
         pl_temp = (*a)["pl_temp"].as<int16_t>(); pl_rain = small("pl_rain"); pl_sea = small("pl_sea"); pl_res = (*a)["pl_res"].as<uint8_t>(); pl_reap = (*a)["pl_reap"].as<uint8_t>();
     }
-    if (a->count("rd_at") && a->count("rd_edge") && a->count("rd_level") && a->count("rl_at") && a->count("rl_pos") && (*a)["rd_at"].n > 1 && (*a)["rl_at"].n > 1) {
-        rd_at = (*a)["rd_at"].as<uint32_t>(); rl_at = (*a)["rl_at"].as<uint32_t>(); rd_edge = small("rd_edge"); rd_level = (*a)["rd_level"].as<uint8_t>(); rl_pos = (*a)["rl_pos"].as<int16_t>();
+    if (a->count("rd_at") && a->count("rd_edge") && a->count("rd_level") && a->count("rl_at") && a->count("rl_pos") && a->count("re_a") && a->count("re_b") && (*a)["rd_at"].n > 1 && (*a)["rl_at"].n > 1) {
+        rd_at = (*a)["rd_at"].as<uint32_t>(); rl_at = (*a)["rl_at"].as<uint32_t>(); rd_edge = small("rd_edge"); re_a = small("re_a"); re_b = small("re_b"); rd_level = (*a)["rd_level"].as<uint8_t>(); rl_pos = (*a)["rl_pos"].as<int16_t>();
         roads = (int)(*a)["rl_at"].n - 1; roadYears = (int)(*a)["rd_at"].n - 1;
-        if (rd_at[roadYears] > std::min((*a)["rd_edge"].n, (*a)["rd_level"].n) || (size_t)rl_at[roads] * 3 > (*a)["rl_pos"].n) roads = roadYears = 0;
+        if (rd_at[roadYears] > std::min((*a)["rd_edge"].n, (*a)["rd_level"].n) || (size_t)rl_at[roads] * 3 > (*a)["rl_pos"].n || (size_t)roads > std::min((*a)["re_a"].n, (*a)["re_b"].n)) roads = roadYears = 0;
     }
     if (opt({O(ps_faith), O(ps_from), O(ps_to), O(ps_cell), O(ps_kind)})) seats = rows["ps_"];
 #undef O
