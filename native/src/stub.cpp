@@ -29,19 +29,6 @@ void collapse(State& w, int64_t s, int64_t y) { outside(w, "nations.collapse", s
 void seize(State& w, int64_t i, int64_t j, int64_t a, int64_t b) { outside(w, "nations.seize", i, j, a, b); }
 }
 
-// ---- 組A ----
-namespace armies {
-void start_year(State& w, int64_t y) { outside(w, "armies.start_year", y); }
-void raise_(State& w, int64_t war) { outside(w, "armies.raise_", war); }
-void month(State& w, int64_t y, int64_t m) { outside(w, "armies.month", y, m); }
-void drop(State& w, int64_t war, int64_t k) { outside(w, "armies.drop", war, k); }
-void leave(State& w, int64_t war, int64_t s) { outside(w, "armies.leave", war, s); }
-std::string tell(const State& w, int64_t k) { return outside(const_cast<State&>(w), "armies.tell", k).s(); }
-void turned(State& w, int64_t s, int64_t lead, int64_t war, int64_t k) { outside(w, "armies.turned", s, lead, war, k); }
-void slain(State& w, int64_t s, int64_t u, int64_t row, int64_t k) { outside(w, "armies.slain", s, u, row, k); }
-void desert(State& w, int64_t t, int64_t l, int64_t k) { outside(w, "armies.desert", t, l, k); }
-}
-
 // ---- 組B ----
 namespace wars {
 void start(State& w, int64_t s, int64_t parent, int64_t y) { outside(w, "wars.start", s, parent, y); }
