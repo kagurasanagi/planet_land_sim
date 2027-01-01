@@ -880,4 +880,10 @@ void step(State& w, int64_t y) {
     w.quiet = (w.quiet * 5 + 4) % 12;
     record(w, y);
 }
+
+void close(State& w, int64_t y) {
+    wars::close(w, y);
+    for (int64_t s = 0; s < w.S; s++)
+        if (w.alive[s]) w.states[w.uid[s]].top = w.top_n[s];
+}
 }  // namespace nations

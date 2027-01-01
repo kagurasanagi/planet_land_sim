@@ -335,6 +335,8 @@ def nations(out, parts, world="", seed=3, years=600, every=50, most=24, first=0,
                 whole |= {f"out/{y:04d}/{k}": v for k, v in pack(W).items()}
             if "state" in parts and y in ((years,) if start else (years // 10, years // 2, years)):
                 save(out / f"state_{tag}_{y:04d}.gold", **{"in/" + k: v for k, v in pack(W).items()})
+        if "nations.finish" in parts:
+            W.finish(W.y)
         if whole:
             save(out / f"history_{tag}.gold", **{"in/" + k: v for k, v in given.items()}, **whole)
     finally:

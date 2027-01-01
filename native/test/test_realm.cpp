@@ -68,3 +68,4 @@ static Part seize_("nations.seize", [](State& w, Say& a) {
     int64_t i = a.i(), j = a.i(), p = a.i();
     return seize(w, i, j, p, a.i()), Say();
 });
+static Part finish_("nations.finish", [](State& w, Say& a) { return nations::close(w, a.i()), Say(); });

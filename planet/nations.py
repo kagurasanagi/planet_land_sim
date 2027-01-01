@@ -855,11 +855,15 @@ class Nations:
         setattr(o, name, g)
         self.clocks.append((o, name))
 
-    def close(self):
-        """記録をまとめる。"""
-        self.wars.close(self.start)
+    def finish(self, y):
+        """最後の年のあとに、続いている戦争や国の記録を締める。"""
+        self.wars.close(y)
         for s in np.flatnonzero(self.alive):
             self.states[int(self.uid[s])][5] = int(self.top_n[s])
+
+    def close(self):
+        """記録をまとめる。"""
+        self.finish(self.start)
         self.log_at = np.cumsum([0] + [len(x[0]) for x in self.log])
         self.log_cell, self.log_own, self.log_mon = (np.concatenate([x[k] for x in self.log]) for k in (0, 1, 2))
         self.series = np.concatenate(self.series) if self.series else np.zeros((0, 20), np.float32)

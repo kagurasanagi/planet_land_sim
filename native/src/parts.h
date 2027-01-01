@@ -86,6 +86,7 @@ void tidy(State& w, int64_t y);
 void record(State& w, int64_t y);
 void moved(State& w);
 void step(State& w, int64_t y);
+void close(State& w, int64_t y);                                          // 最後の年のあとに、続いている戦争や国の記録を締める
 std::unique_ptr<State> begin(const Store& in);                             // はじめの状態。入力は begin.cpp の頭に書いてある
 }
 
