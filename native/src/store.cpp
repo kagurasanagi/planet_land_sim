@@ -35,7 +35,7 @@ Store load_store(const std::filesystem::path& p) {
         f.read(s.data(), s.size());
         return s;
     };
-    if (!f || text() != "GOLD1") throw std::runtime_error("読めません: " + p.string());
+    if (!f || text() != "GOLD1") throw std::runtime_error("読めません: " + std::string((const char*)p.u8string().c_str()));
     Store g;
     for (int64_t n = num(); n--;) {
         std::string name = text();
@@ -47,7 +47,7 @@ Store load_store(const std::filesystem::path& p) {
         f.read(a.bytes.data(), a.bytes.size());
         g[name] = std::move(a);
     }
-    if (!f) throw std::runtime_error("途中で切れています: " + p.string());
+    if (!f) throw std::runtime_error("途中で切れています: " + std::string((const char*)p.u8string().c_str()));
     return g;
 }
 
@@ -61,5 +61,5 @@ void save_store(const std::filesystem::path& p, const Store& g) {
         for (int64_t s : a.shape) num(s);
         num(a.bytes.size()), f.write(a.bytes.data(), a.bytes.size());
     }
-    if (!f) throw std::runtime_error("書けません: " + p.string());
+    if (!f) throw std::runtime_error("書けません: " + std::string((const char*)p.u8string().c_str()));
 }

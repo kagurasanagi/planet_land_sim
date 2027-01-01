@@ -86,12 +86,12 @@ void test_part(Check& c, const std::string& part_name, const Part::Run& run) {
         auto t = std::chrono::steady_clock::now();
         Say args = say(g, "args");
         int bad = c.bad;
-        Replay now{c, g, f.stem().string()};
+        Replay now{c, g, name_of(f)};
         replay = &now, on_outside = play;
         Say r = run(w, args);
         ms += ms_since(t), n++;
-        c.states(f.stem().string(), w.save(), want);
-        same(c, f.stem().string() + " 戻り値", r, say(g, "ret"));
+        c.states(name_of(f), w.save(), want);
+        same(c, name_of(f) + " 戻り値", r, say(g, "ret"));
         if (c.bad > bad && !now.skipped.empty()) printf("    %s%s\n", now.file.c_str(), now.skipped.c_str());
     }
     printf("    %s: 平均 %.3f ミリ秒（%.0f 回）\n", part_name.c_str(), ms / n, n);
@@ -101,7 +101,7 @@ void test_part(Check& c, const std::string& part_name, const Part::Run& run) {
 void test_state(Check& c) {
     for (auto& f : files("state_")) {
         Store want = part(load_store(f), "in/");
-        c.states(f.stem().string(), State(want).save(), want, true);
+        c.states(name_of(f), State(want).save(), want, true);
     }
 }
 
@@ -129,7 +129,7 @@ void test_way(Check& c) {
             auto t = std::chrono::steady_clock::now();
             int n = armies::way(w, g["side"].as<int8_t>() + v(0) * w.S, v(1), v(2), v(3), 900, out.data());
             ms += ms_since(t), asked++;
-            std::string name = f.stem().string() + " " + std::to_string(i) + "本目";
+            std::string name = name_of(f) + " " + std::to_string(i) + "本目";
             c.number(name + " の長さ", n, v(4), 0);
             for (int k = 0; k < std::min(n, v(4)); k++) c.number(name, out[k], p.at(at + k), 0);
             at += v(4);

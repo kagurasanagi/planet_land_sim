@@ -222,6 +222,7 @@ NONE = {"wars.pairs", "wars.grow"}                                           # �
 
 
 # ---- 数の並び ----------------------------------------------------------------
+CHECK = True                                                                 # 1つずつ種類を確かめる。長い歴史では遅いので、見本を取るときは切れる
 OK = dict(i=(int, np.integer), b=(bool, np.bool_), f=(float,), d=(np.float64,), x=(float, int))      # np.float64 は float でもある
 
 
@@ -231,7 +232,7 @@ def check(kind, v, name):
 
 
 def column(kind, v, name):
-    for x in v:
+    for x in v if CHECK else ():
         check(kind, x, name)
     return np.array(v, dict(i=np.int64, b=bool).get(kind, np.float64))
 
@@ -242,7 +243,7 @@ def values(kind, a):
 
 def matrix(kind, v, name):
     """行の一覧を、2次元の配列にする。小数が1つでもあれば、全部を小数で持つ。"""
-    for r in v:
+    for r in v if CHECK else ():
         if len(r) != len(kind):
             raise TypeError(f"{name}: 1行は {len(kind)}個のはずが {len(r)}個")
         for k, x in zip(kind, r):
@@ -295,6 +296,7 @@ def pack(W, since=None):
                 d[n] = np.asarray(v)
             elif v is not None or n not in NONE:
                 raise TypeError(f"{n}: {type(v).__name__} の形が state.py の表にない")
+    d["S"] = np.asarray(W.S)
     return d
 
 

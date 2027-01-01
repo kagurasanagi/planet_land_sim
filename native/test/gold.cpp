@@ -8,11 +8,16 @@
 
 extern std::filesystem::path gold_dir;
 
+std::string name_of(const std::filesystem::path& p) {
+    auto s = p.stem().u8string();
+    return {s.begin(), s.end()};
+}
+
 std::vector<std::filesystem::path> files(const std::string& prefix) {
     std::vector<std::filesystem::path> r;
     if (std::filesystem::exists(gold_dir))
         for (auto& e : std::filesystem::directory_iterator(gold_dir))
-            if (e.path().filename().string().rfind(prefix, 0) == 0) r.push_back(e.path());
+            if (name_of(e.path()).rfind(prefix, 0) == 0) r.push_back(e.path());
     std::sort(r.begin(), r.end());
     if (r.empty()) throw std::runtime_error(prefix + " の見本がありません。先に tools/golden.py を実行してください");
     return r;

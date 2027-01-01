@@ -4,6 +4,7 @@
 
 #include "outside.h"
 
+std::string name_of(const std::filesystem::path& p);                      // 拡張子を除いた名前（UTF-8）
 std::vector<std::filesystem::path> files(const std::string& prefix);      // 見本のフォルダーの中の、名前がこれで始まるもの
 
 // 答え合わせ。整数は完全一致、小数は誤差 1e-10 以内（32ビットの小数は 1e-6）

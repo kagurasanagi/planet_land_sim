@@ -22,7 +22,8 @@ import numpy as np
 
 ROOT = Path(__file__).parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
-from planet.state import TABLES, lengths, pack, rng as state  # noqa: E402
+from planet import state as pack_state  # noqa: E402
+from planet.state import TABLES, lengths, pack, rng as state, unpack  # noqa: E402
 
 
 def save(p: Path, **arrays):
@@ -228,8 +229,8 @@ class Watch:
             print(f"  {n}: 見本 {m}、Python の時間は平均 {t / max(k, 1) * 1e3:.3f} ミリ秒（{k}回）")
 
 
-def nations(out, parts, world="", seed=3, years=600, every=50, most=24, first=0):
-    """歴史を計算しながら、関数の見本を取る。every 年ごとに2つの年で、1つの関数につき1年に2回まで。めったに呼ばれない関数（数年に1度より少ないもの）は、呼ばれるたびに、most 回まで取る。first 年より前は取らない。"""
+def nations(out, parts, world="", seed=3, years=600, every=50, most=24, first=0, start=None):
+    """歴史を計算しながら、関数の見本を取る。every 年ごとに2つの年で、1つの関数につき1年に2回まで。めったに呼ばれない関数（数年に1度より少ないもの）は、呼ばれるたびに、most 回まで取る。first 年より前は取らない。start: 途中の状態（pack を np.savez で保存したもの）。その次の年から、years 年まで続ける。"""
     from planet.armies import Armies
     from planet.nations import Nations
     if world:
@@ -237,6 +238,7 @@ def nations(out, parts, world="", seed=3, years=600, every=50, most=24, first=0)
         from nations import load, prepare
         L, d = load(prepare(Path(world)))
         W = Nations(L, d["farm"], d["E"], d["X"], d["tree"], seed, d["res"])
+        pack_state.CHECK = False
     else:
         import test_people as T
         real, seats = T.toy, Nations.S
@@ -251,6 +253,10 @@ def nations(out, parts, world="", seed=3, years=600, every=50, most=24, first=0)
         T.toy, Nations.S = real, seats
         W.S = SEATS
     tag = (Path(world).name if world else "toy") + f"{seed}"
+    if start:
+        with np.load(start) as z:
+            unpack(W, dict(z))
+        first = max(first, W.y + 1)
     way, asks, count = Armies.way, [], {}
 
     def due(name):
@@ -287,10 +293,10 @@ def nations(out, parts, world="", seed=3, years=600, every=50, most=24, first=0)
     if "way" in parts:
         Armies.way = get_way
     try:
-        for y in range(years + 1):
+        for y in range(W.y + 1 if start else 0, years + 1):
             W.step(y)
             put_way()
-            if "state" in parts and y in (years // 10, years // 2, years):
+            if "state" in parts and y in ((years,) if start else (years // 10, years // 2, years)):
                 save(out / f"state_{tag}_{y:04d}.gold", **{"in/" + k: v for k, v in pack(W).items()})
     finally:
         Armies.way = way
@@ -362,6 +368,7 @@ def main():
     p.add_argument("--every", type=int, default=50)
     p.add_argument("--most", type=int, default=24, help="めったに呼ばれない関数の、見本の数の上限")
     p.add_argument("--first", type=int, default=0, help="この年より前は、見本を取らない")
+    p.add_argument("--from", dest="start", help="途中の状態のファイル（.npz）。その次の年から計算する")
     p.add_argument("--f", type=int, default=64, help="GPU の見本の、格子の細かさ")
     a = p.parse_args()
     parts = a.parts or ["rng", "graph", "num", "state", "roads.year", "way", "gpu"]
@@ -371,7 +378,7 @@ def main():
     if "gpu" in parts:
         gpu(a.out, a.f)
     if {"state", "way"} & set(parts) or any("." in k for k in parts):
-        nations(a.out, parts, a.world, a.seed, a.years, a.every, a.most, a.first)
+        nations(a.out, parts, a.world, a.seed, a.years, a.every, a.most, a.first, a.start)
 
 
 if __name__ == "__main__":
