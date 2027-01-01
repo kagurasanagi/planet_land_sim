@@ -435,7 +435,7 @@ class Engine:
         seed = HERE.number()
         self.w.add("META", dict(version=2, number=seed, f=o.f, fine=o.fine, zstep=Z_STEP, run_in=pl.RUN_IN, **asdict(HERE)))
         # 計算は何十分も続く。途中でプログラムが更新されても止まらないよう、後の章で使うものも、ここで全部読みこむ
-        from . import atlas, chronicle, debugview, earth, folk, people, places, realms, refine, world  # noqa: F401
+        from . import atlas, chronicle, debugview, earth, folk, people, places, realms, refine, season, world  # noqa: F401
         if o.source:
             self.world(o.source)
         else:
