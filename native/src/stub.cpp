@@ -63,23 +63,6 @@ void coalition(State& w, int64_t h, int64_t y) { outside(w, "wars.coalition", h,
 void aim(State& w, int64_t a, int64_t d, int64_t y, double r) { outside(w, "wars.aim", a, d, y, r); }
 }
 
-// ---- 組C ----
-namespace economy {
-void start(State& w, int64_t s, int64_t parent, const Ints& c) { outside(w, "economy.start", s, parent, c); }
-void year(State& w, int64_t y) { outside(w, "economy.year", y); }
-std::vector<double> arms(const State& w) { return outside(const_cast<State&>(w), "economy.arms").list<double>(); }
-}
-namespace folk {
-void year(State& w, int64_t y) { outside(w, "folk.year", y); }
-void blend(State& w, const Ints& c, const Ints& j, const std::vector<double>& m) { outside(w, "folk.blend", c, j, m); }
-void conquered(State& w, const Ints& c, int64_t to, const Ints& old, int64_t y, bool war) { outside(w, "folk.conquered", c, to, old, y, war); }
-}
-namespace faith {
-void start(State& w, int64_t s, int64_t parent) { outside(w, "faith.start", s, parent); }
-void set(State& w, int64_t s, int64_t k, int64_t y) { outside(w, "faith.set", s, k, y); }
-void year(State& w, int64_t y) { outside(w, "faith.year", y); }
-}
-
 // ---- 組D ----
 namespace rulers {
 std::array<double, 6> fresh(State& w, bool founder) { return outside(w, "rulers.fresh", founder).ab(); }
