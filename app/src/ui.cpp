@@ -560,6 +560,7 @@ void App::ui() {
         SetNextWindowBgAlpha(0.96f);
         Begin("惑星生成", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
         PushFont(bold, 26); TextUnformatted("惑星生成"); PopFont();
+        SameLine(0, 12 * K); { const float y = GetCursorPosY(); SetCursorPosY(y + 9 * K); TextColored(SUB, "バージョン " APP_VERSION); }
         if (any) { SameLine(w - 90 * K); if (Button("閉じる")) wantNew = false; }
         TextColored(SUB, "プレートテクトニクス・侵食・氷期・植生・文明のシミュレーション");
         Spacing();

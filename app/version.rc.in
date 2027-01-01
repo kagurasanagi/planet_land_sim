@@ -1,0 +1,30 @@
+// exe のアイコンと、プロパティに出るバージョン。@ の所は、CMake が pyproject.toml の version から入れる
+#pragma code_page(65001)
+#include <winver.h>
+
+1 ICON "@CMAKE_CURRENT_SOURCE_DIR@/planet.ico"
+
+1 VERSIONINFO
+FILEVERSION @V1@,@V2@,@V3@,0
+PRODUCTVERSION @V1@,@V2@,@V3@,0
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "041104B0"
+    BEGIN
+      VALUE "FileDescription", "惑星シミュレーター"
+      VALUE "ProductName", "惑星シミュレーター"
+      VALUE "FileVersion", "@APP_VERSION@"
+      VALUE "ProductVersion", "@APP_VERSION@"
+      VALUE "InternalName", "planet"
+      VALUE "OriginalFilename", "planet.exe"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0411, 1200
+  END
+END

@@ -143,7 +143,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
     if (opt.count(L"size")) swscanf_s(opt[L"size"].c_str(), L"%dx%d", &W, &H);
     WNDCLASSEXW wc{sizeof wc, CS_HREDRAW | CS_VREDRAW, proc, 0, 0, inst, LoadIconW(inst, MAKEINTRESOURCEW(1)), LoadCursorW(nullptr, IDC_ARROW), nullptr, nullptr, L"PlanetAtlas", nullptr};
     RegisterClassExW(&wc);
-    HWND h = CreateWindowExW(0, wc.lpszClassName, L"惑星シミュレーター", batch ? WS_POPUP : WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, W, H, nullptr, nullptr, inst, nullptr);
+    HWND h = CreateWindowExW(0, wc.lpszClassName, L"惑星シミュレーター " APP_VERSION, batch ? WS_POPUP : WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, W, H, nullptr, nullptr, inst, nullptr);
     App a;
     std::string err;
     RECT r; GetClientRect(h, &r);

@@ -1,5 +1,20 @@
 cmake_minimum_required(VERSION 3.20)
-project(PlanetAtlas CXX)
+project(PlanetAtlas CXX RC)
+
+# バージョンは pyproject.toml の version だけに書く。exe のプロパティと画面の表示は、ここから作る
+set(PYPROJECT ${CMAKE_CURRENT_SOURCE_DIR}/../pyproject.toml)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${PYPROJECT})
+file(STRINGS ${PYPROJECT} line REGEX "^version = " LIMIT_COUNT 1)
+if(NOT line MATCHES "\"(([0-9]+)\\.([0-9]+)\\.([0-9]+)[^\"]*)\"")
+  message(FATAL_ERROR "pyproject.toml の version を読めません: ${line}")
+endif()
+set(APP_VERSION ${CMAKE_MATCH_1})
+set(V1 ${CMAKE_MATCH_2})
+set(V2 ${CMAKE_MATCH_3})
+set(V3 ${CMAKE_MATCH_4})
+configure_file(version.rc.in ${CMAKE_CURRENT_BINARY_DIR}/version.rc @ONLY)
+set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/version.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/planet.ico)
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")   # 追加の部品なしで動く exe にする
 if(NOT CMAKE_BUILD_TYPE)
@@ -23,9 +38,10 @@ foreach(s terrain:vs:vs terrain:ps:ps terrain:rvs:vs terrain:rps:ps sky:sky:ps p
 endforeach()
 
 set(IM third_party/imgui)
-add_executable(planet WIN32 src/main.cpp src/app.cpp src/ui.cpp src/birth.cpp src/render.cpp src/movie.cpp src/scene.cpp src/planet.cpp src/engine.cpp src/story.cpp src/ui_story.cpp src/ui_war.cpp src/ui_find.cpp src/util.cpp ${SHADERS}
+add_executable(planet WIN32 src/main.cpp src/app.cpp src/ui.cpp src/birth.cpp src/render.cpp src/movie.cpp src/scene.cpp src/planet.cpp src/engine.cpp src/story.cpp src/ui_story.cpp src/ui_war.cpp src/ui_find.cpp src/util.cpp ${SHADERS} ${CMAKE_CURRENT_BINARY_DIR}/version.rc
   ${IM}/imgui.cpp ${IM}/imgui_draw.cpp ${IM}/imgui_tables.cpp ${IM}/imgui_widgets.cpp ${IM}/imgui_impl_win32.cpp ${IM}/imgui_impl_dx11.cpp)
 target_include_directories(planet PRIVATE src ${IM} ${SH})
 target_compile_options(planet PRIVATE /utf-8 /W3 /wd4244 /wd4267 /wd4305 /wd4838)
 target_compile_definitions(planet PRIVATE UNICODE _UNICODE NOMINMAX _CRT_SECURE_NO_WARNINGS)
+set_source_files_properties(src/main.cpp src/ui.cpp PROPERTIES COMPILE_DEFINITIONS "APP_VERSION=\"${APP_VERSION}\"")
 target_link_libraries(planet PRIVATE d3d11 dxgi d3dcompiler dwmapi imm32 windowscodecs mfplat mfreadwrite mfuuid mf ole32 shell32 user32 gdi32)
