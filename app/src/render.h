@@ -4,6 +4,7 @@
 #include <wrl/client.h>
 #include "planet.h"
 #include "story.h"
+#include "lines.h"
 template <class T> using Com = Microsoft::WRL::ComPtr<T>;
 
 enum Layer { LIVING, RELIEF, PLATE, AGE, CRUST, PROV, MANTLE, BIOME, COUNTRY, LANG, POP, TEMP, RAIN, ARRIVE, FOLK, FORM, CREED, SPHERE, GARRISON, LAYER_COUNT };
@@ -69,6 +70,7 @@ struct WorldInfo {                     // 画面の表示に使う、世界の�
     int n = 0, nc = 0;
     std::vector<int16_t> z, temp;
     std::vector<uint8_t> arrive, biome, ice, sea, lake, rain;
+    std::vector<uint8_t> dens;         // 人口密度の平方根×50（縦横4画素に1つ）
     std::vector<uint16_t> country, lang;
     std::vector<uint32_t> landCount;   // 標高ごとの面積（海面を動かしたときの陸の割合）
     int at(V3 d, int n) const;
@@ -155,5 +157,5 @@ private:
     std::vector<uint16_t> pastMap; std::vector<uint8_t> pastPx; float pastAt = -1; static const int PAST = 128;
     std::shared_ptr<History> hist[2];
     std::vector<float> riverQ;
-    Com<ID3D11Buffer> roadV; const uint32_t* roadOf = nullptr; int roadAt = -1; std::vector<uint8_t> roadNow; std::vector<std::vector<float>> roadSeg;      // 街道: 読んだ記録、いまの年、区間ごとの段階と線分
+    Com<ID3D11Buffer> roadV; const uint32_t* roadOf = nullptr; int roadAt = -1, roadDone = -1; std::vector<uint8_t> roadNow; std::vector<uint16_t> roadOwn; std::vector<float> roadEnd, roadPts; RoadNet net;      // 街道: 読んだ記録、いまの年、太さを決めた時期（5年ごと）、区間ごとの段階、領域ごとの国と最後の年の人口、送る線分、線
 };
