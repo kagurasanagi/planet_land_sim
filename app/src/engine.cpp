@@ -4,6 +4,12 @@
 
 static bool exists(const std::wstring& p) { return GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES; }
 
+// 計算に使う Python。開発では uv の環境、頒布用の zip では同梱の python フォルダー
+static std::wstring python(const std::wstring& root) {
+    for (const wchar_t* p : {L"\\.venv\\Scripts\\python.exe", L"\\python\\python.exe"}) if (exists(root + p)) return root + p;
+    return L"";
+}
+
 std::wstring Engine::findRoot() {
     wchar_t b[2048];
     GetModuleFileNameW(nullptr, b, 2048);
@@ -12,7 +18,7 @@ std::wstring Engine::findRoot() {
         size_t k = p.find_last_of(L'\\');
         if (k == std::wstring::npos) break;
         p.resize(k);
-        if (exists(p + L"\\planet\\engine.py") && exists(p + L"\\.venv\\Scripts\\python.exe")) return p;
+        if (exists(p + L"\\planet\\engine.py") && !python(p).empty()) return p;
     }
     return L"";
 }
@@ -24,7 +30,7 @@ bool Engine::start(const std::wstring& root, const std::wstring& file, const std
     if (!CreatePipe(&r, &w, &sa, 0)) { err = "計算を開始できません"; return false; }
     SetHandleInformation(w, HANDLE_FLAG_INHERIT, 0);
     HANDLE log = CreateFileW((file + L".log").c_str(), GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS, 0, nullptr);
-    std::wstring cmd = L"\"" + root + L"\\.venv\\Scripts\\python.exe\" -X utf8 -m planet.engine \"" + file + L"\" --stdin";
+    std::wstring cmd = L"\"" + python(root) + L"\" -X utf8 -m planet.engine \"" + file + L"\" --stdin";
     STARTUPINFOW si{sizeof si};
     si.dwFlags = STARTF_USESTDHANDLES;
     si.hStdInput = r; si.hStdOutput = log; si.hStdError = log;
