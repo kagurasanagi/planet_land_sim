@@ -85,14 +85,53 @@ struct Maker {
     void quad(V3 a, V3 b, V3 c, V3 d, V3 n, uint32_t col) { tri(a, b, c, n, col); tri(a, c, d, n, col); }
 };
 
+void App::gather(const Shot& s) {
+    const int T = month(s);
+    if (T == liveT && liveFrom == S.hs_war) return;
+    liveT = T; liveFrom = S.hs_war; liveHosts.clear();
+    for (int i = 0; i < S.hosts; i++) if (S.hs_from[i] <= T && T <= S.hs_to[i]) liveHosts.push_back(i);
+}
+
+// 軍の通った敵の土地は、占領が終わる前でも、その軍の国の色にする。離れると、1年かけてもとの色に戻る
+void App::tread(const Shot& s) {
+    R.natMarch.clear();
+    if (!S.ready || !S.hosts || !s.look.held) return;
+    gather(s);
+    const float now = (s.pos + 1e-3f) * 12; const int T = month(s);
+    for (int i : liveHosts) {
+        const int w = S.hs_war[i]; if (w < 0 || (war >= 0 && w != war)) continue;
+        std::vector<int> foes{S.hs_side[i] == 1 ? S.wr_d[w] : S.wr_a[w]};
+        for (int o : S.hostsIn(w)) if (S.hs_side[o] != S.hs_side[i] && std::find(foes.begin(), foes.end(), S.hs_state[o]) == foes.end()) foes.push_back(S.hs_state[o]);
+        const Story::Span r = S.track(i);
+        int j = r.a; while (j + 1 < r.b && S.ar_t[S.trackRow(j + 1)] <= T) j++;
+        if (j >= r.b || S.ar_t[S.trackRow(j)] > T || S.ar_mode[S.trackRow(j)] >= 8) continue;
+        for (int e = j; e >= r.a;) {
+            int f = e; while (f > r.a && S.ar_cell[S.trackRow(f - 1)] == S.ar_cell[S.trackRow(e)]) f--;      // f〜e: 同じマスにいた行
+            const float gone = e == j ? 0 : now - S.ar_t[S.trackRow(e + 1)];
+            if (gone > 12) break;
+            bool held = false; for (int q = f; q <= e; q++) held |= S.ar_mode[S.trackRow(q)] != 6;             // 退却で通っただけの所は塗らない
+            if (held) R.natMarch.push_back({S.ar_cell[S.trackRow(e)], S.hs_state[i], std::fmin(ease((now - S.ar_t[S.trackRow(f)]) * 3), 1 - gone / 12), foes});
+            e = f - 1;
+        }
+    }
+}
+
+int App::fought(const Piece& m, int T) const {
+    int best = -1, out = 0;
+    for (int b : S.battlesIn(S.hs_war[m.i])) {
+        if (S.bt_t[b] > T || S.bt_t[b] <= T - 3 || S.bt_t[b] < best || S.bt_win[b] < 0) continue;
+        const int u = S.hs_state[m.i], c = S.bt_cell[b], side = S.bt_a[b] == u ? 0 : S.bt_b[b] == u ? 1 : -1;
+        if (side < 0 || c < 0 || c >= (int)S.spot.size() || length(S.spot[c] - m.d) > 0.09f) continue;      // 約570km より遠い軍は、別の軍
+        best = S.bt_t[b]; out = S.bt_win[b] == side ? 1 : -1;
+    }
+    return out;
+}
+
 void App::muster(const Shot& s, View& v, int h, float k) {
     pieces.clear();
     if (s.ch != CH_NATION || !S.ready || !S.hosts || !s.look.army) return;
     const float now = (s.pos + 1e-3f) * 12; const int T = month(s);
-    if (T != liveT || liveFrom != S.hs_war) {                                 // この月にいる軍
-        liveT = T; liveFrom = S.hs_war; liveHosts.clear();
-        for (int i = 0; i < S.hosts; i++) if (S.hs_from[i] <= T && T <= S.hs_to[i]) liveHosts.push_back(i);
-    }
+    gather(s);
     const float dist = v.map ? v.eye.z : s.cam.dist, ray = 2 * std::tan(v.fov / 2) / h, far_ = mixf(1, 0.55f, ease((dist - 0.6f) / 1.6f));
     auto ok = [&](int c) { return c >= 0 && c < (int)S.spot.size(); };
     auto cell = [&](int e) { return S.ar_cell[S.trackRow(e)]; };
@@ -131,7 +170,7 @@ void App::muster(const Shot& s, View& v, int h, float k) {
         const V3 leg = legAt(r, T), came = since > r.a && ok(cell(since - 1)) ? S.spot[cell(since)] - S.spot[cell(since - 1)] : leg;
         const float men = S.ar_men[a] * 10.0f, before = j > r.a ? S.ar_men[S.trackRow(j - 1)] * 10.0f : men;      // 段階が変わるときは、月の初めに大きさを移す
         const bool own = war >= 0 || (sel && S.hs_state[i] == sel);
-        units.push_back({i, a, j, S.ar_mode[a], S.ar_t[S.trackRow(since)], cell(j), j + 1 < r.b && S.ar_t[S.trackRow(j + 1)] == T + 1 ? cell(j + 1) : cell(j), r, p, leg, legAt(r, T - 1), came, own, men, mixf(bigness(before), bigness(men), ease((now - S.ar_t[a]) * 3)) * (own ? 1.08f : 1) * far_ * 17 * k, road, x});
+        units.push_back({i, a, j, S.ar_mode[a], S.ar_t[S.trackRow(since)], cell(j), j + 1 < r.b && S.ar_t[S.trackRow(j + 1)] == T + 1 ? cell(j + 1) : cell(j), r, p, leg, legAt(r, T - 1), came, own, men, mixf(bigness(before), bigness(men), ease((now - S.ar_t[a]) * 3)) * (own ? 1.08f : 1) * far_ * 11.5f * k, road, x});
     }
 
     units.erase(std::remove_if(units.begin(), units.end(), [&](const Unit& m) { return !v.map && dot(m.p, v.eye - m.p) <= 0; }), units.end());      // 惑星の裏側
@@ -186,18 +225,20 @@ void App::muster(const Shot& s, View& v, int h, float k) {
         if (m.own || dist < 1.2f) {
             int from = m.r.a; while (from < m.j && war < 0 && S.ar_t[S.trackRow(from)] < T - 24) from++;
             const int here = m.road.at[m.j - m.r.a];
-            std::vector<V3> fine;
-            for (int e = m.road.at[from - m.r.a]; e < here + (m.x > 0); e++) { const float end = e < here ? 1 : m.x; const int n = std::max(1, (int)std::ceil(length(m.road.p[e + 1] - m.road.p[e]) * end / 0.005f)); for (int x = 0; x < n; x++) fine.push_back(m.road.point(e, end * x / n)); }
-            fine.push_back(m.p);
+            std::vector<V3> fine; std::vector<float> ink;                      // ink: 道の濃さ。半年より前の道は、2年かけて薄くする
+            std::vector<int> when(m.road.p.size(), T); for (int e = m.r.b - 1; e >= m.r.a; e--) when[m.road.at[e - m.r.a]] = S.ar_t[S.trackRow(e)];
+            auto inkAt = [&](float t) { return mixf(1, 0.16f, clampf((now - t - 6) / 24, 0, 1)); };
+            for (int e = m.road.at[from - m.r.a]; e < here + (m.x > 0); e++) { const float end = e < here ? 1 : m.x; const int n = std::max(1, (int)std::ceil(length(m.road.p[e + 1] - m.road.p[e]) * end / 0.005f)); for (int x = 0; x < n; x++) { fine.push_back(m.road.point(e, end * x / n)); ink.push_back(inkAt(mixf(when[e], when[e + 1], end * x / n))); } }
+            fine.push_back(m.p); ink.push_back(ink.empty() ? 1 : inkAt(now));
             const V3 off = d - m.p; const float soft = std::fmax(length(off) * 3, 0.01f); float gone = 0;      // 重ならないようにずらした駒へ、道の終わりのほうを少しずつ寄せる
             for (size_t e = fine.size(); e-- > 0;) { const V3 was = fine[e]; fine[e] = normalize(was + off * ease(1 - gone / soft)); if (e) gone += length(was - fine[e - 1]); }
             std::vector<Spot> sp; std::vector<float> up; for (V3 p : fine) { sp.emplace_back(p, v); up.push_back(bedOf(*this, s, p)); }
             for (int lay = 0; lay < 2; lay++) for (size_t e = 0; e + 1 < fine.size(); e++) {
                 const V3 a = sp[e].o, b = sp[e + 1].o;
                 if (length(b - a) < 1e-7f || (v.map && std::fabs(a.x - b.x) > PI) || (!v.map && (dot(a, v.eye - a) < 0 || dot(b, v.eye - b) < 0))) continue;
-                const V3 w = normalize(cross(normalize(b - a), sp[e].u)), t = normalize(b - a); const float r = (lay ? 1.3f : 2.6f) * k;
+                const V3 w = normalize(cross(normalize(b - a), sp[e].u)), t = normalize(b - a); const float r = (lay ? 1.3f : 2.6f) * k, ext_ = ink[e] > 0.95f ? 1.0f : 0.0f;      // 薄い道は、継ぎ目を重ねない。重なりが点に見えるため
                 auto lift = [&](size_t i, float sg, float ext) { const V3 o = sp[i].o; const float q1 = ray * length(v.eye - o); const V3 p = o + sp[i].u * (up[i] + q1 * 2) + w * (sg * r * q1) + t * (ext * r * q1 * 0.6f); return p + normalize(v.eye - p) * (q1 * (3.0f + lay)); };
-                veil.quad(lift(e, -1, -1), lift(e, 1, -1), lift(e + 1, 1, 1), lift(e + 1, -1, 1), {0, 0, 0}, lay ? (flag & 0xffffff) | 0xf0000000 : 0x8c140c08);
+                veil.quad(lift(e, -1, -ext_), lift(e, 1, -ext_), lift(e + 1, 1, ext_), lift(e + 1, -1, ext_), {0, 0, 0}, (lay ? flag & 0xffffff : 0x140c08) | (uint32_t)((lay ? 240 : 140) * ink[e]) << 24);
             }
         }
 

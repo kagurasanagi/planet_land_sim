@@ -72,6 +72,7 @@ public:
     const std::vector<int>& hostsIn(int war) const { return list(hsIn, war + 1); }
     const std::vector<int>& unitsOf(int u) const { return list(unOf, u); }
     Span courtiers(int u) const { return of(rtAt, u); }
+    int sideIn(int war, int u) const;                                     // その戦争での国 u の側。1 攻めた側、2 守った側、0 分からない
     Span track(int host) const { return of(arAt, host + 1); }              // arRow の範囲
     int trackRow(int i) const { return arRow[i]; }
     std::vector<int> namesakes(int u) const;                              // 同じ名を使ったことのある国。古い順

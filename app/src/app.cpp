@@ -341,7 +341,7 @@ bool App::compose(const Shot& s, View& v, int w, int h, bool wait, float k) {
         ok = R.setWorld(P);
         v.dataKm = 7.5f;
         if (s.ch == CH_NATION) {
-            R.natFocus = focusNow(s); R.natHeld = l.held; R.natFade = l.fade;
+            R.natFocus = focusNow(s); R.natHeld = l.held; R.natFade = l.fade; tread(s);
             R.setNation(P, s.pos, s.layer, &S);
             R.setPast(&S, s.pos);
             if (l.roads) R.setRoads(&S, year(s));

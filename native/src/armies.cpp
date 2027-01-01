@@ -162,7 +162,7 @@ void go(const State& w, Host& h, int64_t goal, int64_t mode = ADVANCE) {
 // 都のほうへ退く
 void back(const State& w, Host& h, size_t far) {
     Ints p = way(w, h, w.cap[h.s]);
-    h.mode = p.empty() ? REST : RETREAT, h.aim = -1, h.prog = 0, h.left = 300;
+    h.mode = p.empty() ? REST : RETREAT, h.aim = -1, h.prog = 0, h.left = 300, h.wary = 1;
     if (p.empty()) h.rest = 2;
     if (p.size() > far) p.resize(far);
     h.path = p;
@@ -207,6 +207,7 @@ int64_t target(State& w, const Host& h, const War& r) {
 
 // この月に、どこへ向かって何をするか
 void order(State& w, Host& h, const War& r, int64_t m) {
+    h.wary *= 0.85;
     if (h.mode == RETREAT && !h.path.empty()) return;
     if (h.rest > 0) {
         h.rest--;
@@ -232,13 +233,18 @@ void order(State& w, Host& h, const War& r, int64_t m) {
     if (foe && near < 700) {
         double x = force(w, h) / std::max(force(w, *foe), 1.0);
         bool inside = of_side(w, h.w, holder(w, foe->c), h.side);       // 敵が自分の土地にいる
-        if (x > 0.75 * std::exp(-0.25 * skill(w, h)[1]) && (inside || near < 300)) return go(w, h, foe->c);
+        bool busy = (h.mode == TAKE || h.mode == SIEGE) && !mine;       // 攻めている土地は、敵が近くに来ても、落とすまで離れない
+        if (!busy && x > 0.75 * std::exp(-0.25 * skill(w, h)[1]) * (1 + h.wary) && (inside || near < 300)) return go(w, h, foe->c);
         if (x < 0.45 && near < 300) {
             if (mine && h.c == w.cap[h.s]) {
                 h.mode = GUARD, h.path.clear();
                 return;
             }
             return go(w, h, w.cap[h.s], RETREAT);
+        }
+        if (h.wary > 0.1 && mine && near < 300) {                       // 退いてきた軍は、敵が去るか、兵がそろうまで動かない
+            h.mode = GUARD, h.path.clear();
+            return;
         }
     }
     if ((h.mode == TAKE || h.mode == SIEGE) && !mine) return;

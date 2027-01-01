@@ -199,6 +199,13 @@ std::string Story::say(int e) const {
     return o;
 }
 std::string Story::date(int t) const { int y = t >= 0 ? t / 12 : 0; return y >= start ? "現在" : months ? fmt("%d年前 %d月", start - y, t - y * 12 + 1) : ago(y); }
+int Story::sideIn(int war, int u) const {
+    if (war < 0 || war >= wars) return 0;
+    if (wr_a[war] == u) return 1;
+    if (wr_d[war] == u) return 2;
+    for (int i : hostsIn(war)) if (hs_state[i] == u) return hs_side[i];
+    return 0;
+}
 std::string Story::general(int g) const {
     if (g <= -2) { int r = -2 - g; return title(r) + " " + text(rg_name[r]); }
     return g >= 0 && g < men ? text(rt_name[g]) : "";

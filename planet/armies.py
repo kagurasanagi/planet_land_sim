@@ -38,13 +38,14 @@ NEAR = 190.0                                                             # 隣�
 
 class Host:
     """遠征軍。"""
-    __slots__ = ("id", "s", "w", "side", "c", "men", "full", "gen", "gid", "king", "mor", "tired", "sup", "mode", "path", "aim", "prog", "allies", "rest", "left", "seen", "last")
+    __slots__ = ("id", "s", "w", "side", "c", "men", "full", "gen", "gid", "king", "mor", "tired", "sup", "mode", "path", "aim", "prog", "allies", "rest", "left", "seen", "last", "wary")
 
     def __init__(self, i, s, w, side, c, men):
         self.id, self.s, self.w, self.side, self.c, self.men, self.full = i, s, w, side, c, men, men
         self.gen, self.gid, self.king = -1, -1, -1                          # 将軍の席、人の番号、陣中の君主（rulers.reign の行）
         self.mor, self.tired, self.sup, self.mode = 1.0, 0.0, 1.0, GATHER
         self.path, self.aim, self.prog, self.allies, self.rest, self.left, self.seen, self.last = [], -1, 0.0, [], 1, 0.0, None, -99
+        self.wary = 0.0                                                  # 用心。退くと1になり、少しずつ薄れる。高いほど、はっきり優勢でなければ打って出ない
 
 
 def clip(x, a, b):
@@ -71,7 +72,7 @@ class Armies:
         self.hosts, self.track, self.battles, self.guards = [], [], [], []      # 記録
         self.after = []                                                  # 会戦のあとに起こすこと（acts.py の番号と引数）
         self.fall_in = W.par.get("fall_in", 0.7)                            # 拠点が落ちたとき、まわりの土地が1つずつ従う割合
-        self.pace = W.par.get("siege", 1.9)                                  # 1マスを落とすのにいる兵の、大きさ
+        self.pace = W.par.get("siege", 3.3)                                  # 1マスを落とすのにいる兵の、大きさ
 
     def km(self, a, b):
         p, q = self.P3[a], self.P3[b]
@@ -308,6 +309,7 @@ class Armies:
     def order(self, h, r, foes, m):
         """この月に、どこへ向かって何をするか。"""
         W, g = self.W, self.rng
+        h.wary *= 0.85
         if h.mode == RETREAT and h.path:
             return
         if h.rest > 0:
@@ -334,13 +336,17 @@ class Armies:
             x = self.force(h) / max(self.force(foe), 1)
             at = self.holder(foe.c)
             inside = 0 <= at < W.S and side[at] == h.side                       # 敵が自分の土地にいる
-            if x > 0.75 * exp(-0.25 * a[1]) and (inside or near < 300):
+            busy = h.mode in (TAKE, SIEGE) and not mine                        # 攻めている土地は、敵が近くに来ても、落とすまで離れない
+            if not busy and x > 0.75 * exp(-0.25 * a[1]) * (1 + h.wary) and (inside or near < 300):
                 return self.go(h, foe.c)
             if x < 0.45 and near < 300:
                 if mine and h.c == W.cap[h.s]:
                     h.mode, h.path = GUARD, []
                     return
                 return self.go(h, int(W.cap[h.s]), RETREAT)
+            if h.wary > 0.1 and mine and near < 300:                           # 退いてきた軍は、敵が去るか、兵がそろうまで動かない
+                h.mode, h.path = GUARD, []
+                return
         if h.mode in (TAKE, SIEGE) and not mine:
             return
         if h.aim >= 0 and h.path and h.mode == MARCH and (W.mon + h.id) % 3:
@@ -545,6 +551,7 @@ class Armies:
         """都のほうへ退く。"""
         p = self.way(h, int(self.W.cap[h.s]))
         h.path, h.mode, h.aim, h.prog, h.left = p[:far], RETREAT if p else REST, -1, 0.0, 300.0
+        h.wary = 1.0
         if not p:
             h.rest = 2
 

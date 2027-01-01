@@ -14,6 +14,8 @@ static void text(ImDrawList* d, ImFont* f, float size, ImVec2 p, ImU32 c, const 
 }
 static std::string named(const std::vector<std::string>& v, int i) { return i >= 0 && i < (int)v.size() ? v[i] : ""; }
 
+static ImU32 sideColor(const Story& S, int war, int u) { const int s = S.sideIn(war, u); return s == 1 ? RED : s == 2 ? BLUE : IM_COL32(200, 206, 216, 255); }      // 赤 = 戦争で攻めた側、青 = 守った側
+
 // ---- 地図の上の軍 -------------------------------------------------------------------
 void App::drawArmies(ImDrawList* d, const Shot& s, const View& v, int w, int h, float k, const std::function<bool(V3, float, float&, float&)>& project, bool plan) {
     hot.clear();
@@ -28,12 +30,15 @@ void App::drawArmies(ImDrawList* d, const Shot& s, const View& v, int w, int h, 
         ImVec2 q;
         if (!at(S.bt_cell[b]) || !see(S.spot[S.bt_cell[b]], q)) return;
         const bool on = b == battle; const float old = now - S.bt_t[b], r = (on ? 13 : 10) * k, al = war >= 0 || on ? 1 : clampf(1.2f - old / 12, 0.3f, 1);
-        const ImU32 c = IM_COL32(255, 216, 110, (int)(255 * al));
-        d->AddCircleFilled(q, r, IM_COL32(8, 12, 20, (int)(200 * al))); d->AddCircle(q, r, c, 0, (on ? 2.6f : 1.5f) * k);
+        for (const Piece& m : pieces) { float x, y; if (!project(m.d, m.up, x, y)) continue; const float far_ = (m.r + r) * 0.95f; if (std::hypot(x - q.x, y - q.y) < far_) { q = {x - far_ * 0.8f, y + far_ * 0.6f}; break; } }      // 軍の駒に重なるときは、左下へずらす
+        // 勝った国の色で塗り、勝った側（赤 攻めた側、青 守った側）の色で囲む。引き分けは灰色
+        const int won = S.bt_win[b] < 0 ? 0 : S.bt_win[b] ? S.bt_b[b] : S.bt_a[b]; const int A = (int)(255 * al);
+        const ImU32 c = IM_COL32(255, 255, 255, A), ring = won ? (sideColor(S, S.bt_war[b], won) & 0xffffff) | (ImU32)A << 24 : IM_COL32(190, 196, 206, A);
+        d->AddCircleFilled(q, r, won ? solid(tint(won), A) : IM_COL32(86, 92, 102, A)); d->AddCircle(q, r + 1.2f * k, IM_COL32(8, 12, 20, A), 0, 1.2f * k); d->AddCircle(q, r, ring, 0, (on ? 3.0f : 2.2f) * k);
         ImVec2 z = font->CalcTextSizeA(r * 1.35f, FLT_MAX, 0, "⚔");
-        d->AddText(font, r * 1.35f, {q.x - z.x / 2, q.y - z.y / 2}, c, "⚔");
+        text(d, font, r * 1.35f, {q.x - z.x / 2, q.y - z.y / 2}, c, "⚔");
         hot.push_back({q.x, q.y, r + 4 * k, b}); icons.push_back({q.x - r, q.y - r, q.x + r, q.y + r});
-        if (dist < 1.3f || on || war >= 0) { std::string t = S.text(S.bt_name[b]); float fs = 13 * k; const ImVec2 tz = font->CalcTextSizeA(fs, FLT_MAX, 0, t.c_str()); ImVec2 p; bool ok = false;
+        if (dist < 1.3f || on || war >= 0) { std::string t = S.text(S.bt_name[b]); t += won ? "\n" + S.full(won, S.bt_t[b] / 12) + "の勝ち" : "\n引き分け"; float fs = 13 * k; const ImVec2 tz = font->CalcTextSizeA(fs, FLT_MAX, 0, t.c_str()); ImVec2 p; bool ok = false;
             for (ImVec2 o : {ImVec2{q.x + r + 4 * k, q.y - tz.y / 2}, {q.x - r - 4 * k - tz.x, q.y - tz.y / 2}, {q.x - tz.x / 2, q.y + r + 3 * k}, {q.x - tz.x / 2, q.y - r - 3 * k - tz.y}, {q.x - tz.x / 2, q.y + r + 28 * k}, {q.x - tz.x / 2, q.y - r - 28 * k - tz.y}, {q.x + r + 30 * k, q.y + 24 * k}, {q.x + r + 30 * k, q.y - 24 * k - tz.y}, {q.x - tz.x / 2, q.y + r + 52 * k}, {q.x - tz.x / 2, q.y - r - 52 * k - tz.y}}) if (!ok && room(o, tz)) { p = o; ok = true; }
             if (ok) text(d, font, fs, p, IM_COL32(255, 232, 170, (int)(255 * al)), t); }
     };
@@ -49,6 +54,12 @@ void App::drawArmies(ImDrawList* d, const Shot& s, const View& v, int w, int h, 
     if (battle >= 0 && battle < S.battles && S.bt_t[battle] <= T) mark(battle);
     if (war >= 0) { for (int b : S.battlesIn(war)) if (S.bt_t[b] <= T && b != battle) mark(b); }
     else if (dist < 3) for (int b = (int)(std::upper_bound(S.bt_t, S.bt_t + S.battles, T) - S.bt_t) - 1, n = 0; b >= 0 && S.bt_t[b] > T - 12 && n < 60; b--, n++) if (b != battle) mark(b);
+    for (const Piece& m : pieces) if (const int f = fought(m, T)) {            // 会戦のあとの3か月は、勝った軍と負けた軍に印を付ける
+        float x, y; if ((!m.own && dist > 2.5f) || !project(m.d, m.up, x, y)) continue;
+        const float r = clampf(m.r * 0.5f, 7 * k, 12 * k), fs = r * 1.45f; const ImVec2 q{x + m.r * 0.78f, y - m.r * 0.78f}; const char* t = f > 0 ? "勝" : "敗"; const ImVec2 z = bold->CalcTextSizeA(fs, FLT_MAX, 0, t);
+        d->AddCircleFilled(q, r, f > 0 ? IM_COL32(255, 206, 72, 255) : IM_COL32(52, 56, 66, 255)); d->AddCircle(q, r, f > 0 ? IM_COL32(92, 58, 8, 255) : IM_COL32(206, 212, 222, 255), 0, 1.4f * k);
+        d->AddText(bold, fs, {q.x - z.x / 2, q.y - z.y / 2}, f > 0 ? IM_COL32(64, 38, 4, 255) : IM_COL32(236, 240, 246, 255), t);
+    }
     for (const Tag& g : tags) {                                               // 率いる人と人数。下、上、右、左の順に、空いた所へ
         const int a = g.m->a, al = g.m->mode == 4 || g.m->mode == 5 ? 170 : 255;
         std::string t = S.ar_gen[a] >= 0 ? S.general(S.ar_gen[a]) : S.ar_king[a] >= 0 ? S.general(-2 - S.ar_king[a]) : "";
@@ -87,12 +98,12 @@ static void field(App& A, ImDrawList* d, ImVec2 p, ImVec2 z, int b, float u, flo
     if (land == 4) for (int i = 0; i < 24; i++) { float x0 = p.x + z.x * i / 24, x1 = p.x + z.x * (i + 1) / 24; d->AddLine({x0, p.y + z.y * 0.5f + std::sin(i * 0.7f) * 5 * k}, {x1, p.y + z.y * 0.5f + std::sin((i + 1) * 0.7f) * 5 * k}, IM_COL32(86, 140, 176, 220), 9 * k); }
     if (land == 3) for (int i = 0; i < 26; i++) { float x = p.x + z.x * std::fmod(i * 0.6180f, 1.0f), y = p.y + z.y * std::fmod(i * 0.3819f + 0.2f, 1.0f); d->AddLine({x - 9 * k, y}, {x + 9 * k, y}, IM_COL32(110, 150, 160, 110), 2 * k); }
     const float big = std::fmax(S.bt_na[b], S.bt_nb[b]);
-    const ImU32 C[2] = {solid(A.tint(S.bt_a[b])), solid(A.tint(S.bt_b[b]))};
+    const ImU32 C[2] = {solid(A.tint(S.bt_a[b])), solid(A.tint(S.bt_b[b]))}, EDGE[2] = {sideColor(S, S.bt_war[b], S.bt_a[b]), sideColor(S, S.bt_war[b], S.bt_b[b])};
     auto block = [&](ImVec2 c, float w, float h, float turn, int s, bool horse) {       // 部隊ひとつ
         const float co = std::cos(turn), si = std::sin(turn);
         auto at = [&](float x, float y) { return ImVec2{c.x + x * co - y * si, c.y + x * si + y * co}; };
         ImVec2 q[4] = {at(-w / 2, -h / 2), at(w / 2, -h / 2), at(w / 2, h / 2), at(-w / 2, h / 2)};
-        d->AddConvexPolyFilled(q, 4, C[s]); d->AddPolyline(q, 4, s ? BLUE : RED, ImDrawFlags_Closed, 1.8f * k);
+        d->AddConvexPolyFilled(q, 4, C[s]); d->AddPolyline(q, 4, EDGE[s], ImDrawFlags_Closed, 1.8f * k);
         if (horse) d->AddLine(at(-w / 2, h / 2), at(w / 2, -h / 2), INK, 1.5f * k);
     };
     const float cx = p.x + z.x / 2, cy = p.y + z.y / 2, span = z.x * 0.56f, gap = mixf(z.y * 0.27f, 15 * k, clampf(end * 3, 0, 1));
@@ -103,7 +114,7 @@ static void field(App& A, ImDrawList* d, ImVec2 p, ImVec2 z, int b, float u, flo
         const float y = cy + dir * (gap + flee);
         if (kind == 2 && s == 1) { for (int i = 0; i < 7; i++) block({cx + std::sin(i * 1.3f) * 7 * k, p.y + z.y * (0.14f + 0.12f * i)}, 11 * k, std::fmax(z.y * 0.09f * std::sqrt(left(1)), 3 * k), 0, 1, i == 0 && cav > 0.1f); continue; }      // 長く伸びた列
         if (kind == 2) { const float in = mixf(z.x * 0.34f, z.x * 0.05f, clampf(end * 2.5f, 0, 1)) + 12 * k; for (int i = 0; i < 6; i++) block({cx + (i % 2 ? in : -in), p.y + z.y * (0.2f + 0.3f * (i / 2))}, 13 * k, z.y * 0.2f * std::sqrt(left(0)), 0, 0, cav > 0.1f && i < 2); continue; }
-        if (kind == 3 && s == 1) { for (int i = -1; i <= 1; i++) block({cx + i * span * 0.42f, cy - z.y * 0.12f + (i ? z.y * 0.20f : 0)}, span * 0.3f * std::sqrt(left(1)), deep, i * 0.25f, 1, false); d->AddRect({cx - 11 * k, cy - z.y * 0.32f}, {cx + 11 * k, cy - z.y * 0.32f + 16 * k}, BLUE, 0, 0, 2 * k); d->AddText(A.font, 11 * k, {cx + 15 * k, cy - z.y * 0.32f}, IM_COL32(235, 240, 250, 255), "本陣"); continue; }
+        if (kind == 3 && s == 1) { for (int i = -1; i <= 1; i++) block({cx + i * span * 0.42f, cy - z.y * 0.12f + (i ? z.y * 0.20f : 0)}, span * 0.3f * std::sqrt(left(1)), deep, i * 0.25f, 1, false); d->AddRect({cx - 11 * k, cy - z.y * 0.32f}, {cx + 11 * k, cy - z.y * 0.32f + 16 * k}, EDGE[1], 0, 0, 2 * k); d->AddText(A.font, 11 * k, {cx + 15 * k, cy - z.y * 0.32f}, IM_COL32(235, 240, 250, 255), "本陣"); continue; }
         if (kind == 3) { const float go = clampf(end * 2.5f, 0, 1); block({mixf(cx + span * 0.75f, cx + 26 * k, go), mixf(cy - z.y * 0.02f, cy - z.y * 0.26f, go)}, 15 * k, std::fmax(wide * 0.5f, 14 * k), 1.2f, 0, cav > 0.1f); continue; }
         if (kind == 4 && s == 1 && !(S.bt_nb[b] > S.bt_na[b])) { const float r = 24 * k; d->AddRectFilled({cx - r, cy - z.y * 0.26f - r}, {cx + r, cy - z.y * 0.26f + r}, IM_COL32(150, 138, 118, 255), 3 * k); d->AddRect({cx - r, cy - z.y * 0.26f - r}, {cx + r, cy - z.y * 0.26f + r}, IM_COL32(60, 52, 44, 255), 3 * k, 0, 3 * k); }
         const int wrap = kind == 1 && win == s;                                 // 包囲した側の両翼が、回りこむ
@@ -114,6 +125,10 @@ static void field(App& A, ImDrawList* d, ImVec2 p, ImVec2 z, int b, float u, flo
             const float x = cx + e * (foot / 2 + wing / 2 + 5 * k);
             if (wrap) block({mixf(x, cx + e * foot * 0.38f, go), mixf(y, cy - dir * (gap + 20 * k), go)}, wing, deep, mixf(0, e * dir * -0.9f, go), s, true); else block({x, y}, wing, deep, 0, s, true);
         }
+    }
+    if (win >= 0 && end > 0.7f) for (int s = 0; s < 2; s++) {                  // 終わりに、勝ち負けを重ねる
+        const int al = (int)(255 * clampf((end - 0.7f) / 0.2f, 0, 1)); const char* t = s == win ? "勝ち" : "負け"; const float fs = 22 * k; const ImVec2 q = A.bold->CalcTextSizeA(fs, FLT_MAX, 0, t);
+        text(d, A.bold, fs, {p.x + z.x - q.x - 10 * k, s ? p.y + 8 * k : p.y + z.y - q.y - 8 * k}, s == win ? IM_COL32(255, 214, 100, al) : IM_COL32(196, 202, 212, al), t);
     }
     d->PopClipRect();
 }
@@ -134,7 +149,7 @@ void App::battleWindow() {
         BeginGroup();
         for (int s = 0; s < 2; s++) {
             const int u = s ? S.bt_b[b] : S.bt_a[b], men = s ? S.bt_nb[b] : S.bt_na[b], lost = s ? S.bt_lb[b] : S.bt_la[b], g = s ? S.bt_gb[b] : S.bt_ga[b], kg = s ? S.bt_kb[b] : S.bt_ka[b], fate = s ? S.bt_db[b] : S.bt_da[b];
-            PushFont(bold, 16); TextColored(ColorConvertU32ToFloat4(s ? BLUE : RED), "%s", s ? "▲" : "▼"); SameLine(0, 5 * K); TextUnformatted(S.full(u, S.bt_t[b] / 12).c_str()); PopFont();
+            PushFont(bold, 16); TextColored(ColorConvertU32ToFloat4(sideColor(S, S.bt_war[b], u)), "%s", s ? "▲" : "▼"); SameLine(0, 5 * K); TextUnformatted(S.full(u, S.bt_t[b] / 12).c_str()); PopFont();
             SameLine(0, 8 * K); TextColored(S.bt_win[b] == s ? ImVec4{1, 0.85f, 0.45f, 1} : SUB, "%s", S.bt_win[b] < 0 ? "引き分け" : S.bt_win[b] == s ? "勝ち" : "負け");
             if (std::string t = S.general(g); !t.empty()) TextColored(BRIGHT, "率いた人 %s", t.c_str());
             if (kg >= 0 && g != -2 - kg) TextColored(BRIGHT, "同行 %s", S.general(-2 - kg).c_str());
@@ -150,7 +165,7 @@ void App::battleWindow() {
         d->AddText({q.x, q.y + h / 2 - 8 * K}, ColorConvertFloat4ToU32(SUB), "残りの兵");
         float lo = 100; for (int i = 0; i < n; i++) lo = std::fmin(lo, std::fmin(S.bt_step[2 * i][b], S.bt_step[2 * i + 1][b]));
         lo = std::fmin(lo, 90);
-        for (int s = 0; s < 2; s++) { std::vector<ImVec2> l; for (int i = 0; i < n; i++) l.push_back({mixf(x0, x1, n > 1 ? i / (n - 1.0f) : 0), mixf(q.y + h - 5 * K, q.y + 5 * K, (S.bt_step[2 * i + s][b] - lo) / (100 - lo))}); d->AddPolyline(l.data(), (int)l.size(), s ? BLUE : RED, 0, 2.2f * K); }
+        for (int s = 0; s < 2; s++) { std::vector<ImVec2> l; for (int i = 0; i < n; i++) l.push_back({mixf(x0, x1, n > 1 ? i / (n - 1.0f) : 0), mixf(q.y + h - 5 * K, q.y + 5 * K, (S.bt_step[2 * i + s][b] - lo) / (100 - lo))}); d->AddPolyline(l.data(), (int)l.size(), sideColor(S, S.bt_war[b], s ? S.bt_b[b] : S.bt_a[b]), 0, 2.2f * K); }
         const float at = clampf(battleAt, 0, n - 1.0f); d->AddLine({mixf(x0, x1, n > 1 ? at / (n - 1) : 0), q.y}, {mixf(x0, x1, n > 1 ? at / (n - 1) : 0), q.y + h}, IM_COL32(255, 255, 255, 120));
         InvisibleButton("##steps", {w, h});
         if (IsItemActive()) battleAt = clampf((GetMousePos().x - x0) / (x1 - x0), 0, 1) * (n - 1);
@@ -196,6 +211,21 @@ void App::warWindow() {
             std::string t; for (int u : sidesOf(w, s)) t += (t.empty() ? "" : "、") + S.full(u, y0);
             TextColored(ColorConvertU32ToFloat4(s == 1 ? RED : BLUE), "%s", s == 1 ? "攻めた側" : "守った側"); SameLine(84 * K); TextUnformatted(fold(t, GetContentRegionAvail().x).c_str());
         }
+        // 勝ち負け。その月までの会戦の勝ち数と占領した土地、終わっていれば結果
+        const int T = S.months ? std::min((int)((pos[CH_NATION] + 1e-3f) * 12), t1) : t1; int won[3] = {}, land[3] = {};
+        for (int q : S.battlesIn(w)) if (S.bt_t[q] <= T) won[S.bt_win[q] < 0 ? 0 : S.sideIn(w, S.bt_win[q] ? S.bt_b[q] : S.bt_a[q])]++;
+        if (pos[CH_NATION] * 12 <= t1) { const auto &held = R.heldBy(), &own = R.owners(); for (size_t c = 0; c < held.size() && c < own.size(); c++) if (held[c] && own[c]) { const int p = S.sideIn(w, held[c]), q = S.sideIn(w, own[c]); if (p && q && p != q) land[p]++; } }
+        Spacing(); Separator();
+        if (S.wr_to[w] >= 0 && pos[CH_NATION] * 12 >= t1) {
+            const int v = S.wr_score[w], win = v >= 20 ? 1 : v <= -20 ? 2 : 0;
+            PushFont(bold, 17); if (win) TextColored({1, 0.85f, 0.45f, 1}, "%s", fold("結果: " + S.full(win == 1 ? a : b, y1) + "（" + (win == 1 ? "攻めた側" : "守った側") + "）の勝ち", GetContentRegionAvail().x).c_str()); else TextColored(BRIGHT, "結果: 勝ち負けなし"); PopFont();
+        } else {
+            const int lead = won[1] * 2 + land[1] - won[2] * 2 - land[2];
+            PushFont(bold, 15); TextColored(lead ? ColorConvertU32ToFloat4(lead > 0 ? RED : BLUE) : BRIGHT, "%s", lead > 0 ? "いまは、攻めた側が優勢" : lead < 0 ? "いまは、守った側が優勢" : "いまは、互角"); PopFont();
+        }
+        TextUnformatted(fmt("会戦の勝ち　攻めた側 %d、守った側 %d%s", won[1], won[2], won[0] ? fmt("、引き分け %d", won[0]).c_str() : "").c_str());
+        if (pos[CH_NATION] * 12 <= t1) TextUnformatted(fmt("占領した土地　攻めた側 約%.0f万km²、守った側 約%.0f万km²", land[1] * 1.245, land[2] * 1.245).c_str());
+        Separator(); Spacing();
         if (CollapsingHeader("背景", ImGuiTreeNodeFlags_DefaultOpen)) {
             for (auto& t : reasonsOf(w)) { TextUnformatted(fold("・" + t, GetContentRegionAvail().x).c_str()); }
         }

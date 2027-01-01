@@ -516,7 +516,8 @@ bool Renderer::setNation(Planet& p, float pos, int layer, const Story* st) {
         pastAt = -1; pastMap.clear();
         rl.steps = steps; rl.cells = cells; natStep = folk.step = creed.step = unit.step = guardStep = -1; natPos = -1; held.clear(); heldRow = 0;
     }
-    if (pos == natPos && layer == natLayer && natFocus == natSeen && natFade == natFadeSeen && natHeld == natHeldSeen) return true;
+    if (pos == natPos && layer == natLayer && natMarch.empty() && !natMarched && natFocus == natSeen && natFade == natFadeSeen && natHeld == natHeldSeen) return true;
+    natMarched = !natMarch.empty();
     natSeen = natFocus; natFadeSeen = natFade; natHeldSeen = natHeld;
     int to = std::min(std::max((int)pos, 0), rl.steps - 1);
     if (natStep < 0 || to < natStep) { natOwn.assign(rl.cells, 0); natWas = natOwn; natWhen.assign(rl.cells, -1000); natStep = -1; }
@@ -560,6 +561,15 @@ bool Renderer::setNation(Planet& p, float pos, int layer, const Story* st) {
         for (size_t u = 1; u < lord.size() && u < look.size(); u++) if (lord[u] > 0 && lord[u] < (int)has.size()) has[lord[u]] = 1;
         for (size_t u = 1; u < look.size(); u++) { const int l = u < lord.size() ? lord[u] : 0; look[u] = l > 0 && l < (int)look.size() ? blend(rl.rgb[l], 0xffffff, 0.38f) : has[u] ? rl.rgb[u] : pale(rl.rgb[u], 0.8f); }
     }
+    std::vector<std::pair<uint16_t, float>> trod;                                // 軍の通った敵の土地。(軍の国, 濃さ)
+    if (natHeld && layer == COUNTRY && !natMarch.empty()) {
+        trod.assign(rl.cells, {0, 0.0f});
+        for (auto& m : natMarch) {
+            if (m.cell < 0 || m.cell >= rl.cells || m.state <= 0 || m.state >= (int)rl.rgb.size() || m.k <= trod[m.cell].second) continue;
+            const int lord = held[m.cell] ? held[m.cell] : natNow[m.cell];
+            if (std::find(m.foes.begin(), m.foes.end(), lord) != m.foes.end()) trod[m.cell] = {(uint16_t)m.state, m.k};
+        }
+    }
     std::vector<char> lit;
     if (!natFocus.empty()) { lit.assign(rl.rgb.size(), 0); for (int u : natFocus) if (u > 0 && u < (int)lit.size()) lit[u] = 1; }
     for (int c = 0; c < rl.cells; c++) {
@@ -575,8 +585,9 @@ bool Renderer::setNation(Planet& p, float pos, int layer, const Story* st) {
             float b = clampf((pos - natWhen[c]) / natFade, 0, 1);
             uint32_t now = painted ? look[natOwn[c]] : rl.rgb[natOwn[c]], was = painted ? now : rl.rgb[natWas[c]];
             uint32_t a = natOwn[c], w = natWas[c];
-            if (natHeld && held[c] && held[c] < rl.rgb.size() && natNow[c] && layer == COUNTRY) now = was = blend(blend(now, was, 1 - b), rl.rgb[held[c]], 0.62f);      // 占領された土地は、占領した国の色に寄せる
-            if (!lit.empty()) { if (!lit[a] && !(held[c] && lit[std::min((size_t)held[c], lit.size() - 1)])) now = pale(now, 0.88f); if (w && !lit[w]) was = pale(was, 0.88f); }
+            if (natHeld && held[c] && held[c] < rl.rgb.size() && natNow[c] && layer == COUNTRY) now = was = blend(blend(now, was, 1 - b), rl.rgb[held[c]], 0.8f);      // 占領された土地は、占領した国の色に寄せる
+            if (!trod.empty() && trod[c].first) { now = blend(blend(was, now, b), rl.rgb[trod[c].first], 0.8f * trod[c].second); was = now; }
+            if (!lit.empty()) { if (!lit[a] && !(trod.size() && trod[c].first && lit[trod[c].first]) && !(held[c] && lit[std::min((size_t)held[c], lit.size() - 1)])) now = pale(now, 0.88f); if (w && !lit[w]) was = pale(was, 0.88f); }
             if (layer == GARRISON) {
                 const float x = clampf((std::log10(std::fmax(guard[c] * 10.0f, 1)) - 2) / 2.5f, 0, 1);      // 100人〜約3万人
                 static const uint32_t G[4] = {0xa8dcf0, 0x4cb0f0, 0x3858d8, 0x401c88};

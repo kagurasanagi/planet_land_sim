@@ -151,7 +151,7 @@ class Acts:
 
 class Hosts:
     """戦争の番号 → [攻めた側の軍, 守った側の軍]。軍ごとの記録を、順に並べる。"""
-    of = Records(id="i", s="i", w="i", side="i", c="i", men="x", full="x", gen="i", gid="i", king="i", mor="x", tired="x", sup="x", mode="i", path="I", aim="i", prog="x", allies="IF", rest="i", left="x", seen="I", last="i")
+    of = Records(id="i", s="i", w="i", side="i", c="i", men="x", full="x", gen="i", gid="i", king="i", mor="x", tired="x", sup="x", mode="i", path="I", aim="i", prog="x", allies="IF", rest="i", left="x", seen="I", last="i", wary="x")
     def put(s, v, n, d):
         d[n + ".key"] = column("i", list(v), n)
         s.of.put([{f: (getattr(h, f) or ()) if f == "seen" else getattr(h, f) for f in s.of.fields} for q in v.values() for side in q for h in side], n, d)

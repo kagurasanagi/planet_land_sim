@@ -157,6 +157,9 @@ private:
     void buildLabels(); void dateLabels();
     struct Piece { int i, a, mode; bool own; V3 d; float up, r, men; };                 // 軍の駒: 軍の番号、記録の行、場所、高さ、画面での半径
     std::vector<Piece> pieces; std::vector<Box> blocks; std::map<int, int> tagSide;                                 // blocks: 画面で駒のある所
+    void gather(const Shot& s);                                                         // この月にいる軍を liveHosts に集める
+    void tread(const Shot& s);                                                          // 軍がいる所と、通ったばかりの所を、地図に塗るために渡す
+    int fought(const Piece& m, int T) const;                                            // 直前の3か月の会戦の結果。1 勝ち、-1 負け、0 なし
     void muster(const Shot& s, View& v, int h, float k);                                // 駒を並べて、形を作る（pieces.cpp）
     std::vector<int> liveHosts; int liveT = -1; const int32_t* liveFrom = nullptr;      // この月にいる軍
     std::vector<Label> live; int liveYear = -1, liveLayer = -1; std::map<int, V3> livePos;      // 年ごとに変わる札（国、民族、都）
