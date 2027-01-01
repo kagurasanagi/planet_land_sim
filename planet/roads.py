@@ -94,10 +94,7 @@ class Roads:
         self.hub[:] = 0
         np.maximum.at(self.hub, I[e], q[e])
         np.maximum.at(self.hub, J[e], q[e])
-        f = (1 - self.gain * q[e]).tolist()
-        i, j = I[e].astype(np.int64), J[e].astype(np.int64)
-        self.fast = dict(zip((i * W.K + j).tolist(), f))
-        self.fast.update(zip((j * W.K + i).tolist(), f))
+        self.links()
         e = np.flatnonzero(v == 2)
         self.km[:] = 0
         for c in (I[e], J[e]):
@@ -107,6 +104,13 @@ class Roads:
         if y % 500 == 0:
             k = (W.own >= 0) & (W.own < W.S)
             self.stat.append((y, float(self.len[e].sum()), float(self.len[v == 1].sum()), float(self.km.sum() / max(W.area[k].sum(), 1) * 1000), float(np.average(np.where(k, self.ease, 1), weights=np.maximum(k * W.eco.N, 1e-9)))))
+
+    def links(self):
+        """行軍の道探しが読む、移動の時間の倍率の表を作る。"""
+        K, e = self.W.K, np.flatnonzero(self.q > 0)
+        i, j, f = self.W.EI[e].astype(np.int64), self.W.EJ[e].astype(np.int64), (1 - self.gain * self.q[e]).tolist()
+        self.fast = dict(zip((i * K + j).tolist(), f))
+        self.fast.update(zip((j * K + i).tolist(), f))
 
     # ---- 造る ------------------------------------------------------------
     def plan(self, y):
@@ -200,10 +204,13 @@ class Roads:
         del self.work[s]
         km = float(self.len[path].sum())
         if km >= LONG and w[3] >= 0.5 * km:
-            n = y - w[2]
             far = W.dist[c] * W.rough[c] / max(float(W.reach[s]), 1)
-            why = "遠い地方を治め、兵を送るため" if far > 1 else "交易の相手の国へ続く道を開くため" if self.trades(s, c) else "大きな町から税と荷を運ぶため"
-            W.later(s, lambda: W.event(y, "街道", s, cell=c, val=km, hint=why + (f"。{n}年かけて造った" if n else "。国庫に余りがあった")))
+            self.opened(s, c, y, km, y - w[2], 0 if far > 1 else 1 if self.trades(s, c) else 2)
+
+    def opened(self, s, c, y, km, n, why):
+        """長い街道が開いたことを、この年のうちに年表に書く。n: かかった年。"""
+        why = ("遠い地方を治め、兵を送るため", "交易の相手の国へ続く道を開くため", "大きな町から税と荷を運ぶため")[why]
+        self.W.later(s, lambda: self.W.event(y, "街道", s, cell=c, val=km, hint=why + (f"。{n}年かけて造った" if n else "。国庫に余りがあった")))
 
     def trades(self, s, c):
         o = self.W.own[self.W.nb[c][self.W.nb[c] >= 0]]
