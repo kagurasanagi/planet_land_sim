@@ -158,6 +158,7 @@ static Part church_work("church.work", [](State& w, Say& a) {
     int64_t k = a.i();
     return church::work(w, k, a.i()), Say();
 });
+// 見本は名前の頭で選ばれるので、church.settle を確かめるときは、church.settle_war の見本を同じフォルダーに置かない
 static Part church_settle("church.settle", [](State& w, Say& a) {
     int64_t k = a.i();
     return church::settle(w, k, a.i()), Say();
