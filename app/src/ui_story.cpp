@@ -249,6 +249,7 @@ void App::statePanel() {
         row("歳出", koku(out) + "/年" + fmt("（軍費 %.0f%%）", out > 0 ? std::fmin(100.0 * S.sr_army[k] / out, 100) : 0), out > rev * 1.05 ? BAD : ImVec4{0.90f, 0.93f, 0.96f, 1});
         if (S.sr_pay[k]) row("貢納など", (S.sr_pay[k] > 0 ? "+" : "") + koku(S.sr_pay[k]) + "/年", S.sr_pay[k] > 0 ? GOOD : BAD), tip("貢納・賠償・略奪の差し引き");
         row("兵力", manText(S.sr_men[k] * 10.0) + "人");
+        if (S.sr_road) { row("街道", fmt("%s km", manText(S.sr_road[k]).c_str())); tip(fmt("国の中の、手入れされた道の長さ。面積1000km²あたり%.1fkm。\n道のある土地では、税が集まりやすく、軍が速く進む", S.sr_road[k] / std::fmax(S.area(k), 1) * 1000)); }
         Story::Span s = S.series(u);
         // 比べる国を重ねる。重ねるときは、左右の幅を全部の国の続いた期間にそろえる
         compare.erase(std::remove_if(compare.begin(), compare.end(), [&](int o) { return o < 1 || o > S.count; }), compare.end());

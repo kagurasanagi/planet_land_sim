@@ -37,16 +37,25 @@ void App::drawArmies(ImDrawList* d, const Shot& s, const View& v, int w, int h, 
         d->AddCircleFilled(q, r, IM_COL32(8, 12, 20, (int)(200 * al))); d->AddCircle(q, r, c, 0, (on ? 2.6f : 1.5f) * k);
         ImVec2 z = font->CalcTextSizeA(r * 1.35f, FLT_MAX, 0, "⚔");
         d->AddText(font, r * 1.35f, {q.x - z.x / 2, q.y - z.y / 2}, c, "⚔");
-        hot.push_back({q.x, q.y, r + 4 * k, b});
-        if (dist < 1.3f || on || war >= 0) { std::string t = S.text(S.bt_name[b]); float fs = 13 * k; ImVec2 tz = font->CalcTextSizeA(fs, FLT_MAX, 0, t.c_str()), p{q.x + r + 4 * k, q.y - tz.y / 2}; if (!room(p, tz)) { p = {q.x - r - 4 * k - tz.x, p.y}; if (!room(p, tz)) { p = {q.x - tz.x / 2, q.y + r + 3 * k}; if (!room(p, tz)) return; } } text(d, font, fs, p, IM_COL32(255, 232, 170, (int)(255 * al)), t); }
-        icons.push_back({q.x - r, q.y - r, q.x + r, q.y + r});
+        hot.push_back({q.x, q.y, r + 4 * k, b}); icons.push_back({q.x - r, q.y - r, q.x + r, q.y + r});
+        if (dist < 1.3f || on || war >= 0) { std::string t = S.text(S.bt_name[b]); float fs = 13 * k; const ImVec2 tz = font->CalcTextSizeA(fs, FLT_MAX, 0, t.c_str()); ImVec2 p; bool ok = false;
+            for (ImVec2 o : {ImVec2{q.x + r + 4 * k, q.y - tz.y / 2}, {q.x - r - 4 * k - tz.x, q.y - tz.y / 2}, {q.x - tz.x / 2, q.y + r + 3 * k}, {q.x - tz.x / 2, q.y - r - 3 * k - tz.y}, {q.x - tz.x / 2, q.y + r + 28 * k}, {q.x - tz.x / 2, q.y - r - 28 * k - tz.y}, {q.x + r + 30 * k, q.y + 24 * k}, {q.x + r + 30 * k, q.y - 24 * k - tz.y}, {q.x - tz.x / 2, q.y + r + 52 * k}, {q.x - tz.x / 2, q.y - r - 52 * k - tz.y}}) if (!ok && room(o, tz)) { p = o; ok = true; }
+            if (ok) text(d, font, fs, p, IM_COL32(255, 232, 170, (int)(255 * al)), t); }
     };
-    if (battle >= 0 && battle < S.battles && S.bt_t[battle] <= T) mark(battle);
-    if (war >= 0) { for (int b : S.battlesIn(war)) if (S.bt_t[b] <= T && b != battle) mark(b); }
-    else if (dist < 3) for (int b = (int)(std::upper_bound(S.bt_t, S.bt_t + S.battles, T) - S.bt_t) - 1, n = 0; b >= 0 && S.bt_t[b] > T - 12 && n < 60; b--, n++) if (b != battle) mark(b);
+    // この月の軍の居場所と、進む向き。向きは、月の初めに前の月の向きから回す
+    struct Unit { int i, a, j, mode, since; Story::Span r; V3 p, leg, was, came; bool own; };
+    std::vector<Unit> units;
+    auto legAt = [&](Story::Span r, int t) {                                  // t の月に進む区間。止まっていれば、最後に進んだ区間（まだなら、これから進む区間）
+        auto cell = [&](int e) { return S.ar_cell[S.trackRow(e)]; };
+        auto leg = [&](int e) { return at(cell(e)) && at(cell(e + 1)) ? S.spot[cell(e + 1)] - S.spot[cell(e)] : V3{0, 0, 0}; };
+        int j = r.a; while (j + 1 < r.b && S.ar_t[S.trackRow(j + 1)] <= t) j++;
+        if (j + 1 < r.b && S.ar_t[S.trackRow(j + 1)] == t + 1 && cell(j + 1) != cell(j)) return leg(j);
+        for (int e = j - 1; e >= r.a; e--) if (cell(e) != cell(e + 1)) return leg(e);
+        for (int e = j; e + 1 < r.b; e++) if (cell(e) != cell(e + 1)) return leg(e);
+        return V3{0, 0, 0};
+    };
     for (int i : liveHosts) {
         if (war >= 0 && S.hs_war[i] != war) continue;
-        const int u = S.hs_state[i]; const bool own = war >= 0 || (sel && u == sel);
         Story::Span r = S.track(i);
         int j = r.a; while (j + 1 < r.b && S.ar_t[S.trackRow(j + 1)] <= T) j++;
         if (j >= r.b || S.ar_t[S.trackRow(j)] > T) continue;
@@ -54,28 +63,77 @@ void App::drawArmies(ImDrawList* d, const Shot& s, const View& v, int w, int h, 
         if (!at(S.ar_cell[a]) || S.ar_mode[a] >= 8) continue;
         V3 p = S.spot[S.ar_cell[a]];
         if (j + 1 < r.b) { const int b = S.trackRow(j + 1); const float x = clampf(now - (S.ar_t[b] - 1), 0, 1); if (at(S.ar_cell[b])) p = normalize(p * (1 - x) + S.spot[S.ar_cell[b]] * x); }
-        const ImU32 side = S.hs_side[i] == 1 ? RED : BLUE;
-        if (own || dist < 1.2f) {                                             // 進んだ道
+        int since = j; while (since > r.a && S.ar_cell[S.trackRow(since - 1)] == S.ar_cell[a]) since--;
+        units.push_back({i, a, j, S.ar_mode[a], S.ar_t[S.trackRow(since)], r, p, legAt(r, T), legAt(r, T - 1), since > r.a && at(S.ar_cell[S.trackRow(since - 1)]) ? S.spot[S.ar_cell[a]] - S.spot[S.ar_cell[S.trackRow(since - 1)]] : legAt(r, T), war >= 0 || (sel && S.hs_state[i] == sel)});
+    }
+    auto pale = [](uint32_t c) { uint32_t o = 0; for (int n = 0; n < 24; n += 8) { const int v = c >> n & 255; o |= (uint32_t)(v + (255 - v) * 3 / 10) << n; } return o; };      // 国の色の土地に埋もれないように、少し明るくする
+    auto ease = [](float x) { x = clampf(x, 0, 1); return x * x * (3 - 2 * x); };
+    auto toward = [&](V3 p, V3 dir, float& out) {                             // 地図の上の向き → 画面の角度（0 = 上、時計回り）
+        const float n = length(dir); ImVec2 a, b;
+        if (n < 1e-6f || !see(p, a) || !see(normalize(p + dir * (0.004f / n)), b) || wide(a, b) || std::hypot(b.x - a.x, b.y - a.y) < 1e-3f) return false;
+        out = std::atan2(b.x - a.x, a.y - b.y); return true;
+    };
+    auto turn = [](float a, float b, float x) { return a + std::remainder(b - a, 2 * PI) * x; };
+    for (const Unit& m : units) {
+        const V3 p = m.p; const ImU32 side = S.hs_side[m.i] == 1 ? RED : BLUE;
+        if (m.own || dist < 1.2f) {                                           // 進んだ道
             ImVec2 o, q; bool on = false;
-            for (int e = r.a; e <= j; e++) { const int b = S.trackRow(e); if ((war < 0 && S.ar_t[b] < T - 24) || !at(S.ar_cell[b])) continue; bool ok = see(S.spot[S.ar_cell[b]], q); if (ok && on && !wide(o, q)) { d->AddLine(o, q, IM_COL32(8, 12, 20, 130), 4.5f * k); d->AddLine(o, q, (side & 0xffffff) | 0xb0000000, 2 * k); } o = q; on = ok; }
+            for (int e = m.r.a; e <= m.j; e++) { const int b = S.trackRow(e); if ((war < 0 && S.ar_t[b] < T - 24) || !at(S.ar_cell[b])) continue; bool ok = see(S.spot[S.ar_cell[b]], q); if (ok && on && !wide(o, q)) { d->AddLine(o, q, IM_COL32(8, 12, 20, 130), 4.5f * k); d->AddLine(o, q, (side & 0xffffff) | 0xb0000000, 2 * k); } o = q; on = ok; }
             if (on && see(p, q) && !wide(o, q)) { d->AddLine(o, q, IM_COL32(8, 12, 20, 130), 4.5f * k); d->AddLine(o, q, (side & 0xffffff) | 0xb0000000, 2 * k); }
         }
+    }
+    struct Tag { const Unit* m; ImVec2 q; float R, men; int al; };
+    std::vector<Tag> tags;
+    for (const Unit& m : units) {
+        const int i = m.i, a = m.a, u = S.hs_state[i], mode = m.mode; const V3 p = m.p;
+        const ImU32 side = S.hs_side[i] == 1 ? RED : BLUE;
         ImVec2 q;
         if (!see(p, q)) continue;
-        const float men = S.ar_men[a] * 10.0f, z = (own ? 1.15f : 1) * clampf(0.45f + 0.28f * std::log10(std::fmax(men, 100) / 100), 0.5f, 1.3f) * (dist > 2 ? 0.7f : 1) * k, X = 12 * z, Y = 8 * z;
-        const int mode = S.ar_mode[a], al = mode == 4 || mode == 5 ? 150 : 255;                   // 冬営と休養は薄く
-        d->AddRectFilled({q.x - X - 1.5f * k, q.y - Y - 1.5f * k}, {q.x + X + 1.5f * k, q.y + Y + 1.5f * k}, IM_COL32(8, 12, 20, al * 3 / 4), 2 * k);
-        d->AddRectFilled({q.x - X, q.y - Y}, {q.x + X, q.y + Y}, solid(tint(u), al), 1.5f * k); d->AddRect({q.x - X, q.y - Y}, {q.x + X, q.y + Y}, (side & 0xffffff) | (ImU32)al << 24, 1.5f * k, 0, 1.8f * k);
-        if (mode == 3) d->AddCircle(q, X + 5 * k, side, 0, 1.6f * k);                            // 包囲
-        if (mode == 6) d->AddLine({q.x - X, q.y + Y}, {q.x + X, q.y - Y}, INK, 1.8f * k);          // 退却
-        else if (X > 7 * k) { d->AddLine({q.x - X * 0.6f, q.y}, {q.x + X * 0.6f, q.y}, INK, 1.4f * k); d->AddLine({q.x, q.y - Y * 0.6f}, {q.x, q.y + Y * 0.6f}, INK, 1.4f * k); }
-        if (own ? dist < 2.5f : dist < 0.8f) {
-            std::string t = S.ar_gen[a] >= 0 ? S.general(S.ar_gen[a]) : S.ar_king[a] >= 0 ? S.general(-2 - S.ar_king[a]) : "";
-            t += (t.empty() ? "" : " ") + manText(men) + "人";
-            const float fs = 12.5f * k; ImVec2 tz = font->CalcTextSizeA(fs, FLT_MAX, 0, t.c_str()), o{q.x - tz.x / 2, q.y + Y + 3 * k};
-            if (room(o, tz)) text(d, font, fs, o, IM_COL32(244, 246, 250, al), t);
+        const float men = S.ar_men[a] * 10.0f, z = (m.own ? 1.15f : 1) * clampf(0.45f + 0.28f * std::log10(std::fmax(men, 100) / 100), 0.5f, 1.3f) * (dist > 2 ? 0.7f : 1) * k, X = 13 * z, Y = 11 * z;
+        // 向き: 進む方へ。約380km以内に敵がいれば、そちらへ。同じマスなら、後から来たほうの道筋で向き合う
+        float face = 0, old = 0, close = 0, beside = 0, touch = 0;
+        if (toward(p, m.leg, face) && toward(p, m.was, old)) face = turn(old, face, ease((now - T) * 3));
+        const Unit* foe = nullptr; float gap = 0.06f;
+        for (const Unit& o : units) {
+            if (o.i == i || S.hs_war[o.i] != S.hs_war[i]) continue;
+            const float away = length(o.p - p);
+            if (S.hs_side[o.i] == S.hs_side[i]) beside += (o.i < i ? 0.5f : -0.5f) * ease((0.012f - away) / 0.010f);      // 味方と同じ所にいれば、横に並ぶ
+            else if (away < gap) { gap = away; foe = &o; }
         }
-        icons.push_back({q.x - X, q.y - Y, q.x + X, q.y + Y});
+        if (foe) {
+            const bool mine = m.since > foe->since || (m.since == foe->since && i < foe->i);
+            float aim = 0; close = ease((0.06f - gap) / 0.03f); touch = ease((0.020f - gap) / 0.016f);
+            if (gap > 0.002f ? toward(p, foe->p - p, aim) : toward(p, mine ? m.came : foe->came * -1, aim)) { if (mode != 6) face = turn(face, aim, close); } else close = touch = 0;
+            if (touch > 0) { q.x -= std::sin(aim) * (Y + 11 * k) * touch; q.y += std::cos(aim) * (Y + 11 * k) * touch; }      // 間をあけて向き合う
+            if (touch > 0) { const float s1 = std::cos(aim) < 0 ? -1.0f : 1.0f; q.x += s1 * std::cos(aim) * beside * 2.3f * X * touch; q.y += s1 * std::sin(aim) * beside * 2.3f * X * touch; }
+        }
+        q.x += beside * 2.3f * X * (1 - touch);
+        // 凸の印。先の出たほうが前
+        const int al = mode == 4 || mode == 5 ? 150 : 255;                                        // 冬営と休養は薄く
+        const float co = std::cos(face), si = std::sin(face), R = std::hypot(X, Y);
+        auto shape = [&](float e, ImVec2* out) {                                                 // e: 外へ広げる幅
+            const float x0 = X + e, x1 = X * 0.42f + e, top = -Y - e, mid = -Y * 0.12f - e, low = Y + e;
+            const ImVec2 t[8] = {{-x0, low}, {-x0, mid}, {-x1, mid}, {-x1, top}, {x1, top}, {x1, mid}, {x0, mid}, {x0, low}};
+            for (int n = 0; n < 8; n++) out[n] = {q.x + t[n].x * co - t[n].y * si, q.y + t[n].x * si + t[n].y * co};
+        };
+        ImVec2 body[8], rim[8]; shape(0, body); shape(2.2f * k, rim);
+        d->AddConcavePolyFilled(rim, 8, IM_COL32(8, 12, 20, al * 4 / 5));
+        d->AddConcavePolyFilled(body, 8, solid(pale(tint(u)), al)); d->AddPolyline(body, 8, (side & 0xffffff) | (ImU32)al << 24, ImDrawFlags_Closed, 1.9f * k);
+        if (mode == 3) d->AddCircle(q, R + 4 * k, side, 0, 1.6f * k);                              // 包囲
+        if (mode == 6) d->AddLine(body[0], body[6], INK, 1.8f * k);                                // 退却
+        icons.push_back({q.x - R, q.y - R, q.x + R, q.y + R});
+        if (m.own ? dist < 2.5f : dist < 0.8f) tags.push_back({&m, q, R, men, al});
+    }
+    if (battle >= 0 && battle < S.battles && S.bt_t[battle] <= T) mark(battle);
+    if (war >= 0) { for (int b : S.battlesIn(war)) if (S.bt_t[b] <= T && b != battle) mark(b); }
+    else if (dist < 3) for (int b = (int)(std::upper_bound(S.bt_t, S.bt_t + S.battles, T) - S.bt_t) - 1, n = 0; b >= 0 && S.bt_t[b] > T - 12 && n < 60; b--, n++) if (b != battle) mark(b);
+    for (const Tag& g : tags) {                                               // 率いる人と人数。下、上、右、左の順に、空いた所へ
+        const int a = g.m->a;
+        std::string t = S.ar_gen[a] >= 0 ? S.general(S.ar_gen[a]) : S.ar_king[a] >= 0 ? S.general(-2 - S.ar_king[a]) : "";
+        t += (t.empty() ? "" : " ") + manText(g.men) + "人";
+        const float fs = 12.5f * k, e = g.R + 4 * k; const ImVec2 tz = font->CalcTextSizeA(fs, FLT_MAX, 0, t.c_str()), q = g.q;
+        for (ImVec2 o : {ImVec2{q.x - tz.x / 2, q.y + e}, {q.x - tz.x / 2, q.y - e - tz.y}, {q.x + e, q.y - tz.y / 2}, {q.x - e - tz.x, q.y - tz.y / 2}})
+            if (room(o, tz)) { text(d, font, fs, o, IM_COL32(244, 246, 250, g.al), t); break; }
     }
 }
 

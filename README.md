@@ -24,7 +24,7 @@ Windows 11 で動くアプリです。惑星名を入力して生成を開始す
 | ![動いていく大陸とグラフ](docs/images/earth_ui.jpg) | 地殻変動: 大陸の分裂と衝突を、初期設定では10億年ぶん計算します。巨大噴火、大量絶滅、氷河時代なども起きます |
 | ![氷床が広がった氷期の惑星](docs/images/ice.jpg) | 氷期: 川による侵食と、氷床の拡大と縮小、それに伴う海面の変化を計算します |
 | ![人が広がっていく地図](docs/images/people.jpg) | 人類拡散: 6万年前に1か所から人が広がり、氷期に海面が下がって現れた陸地も通っていきます |
-| ![国の色分けと、選んだ国の情報](docs/images/nation_ui.jpg) | 国家変遷: 5000年ぶんの国の歴史を1か月刻みで見られます。君主と家臣、軍の動きと会戦、財政、民族、宗教の変化も記録されます |
+| ![国の色分けと、選んだ国の情報](docs/images/nation_ui.jpg) | 国家変遷: 5000年ぶんの国の歴史を1か月刻みで見られます。君主と家臣、軍の動きと会戦、街道、財政、民族、宗教の変化も記録されます |
 | ![夜の側に見える町の明かり](docs/images/night.jpg) | 生成結果: 完成した惑星を、時刻や季節を変えて表示します |
 
 大陸の分裂や戦争などの出来事には、計算の中でそれが起きた理由が表示されます。
@@ -41,28 +41,26 @@ Windows 11 で動くアプリです。惑星名を入力して生成を開始す
 |---|---|
 | OS | Windows 11（Windows 10 での動作は確認していません） |
 | グラフィックス | プレートの移動、侵食、気候などの計算に GPU を使うため、惑星の生成には NVIDIA の GPU が必須です。動作を確認しているのは GeForce RTX 3060 12GB だけなので、同等以上のものを用意してください。GPU のメモリーは、細かい地形を計算する段階で約4GB使います |
-| 空き容量 | 初期設定の場合、惑星1つにつき約1.3GB。このほかに計算途中の記録が約1.2GB残ります（惑星の表示には使わないので、計算が終わったら削除できます） |
-| 計算時間 | 初期設定（10億年、標準の解像度）で約41分（RTX 3060 の場合） |
+| 空き容量 | アプリが約0.5GB。初期設定の場合、惑星1つにつき約1.3GB。このほかに計算途中の記録が約1.2GB残ります（惑星の表示には使わないので、計算が終わったら削除できます） |
+| 計算時間 | 初期設定（10億年、標準の解像度）で約41分（RTX 3060 の場合）。初めて生成するときは、GPU 用のプログラムを準備するため、さらに1分ほどかかります |
 
-生成済みの惑星のファイル（`.planet`）を見るだけであれば、NVIDIA の GPU と Python は不要です。
+生成済みの惑星のファイル（`.planet`）を見るだけであれば、NVIDIA の GPU は不要です。
 
-## 準備
+## ダウンロードと起動
 
-ビルド済みのアプリは配布していないため、最初にビルドが必要です。
+1. [Releases](https://github.com/kagurasanagi/planet_land_sim/releases/latest) の「Assets」から、`planet_land_sim-版.zip`（約200MB）をダウンロードします。「Source code」と書かれたファイルには、アプリは入っていません
+2. zip を右クリックして「すべて展開」を選び、好きな場所に展開します。zip を開いた画面から直接起動すると動きません
+3. 展開したフォルダーの `planet.exe` をダブルクリックします
 
-1. [uv](https://docs.astral.sh/uv/getting-started/installation/) をインストールします。計算に使う Python の環境を用意するためのツールです
-2. [Visual Studio Build Tools](https://visualstudio.microsoft.com/ja/downloads/) をインストールします。インストーラーでは「C++ によるデスクトップ開発」を選びます
-3. このリポジトリを取得します。[Releases](https://github.com/kagurasanagi/planet_land_sim/releases) の「Source code (zip)」をダウンロードして展開しても構いません
-4. 取得したフォルダーでコマンドプロンプトを開き、次の2つのコマンドを順に実行します
+計算に使う Python とパッケージは zip に入っているので、ほかに何かをインストールする必要はありません。
 
-```
-uv sync
-app\build.bat
-```
+初めて起動するときに「Windows によって PC が保護されました」と表示された場合は、「詳細情報」を押してから「実行」を押してください。このアプリには、配布元を証明する電子署名を付けていないため、この表示が出ることがあります。
 
-5. 作成された `app\build\planet.exe` を起動します
+`planet.exe` だけを別のフォルダーに移動すると、惑星を生成できなくなります。移動するときは、フォルダーごと移してください。デスクトップから起動したい場合は、ショートカットを作ってください。
 
-`planet.exe` だけを別のフォルダーに移動すると、惑星を生成できなくなります。デスクトップから起動したい場合は、ショートカットを作ってください。
+新しい版に替えるときは、別のフォルダーに展開して、前の版の `out` フォルダーを移すと、作成済みの惑星を引き続き開けます。
+
+ソースコードからビルドする方法は、[開発の手引き](docs/開発.md) にあります。
 
 ## 惑星の作り方
 
@@ -102,9 +100,9 @@ app\build.bat
 
 | 症状 | 確認すること |
 |---|---|
-| 「計算プログラムなし」と出る | `planet.exe` を `app\build` から移動していないか、`uv sync` を実行したか |
-| 生成がすぐ止まる | NVIDIA の GPU とドライバーが入っているか、ほかのソフトが GPU のメモリーを使っていないか |
-| `Visual Studio Build Tools not found` と出る | 「C++ によるデスクトップ開発」をインストールしたか |
+| 「計算プログラムなし」と出る | zip を全部展開したか、`planet.exe` だけを別のフォルダーへ移動していないか |
+| 生成がすぐ止まる | NVIDIA の GPU とドライバーが入っているか、ほかのソフトが GPU のメモリーを使っていないか。`out` フォルダーの `惑星名.planet.log` に、止まった理由が残ります |
+| ファイルを作成できないと出る | `Program Files` のような、書きこみに管理者の許可が要る場所に置いていないか |
 | 「Direct3D 11 を使用できません」と出る | グラフィックスドライバーが古くないか |
 | 同じ設定なのに違う惑星になった | パソコンやアプリの版が変わっていないか。変わると同じ結果にならないことがあります |
 | 動きが重い | 「表示設定」の「影」を切ると軽くなります。計算中は GPU を計算にも使うため、表示が重くなります |
@@ -119,7 +117,7 @@ app\build.bat
 
 - 湖が地球より広くなります。また、惑星によっては氷期の海面が下がりすぎます
 - 惑星が誕生する場面、細かい起伏、大気の厚さ、夜の明かりは、見た目のために加えたものです
-- 国の歴史の計算に使う係数の多くは、手作業で決めています
+- 国の歴史の計算に使う係数の多くは、手作業で決めています。国の寿命のばらつきは、目標の範囲を少し超えることがあります
 
 計算式、参考にした論文、地球との比較結果は [モデルの説明](docs/モデル.md) に書いています。
 
@@ -127,7 +125,7 @@ app\build.bat
 
 - [使い方](docs/使い方.md): 画面と設定の説明
 - [モデルの説明](docs/モデル.md): 計算の内容、参考にした論文、地球との比較
-- [開発の手引き](docs/開発.md): コマンドでの計算、ソースコードの構成、テスト、コマンドでの画像と動画の書き出し
+- [開発の手引き](docs/開発.md): ソースコードからのビルド、コマンドでの計算、ソースコードの構成、テスト、コマンドでの画像と動画の書き出し
 
 ## ライセンス
 
@@ -141,4 +139,7 @@ app\build.bat
 - 言葉の音: [NorthEuraLex](https://github.com/lexibank/northeuralex)（Dellert et al. 2020）、[Intercontinental Dictionary Series](https://github.com/lexibank/ids)（Key & Comrie 編）、[World Loanword Database](https://github.com/lexibank/wold)（Haspelmath & Tadmor 編）。いずれも CC BY 4.0。かなで書ける音に直して使っています
 - 地球との比較: [NOAA ETOPO](https://upwell.pfeg.noaa.gov/erddap/griddap/etopo180)（地形）、[PB2002](https://github.com/fraxen/tectonicplates)（プレートの形。Bird 2003、Hugo Ahlenius、Nordpil。ODC-BY）、[Müller et al. 2022](https://zenodo.org/records/13636799)（プレートの動きの復元。CC BY 4.0）
 - 画面: [Dear ImGui](https://github.com/ocornut/imgui)（MIT）
-- 計算: [NVIDIA Warp](https://github.com/NVIDIA/warp)
+- 計算: [NVIDIA Warp](https://github.com/NVIDIA/warp)（Apache License 2.0。NVIDIA の CUDA の部品を含みます）、[NumPy](https://numpy.org/)、[SciPy](https://scipy.org/)（BSD）、[Pillow](https://python-pillow.org/)（MIT-CMU）
+- 実行環境: [Python](https://www.python.org/)（PSF License）
+
+Releases の zip には、計算と実行環境のソフトウェアを同梱しています。それぞれの使用許諾の文の場所は、zip の `licenses\同梱物の使用許諾.txt` に書いています。

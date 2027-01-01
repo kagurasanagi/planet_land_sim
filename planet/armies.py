@@ -1,7 +1,7 @@
 """軍の位置と会戦。大きな戦争だけが、ここで1か月ずつ計算される。
 
 国の兵は、都の守り、国境の守備、遠征軍に分かれる。遠征軍は大きな戦争のあいだだけ集められ、いるマスと率いる人を持つ。
-  動く    1か月に約300km（1日10km。荷車を連れた軍の、休みを入れた平均）。地形、季節、海で遅くなる
+  動く    1か月に約300km（1日10km。荷車を連れた軍の、休みを入れた平均）。地形、季節、海で遅くなり、街道で速くなる
   食べる  都からの荷と、その土地の蓄えで養う。足りない分だけ、病気と逃亡で減る
   落とす  敵の土地を1マスずつ占領する。都は時間がかかる
   戦う    敵の軍と隣り合うと、両軍の見積もりから会戦になるかを決め、6つの段階に分けて計算する
@@ -69,7 +69,7 @@ class Armies:
         self.hosts, self.track, self.battles, self.guards = [], [], [], []      # 記録
         self.after = []                                                  # 会戦のあとに起こすこと
         self.fall_in = W.par.get("fall_in", 0.7)                            # 拠点が落ちたとき、まわりの土地が1つずつ従う割合
-        self.pace = W.par.get("siege", 1.6)                                  # 1マスを落とすのにいる兵の、大きさ
+        self.pace = W.par.get("siege", 1.9)                                  # 1マスを落とすのにいる兵の、大きさ
 
     def km(self, a, b):
         p, q = self.P3[a], self.P3[b]
@@ -271,7 +271,7 @@ class Armies:
     def way(self, h, goal, most=900):
         """今のマスから goal への道（A*）。よその国は避ける。"""
         W, side, S = self.W, self.W.wars.side[h.w], self.W.S
-        reach = 250 + 0.12 * W.y
+        reach, fast, K = 250 + 0.12 * W.y, W.roads.fast, W.K
         q, came, cost = [(0.0, h.c)], {h.c: -1}, {h.c: 0.0}
         done = set()
         while q and len(done) < most:
@@ -289,7 +289,7 @@ class Armies:
             for j, d in [(j, 0.0) for j in self.nb[c]] + [x for x in self.sea[c] if x[1] < reach]:
                 o = self.holder(j)
                 k = 1.0 if 0 <= o < S and side[o] == h.side else 1.15 if 0 <= o < S and side[o] else 3.0 if 0 <= o < S else 1.5
-                v = g + (0.6 * d + 250 if d else 125 * self.rough[j] * k)
+                v = g + (0.6 * d + 250 if d else 125 * self.rough[j] * k * fast.get(c * K + j, 1.0))
                 if v < cost.get(j, 1e18):
                     cost[j], came[j] = v, c
                     heapq.heappush(q, (v + 0.8 * self.km(j, goal), j))
@@ -388,11 +388,13 @@ class Armies:
             h.left = 0.0
             return
         v, W, side = self.speed[m], self.W, self.W.wars.side[h.w]
+        fast = W.roads.fast
         h.left = min(h.left + 300 * (1 - 0.3 * h.tired), 700)
         while h.path:
             j = h.path[0]
             d = self.km(h.c, j)
-            need = d * self.rough[j] / max(v[j], 0.2) if d < NEAR else 0.6 * d + 200
+            f = fast.get(h.c * W.K + j, 1.0)                                  # 街道では速く進み、ぬかるみや雪にも妨げられにくい
+            need = d * self.rough[j] * f / max(v[j] + (1 - f) * (1 - v[j]), 0.2) if d < NEAR else 0.6 * d + 200
             if h.left < need:
                 break
             h.left -= need
@@ -448,7 +450,7 @@ class Armies:
         side = W.wars.side[h.w]
         o = self.holder(c)
         mine = 0 <= o < W.S and side[o] == h.side
-        line = exp(-self.km(int(W.cap[s]), c) / float(W.wars.D[s])) * (1.25 if W.port_[c] else 1)
+        line = exp(-self.km(int(W.cap[s]), c) * float(W.roads.cut(s, c)) / float(W.wars.D[s])) * (1.25 if W.port_[c] else 1)
         if mine:
             line = max(line, 0.65)
         food = W.season.food

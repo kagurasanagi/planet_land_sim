@@ -35,7 +35,7 @@ struct View {
     float exag = 20, sea = 0, detail = 1, contrast = 1, clear = 0.6f, ago = 0, lights = 1, air = 1, exposure = 1, bloom = 0.08f, stars = 1, bp = 0, dataKm = 30;
     int pick = 0;
     float time = 0;
-    bool rivers = true;
+    bool rivers = true, roads = true;
     float star[3] = {1, 1, 1}, thick = 1;                                  // 恒星の色、大気の厚さの倍率
     float scatter[4] = {0.046f, 0.108f, 0.265f, 0.030f}, glow[3] = {};     // 空気の散乱（最後はもや）、大気そのものの光
     float starRadius = 0, glare = 0, spin = 0, top = 9500;                 // 恒星の見かけの半径、まぶしさ、星空の回転、標高の上限
@@ -81,6 +81,7 @@ public:
     bool setIce(Planet& p, int i);
     bool setWorld(Planet& p);
     bool setNation(Planet& p, float pos, int layer, const Story* s);      // layer: COUNTRY、FOLK（民族）、FORM（政体）、CREED（宗教）、SPHERE（主君ごと）、GARRISON（守備の兵）
+    void setRoads(const Story* st, int year);                               // その年の街道
     void setPast(const Story* st, float pos);                               // その年の人口（畑と夜の明かり）
     std::vector<int> natFocus; float natFade = NATION_FADE; bool natHeld = true;      // 目立たせる国（空なら全部）、色の移り変わりの年数、占領した土地に色を付けるか
     const std::vector<uint16_t>& unitNow() const { return unit.now; }     // 領域ごとの州（番号＋1。0=なし）
@@ -104,7 +105,7 @@ public:
     Canvas screen, film;
     WorldInfo world;
     std::vector<uint32_t> palette, rampPx;                   // 番号ごとの色、連続した値の色（512×16）
-    int patches = 0, riverCount = 0;
+    int patches = 0, riverCount = 0, roadCount = 0;
     std::string gpuName;
 
 private:
@@ -152,4 +153,5 @@ private:
     std::vector<uint16_t> pastMap; std::vector<uint8_t> pastPx; float pastAt = -1; static const int PAST = 128;
     std::shared_ptr<History> hist[2];
     std::vector<float> riverQ;
+    Com<ID3D11Buffer> roadV; const uint32_t* roadOf = nullptr; int roadAt = -1; std::vector<uint8_t> roadNow; std::vector<std::vector<float>> roadSeg;      // 街道: 読んだ記録、いまの年、区間ごとの段階と線分
 };

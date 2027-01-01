@@ -344,14 +344,15 @@ bool App::compose(const Shot& s, View& v, int w, int h, bool wait) {
             R.natFocus = focusNow(s); R.natHeld = l.held; R.natFade = l.fade;
             R.setNation(P, s.pos, s.layer, &S);
             R.setPast(&S, s.pos);
+            if (l.roads) R.setRoads(&S, year(s));
             if (s.layer == FOLK || s.layer == FORM || s.layer == CREED || s.layer == SPHERE || s.layer == GARRISON) v.layer = COUNTRY;               // 塗る色だけが違う
         }
         if (s.ch == CH_NATION || (s.ch == CH_NOW && s.layer == COUNTRY)) v.pick = sel;
         if (s.ch == CH_PEOPLE) v.bp = 62000 * (1 - s.pos);
-        if (s.ch == CH_NOW) { v.sea = l.sea; if (S.ready && !R.rl.steps) R.setNation(P, (float)S.end, COUNTRY, &S); }
+        if (s.ch == CH_NOW) { v.sea = l.sea; if (S.ready && !R.rl.steps) R.setNation(P, (float)S.end, COUNTRY, &S); if (S.ready && l.roads) R.setRoads(&S, S.end); }
     }
     v.map = l.map && s.ch != CH_BIRTH;
-    v.exag = v.birth ? l.exag * mixf(0.5f, 1, clampf((s.pos - 0.8f) / 0.18f, 0, 1)) : l.exag; v.detail = l.detail; v.contrast = l.contrast; v.clear = l.clear; v.exposure = l.exposure; v.bloom = l.bloom; v.stars = l.stars; v.lights = l.lights; v.rivers = l.rivers;
+    v.exag = v.birth ? l.exag * mixf(0.5f, 1, clampf((s.pos - 0.8f) / 0.18f, 0, 1)) : l.exag; v.detail = l.detail; v.contrast = l.contrast; v.clear = l.clear; v.exposure = l.exposure; v.bloom = l.bloom; v.stars = l.stars; v.lights = l.lights; v.rivers = l.rivers; v.roads = l.roads;
     v.air = l.air * (v.birth ? birth.air : 1); v.thick = l.thick;
     v.flags = (l.border ? F_BORDER : 0) | (l.drain ? F_DRAIN : 0) | (l.grid ? F_GRID : 0) | (l.shadow ? F_SHADOW : 0) | (l.plateLine ? F_PLATE_LINE : 0);
     if (v.birth) v.flags = F_SHADOW;

@@ -124,10 +124,10 @@ class Cause:
     def _breakaway(self, a, b, alien):
         """離反・独立の率（nations.breakup の rate）を上げたもの。a: 新しい国、b: もとの国。"""
         W, s = self.W, self.b
-        d = float(np.arccos(np.clip(W.pos[W.cap[a]] @ W.pos[s["cap"][b]], -1, 1)) * R_KM * W.rough[W.cap[a]])
+        d = float(np.arccos(np.clip(W.pos[W.cap[a]] @ W.pos[s["cap"][b]], -1, 1)) * R_KM * W.rough[W.cap[a]] * W.roads.cut(b, W.cap[a]))
         far = d / max(float(s["reach"][b]), 1)
         u = float(s["unrest"][b])
-        return pick([(far, f"都から遠い（険しさをふまえて約{round(d, -2):.0f}km。目の届くのは約{round(float(s['reach'][b]), -2):.0f}km）"), (1.5 * alien, "支配層とは別の民族の土地"), ((0.35 + 1.3 * u) / 0.7, f"国が不穏（{u * 100:.0f}）"),
+        return pick([(far, f"都から遠い（険しさと街道をふまえて約{round(d, -2):.0f}km。目の届くのは約{round(float(s['reach'][b]), -2):.0f}km）"), (1.5 * alien, "支配層とは別の民族の土地"), ((0.35 + 1.3 * u) / 0.7, f"国が不穏（{u * 100:.0f}）"),
                      self.legit(b, 2.0), (1.6 * (s["civ"][b] > 0), "内乱の最中"), (1.4 * (W.faith.odd[W.cap[a]] > 0.3), "国教と違う教えの土地")], most=3)
 
     def _離反(self, y, a, b, c, v, h):
@@ -199,7 +199,7 @@ class Cause:
     def _合同(self, y, a, b, c, v, h):
         return h or "君主の家が絶え、婚姻でつながる国の君主が継いだ"
 
-    _封土 = _連合王国 = _連邦 = _加盟 = _脱退 = _教皇 = _寄進 = _戴冠 = _不承認 = _破門 = _仲裁 = _聖戦の呼びかけ = _対立教皇 = _教皇の合一 = _併合
+    _封土 = _連合王国 = _連邦 = _加盟 = _脱退 = _教皇 = _寄進 = _戴冠 = _不承認 = _破門 = _仲裁 = _聖戦の呼びかけ = _対立教皇 = _教皇の合一 = _街道 = _併合
 
     def _同盟(self, y, a, b, c, v, h):
         return h or "同じ国をおそれていた"

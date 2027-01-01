@@ -13,7 +13,7 @@ const char* birthText(float t);
 struct Camera { float lon = 0, lat = 18, dist = 2.7f, pitch = 0, heading = 0; };      // 度。dist は惑星の半径を1とする
 struct Look {                                                // 見え方
     bool map = false, star = false, lockSun = true;          // 平面図、恒星の光で照らす、恒星を画面に対して止める
-    bool border = true, rivers = true, grid = false, shadow = true, plateLine = false, drain = false, names = true, cities = true, axis = true, marks = true, path = false;
+    bool border = true, rivers = true, roads = true, grid = false, shadow = true, plateLine = false, drain = false, names = true, cities = true, axis = true, marks = true, path = false;
     float exag = 32, detail = 1, contrast = 1, clear = 0.7f, sea = 0;
     float air = 0.7f, thick = 2.2f;
     float exposure = 1, bloom = 0.08f, stars = 1, lights = 1;

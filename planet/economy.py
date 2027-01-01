@@ -172,14 +172,14 @@ class Economy:
         D = 800 + 500 * W.wri + 700 * W.bur
         near = np.where(W.port_[cs] & W.port_[W.cap[os]], 0.45, 1.0)
         dom = W.alien
-        eff = np.exp(-W.dist[cs] * near / D[os]) * (1 - 0.3 * dom) * (W.occ[cs] < 0)
+        eff = np.exp(-W.way[cs] * near / D[os]) * (1 - 0.3 * dom) * (W.occ[cs] < 0)
         self.eff = eff
         adm = W.rulers.eff[:, 0]
         land = np.bincount(os, eff * N[cs] * surplus * h[cs] * (1 - 0.6 * self.dmg[cs]), S) * self.tau * (1 + 0.12 * adm) * (0.75 + 0.25 * W.bur) \
             * (1 - 0.2 * np.clip(self.elite - 1, 0, 2)) * np.where(W.civ > 0, 0.6, 1.0) * F_TAX[W.form] * np.where(W.con, 1.1, 1.0) * (0.65 + 0.35 * W.unions.force)
         tr = np.where(self.T[:, T["羅針盤"]], 1.6, 1.0) * np.where(self.T[:, T["貨幣"]], 1.4, 1.0) * (0.6 + 0.8 * y / W.start)
         goods = (self.res[:, 0] * 0.4 + self.res[:, 1] * 2.0 + self.res[:, 4] * 0.8 + self.res[:, 6] * 1.5)
-        trade = np.bincount(os, (0.020 * self.town * (1 + 1.0 * W.port_) + 1500 * goods)[cs] * tr[cs], S) * (0.5 + 0.5 * self.coin) * (1 + 0.5 * np.isin(W.form, (REPUBLIC, USA))) * (1 + 0.5 * W.wars.tradesum)
+        trade = np.bincount(os, (0.020 * self.town * (1 + 1.0 * W.port_) * (1 + 0.25 * W.roads.hub) + 1500 * goods)[cs] * tr[cs], S) * (0.5 + 0.5 * self.coin) * (1 + 0.5 * np.isin(W.form, (REPUBLIC, USA))) * (1 + 0.5 * W.wars.tradesum)
         mine = np.bincount(os, 9000.0 * self.res[cs, 3] * (0.4 + 0.6 * y / W.start), S)
         rev = (land + trade + mine)
         self.rev[A] = rev[A]

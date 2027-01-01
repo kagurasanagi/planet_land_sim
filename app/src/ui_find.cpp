@@ -155,11 +155,11 @@ std::wstring App::exportState(int u) {
         for (int q : S.battlesIn(w)) b += (b.empty() ? "" : "、") + std::string(S.text(S.bt_name[q])) + (S.bt_win[q] < 0 ? "（引き分け）" : (S.bt_win[q] == 0 ? S.bt_a[q] : S.bt_b[q]) == u ? "（勝ち）" : "");
         o += "| " + S.ago(S.wr_from[w]) + " | " + (S.wr_to[w] < 0 ? "続いている" : S.ago(S.wr_to[w])) + " | " + S.full(a ? S.wr_d[w] : S.wr_a[w], S.wr_from[w]) + " | " + (a ? "攻" : "守") + " | " + (S.wr_goal[w] >= 0 && S.wr_goal[w] < (int)S.goals.size() ? S.goals[S.wr_goal[w]] : "") + " | " + (v >= 20 ? "勝ち" : v <= -20 ? "負け" : "引き分けに近い") + " | " + b + " |\n";
     }
-    o += "\n## 領土、人口、財政（50年ごと）\n\n| 年 | 面積 | 人口 | 兵 | 歳入（石/年） | 国庫（石） |\n|---|---|---|---|---|---|\n";
-    std::string c = "年前,始まりからの年数,面積km2,人口,兵,歳入,歳出,国庫,正統性,不穏,異民族の割合%\n";
+    o += "\n## 領土、人口、財政（50年ごと）\n\n| 年 | 面積 | 人口 | 兵 | 歳入（石/年） | 国庫（石） | 街道 |\n|---|---|---|---|---|---|---|\n";
+    std::string c = "年前,始まりからの年数,面積km2,人口,兵,歳入,歳出,国庫,正統性,不穏,異民族の割合%,街道km\n";
     for (int k = s.a; k < s.b; k++) {
-        if ((S.sr_y[k] - S.sr_y[s.a]) % 50 == 0 || k == s.b - 1) o += "| " + S.ago(S.sr_y[k]) + " | " + kmText(S.area(k)) + " | " + manText(S.sr_pop[k] * 1000.0) + "人 | " + manText(S.sr_men[k] * 10.0) + "人 | " + manText(S.sr_rev[k] * 100.0) + " | " + (S.sr_gold[k] < 0 ? "−" : "") + manText(std::fabs(S.sr_gold[k] * 100.0)) + " |\n";
-        c += fmt("%d,%d,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%d,%d,%d\n", S.start - S.sr_y[k], S.sr_y[k], S.area(k), S.sr_pop[k] * 1000.0, S.sr_men[k] * 10.0, S.sr_rev[k] * 100.0, S.sr_out[k] * 100.0, S.sr_gold[k] * 100.0, S.sr_leg[k], S.sr_unrest[k], S.sr_foreign[k]);
+        if ((S.sr_y[k] - S.sr_y[s.a]) % 50 == 0 || k == s.b - 1) o += "| " + S.ago(S.sr_y[k]) + " | " + kmText(S.area(k)) + " | " + manText(S.sr_pop[k] * 1000.0) + "人 | " + manText(S.sr_men[k] * 10.0) + "人 | " + manText(S.sr_rev[k] * 100.0) + " | " + (S.sr_gold[k] < 0 ? "−" : "") + manText(std::fabs(S.sr_gold[k] * 100.0)) + " | " + (S.sr_road ? manText(S.sr_road[k]) + "km" : "") + " |\n";
+        c += fmt("%d,%d,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%d,%d,%d,%d\n", S.start - S.sr_y[k], S.sr_y[k], S.area(k), S.sr_pop[k] * 1000.0, S.sr_men[k] * 10.0, S.sr_rev[k] * 100.0, S.sr_out[k] * 100.0, S.sr_gold[k] * 100.0, S.sr_leg[k], S.sr_unrest[k], S.sr_foreign[k], S.sr_road ? S.sr_road[k] : 0);
     }
     o += "\n## 年表\n\n";
     std::vector<int> ev = S.eventsOf(u); std::sort(ev.begin(), ev.end());

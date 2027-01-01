@@ -41,6 +41,9 @@ public:
     const int32_t *ev_mon = nullptr, *rg_fm = nullptr, *rg_tm = nullptr, *wr_fm = nullptr, *wr_tm = nullptr, *wr_na = nullptr, *wr_nd = nullptr, *pc_fm = nullptr, *pc_tm = nullptr, *sr_area = nullptr, *rg_yomi = nullptr, *rt_yomi = nullptr;
     const uint16_t* pn_cell = nullptr; const uint8_t* pn_rate = nullptr; int pastSteps = 0, pastCells = 0;      // 50年ごとの、マスの人口（最後の年との比）
     const int32_t *rt_state = nullptr, *rt_role, *rt_from, *rt_to, *rt_birth, *rt_name, *rt_house, *rt_gen, *rt_folk, *rt_lead, *rt_att, *rt_def, *rt_cun, *rt_adm, *rt_dip, *rt_amb, *rt_loy, *rt_exit, *rt_king, *rt_prev;      // 家臣
+    const int32_t* sr_road = nullptr;                                     // 国の中の街道の長さ km
+    const uint32_t *rd_at = nullptr, *rl_at = nullptr; const uint16_t* rd_edge = nullptr; const uint8_t* rd_level = nullptr; const int16_t* rl_pos = nullptr;      // 街道: 1年ごとの変化（区間、段階 0 なし 1 荒れた道 2 街道）と、区間ごとの点の並び
+    int roads = 0, roadYears = 0;                                         // 区間の数、変化の記録の年数
     const int32_t *hs_war = nullptr, *hs_state, *hs_side, *hs_from, *hs_to, *ar_t = nullptr, *ar_host, *ar_cell, *ar_men, *ar_mode, *ar_gen, *ar_king;      // 軍と、その動き
     const int32_t *bt_war = nullptr, *bt_t, *bt_cell, *bt_name, *bt_kind, *bt_sky, *bt_land, *bt_a, *bt_b, *bt_na, *bt_nb, *bt_la, *bt_lb, *bt_ga, *bt_gb, *bt_ka, *bt_kb, *bt_win, *bt_da, *bt_db, *bt_turn, *bt_ca, *bt_cb, *bt_oa, *bt_ob, *bt_calm;      // 会戦
     const int32_t* bt_step[16] = {};                                      // 段階ごとの、両軍の残りの兵（%）。攻めた側、受けた側の順に8段階。-1 = その前に終わった

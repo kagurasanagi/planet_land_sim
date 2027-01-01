@@ -1,7 +1,7 @@
 """国家の歴史だけを、計算ずみの地形の上で計算し直して、目標の範囲と比べる。
 
   uv run python tools/nations.py out/ソラネ 5 9 21                    # 調整用の種。種ごとに別のプロセスで同時に計算する
-  uv run python tools/nations.py out/モカ星 25 26 27 --save out/判定   # 判定。記録を残す
+  uv run python tools/nations.py out/モカ星 31 32 33 --save out/判定   # 判定。記録を残す
   uv run python tools/nations.py out/ソラネ 5 --years 1500 --time      # 途中まで。どこに時間がかかったかも出す
 
 人の広がりから言語の区域までは1度だけ計算し、フォルダーの nations_in.pkl に置く（消せば作り直す）。目標の範囲は docs/モデル.md の「国家の歴史の較正」。
