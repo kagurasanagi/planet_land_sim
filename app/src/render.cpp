@@ -6,6 +6,8 @@
 #include "sh_terrain_ps.h"
 #include "sh_terrain_rvs.h"
 #include "sh_terrain_rps.h"
+#include "sh_piece_pvs.h"
+#include "sh_piece_pps.h"
 #include "sh_sky_sky.h"
 #include "sh_post_full.h"
 #include "sh_post_down.h"
@@ -54,8 +56,8 @@ bool Renderer::init(HWND hwnd, int w, int h, std::string& err) {
 #define VS(v, b) dev->CreateVertexShader(b, sizeof b, nullptr, &v)
 #define PS(v, b) dev->CreatePixelShader(b, sizeof b, nullptr, &v)
 #define CS(v, b) dev->CreateComputeShader(b, sizeof b, nullptr, &v)
-    VS(vsT, sh_terrain_vs); VS(vsR, sh_terrain_rvs); VS(vsF, sh_post_full);
-    PS(psT, sh_terrain_ps); PS(psR, sh_terrain_rps); PS(psSky, sh_sky_sky); PS(psDown, sh_post_down); PS(psUp, sh_post_up); PS(psTone, sh_post_tone);
+    VS(vsT, sh_terrain_vs); VS(vsR, sh_terrain_rvs); VS(vsP, sh_piece_pvs); VS(vsF, sh_post_full);
+    PS(psT, sh_terrain_ps); PS(psR, sh_terrain_rps); PS(psP, sh_piece_pps); PS(psSky, sh_sky_sky); PS(psDown, sh_post_down); PS(psUp, sh_post_up); PS(psTone, sh_post_tone);
     CS(csCells, sh_compute_cells); CS(csCoarse, sh_compute_coarse); CS(csCompose, sh_compute_compose); CS(csBlend, sh_compute_blend); CS(csSlope, sh_compute_slope); CS(csYoung, sh_compute_young);
     D3D11_INPUT_ELEMENT_DESC a[] = {{"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
                                     {"PATCH", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 0, D3D11_INPUT_PER_INSTANCE_DATA, 1},
@@ -67,6 +69,11 @@ bool Renderer::init(HWND hwnd, int w, int h, std::string& err) {
                                     {"TB", 0, DXGI_FORMAT_R8G8B8A8_SNORM, 0, 32, D3D11_INPUT_PER_INSTANCE_DATA, 1},
                                     {"CC", 0, DXGI_FORMAT_R32G32_FLOAT, 1, 0, D3D11_INPUT_PER_INSTANCE_DATA, 0x7fffffff}};
     dev->CreateInputLayout(r, 5, sh_terrain_rvs, sizeof sh_terrain_rvs, &ilR);
+
+    D3D11_INPUT_ELEMENT_DESC s3[] = {{"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
+                                     {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0},
+                                     {"COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 24, D3D11_INPUT_PER_VERTEX_DATA, 0}};
+    dev->CreateInputLayout(s3, 3, sh_piece_pvs, sizeof sh_piece_pvs, &ilP);
 
     D3D11_BUFFER_DESC bd{};
     bd.Usage = D3D11_USAGE_DYNAMIC; bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
@@ -851,6 +858,22 @@ void Renderer::draw(View& v, Canvas& c) {
         strokes(rivV.Get(), (UINT)k * 6);
     }
     if (roadV && roadCount && v.roads && (v.chapter == CH_NATION || (v.chapter == CH_NOW && v.sea == 0)) && mapLayer && !(v.flags & F_DRAIN)) strokes(roadV.Get(), (UINT)roadCount);
+    for (int lay = 0; lay < 2; lay++) {                                      // 軍の影と道、そのあとに駒
+        auto& from = lay ? v.solid : v.veil;
+        if (from.empty()) continue;
+        Com<ID3D11Buffer> b;
+        D3D11_BUFFER_DESC d{(UINT)(from.size() * sizeof(Solid)), D3D11_USAGE_IMMUTABLE, D3D11_BIND_VERTEX_BUFFER};
+        D3D11_SUBRESOURCE_DATA sd{from.data()};
+        if (FAILED(dev->CreateBuffer(&d, &sd, &b))) continue;
+        UINT st = sizeof(Solid), of = 0;
+        ctx->OMSetDepthStencilState(lay ? dsOn.Get() : dsRead.Get(), 0);
+        ctx->OMSetBlendState(lay ? nullptr : blAlpha.Get(), nullptr, ~0u);
+        ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        ctx->IASetInputLayout(ilP.Get());
+        ctx->IASetVertexBuffers(0, 1, b.GetAddressOf(), &st, &of);
+        ctx->VSSetShader(vsP.Get(), nullptr, 0); ctx->PSSetShader(psP.Get(), nullptr, 0);
+        ctx->Draw((UINT)from.size(), 0);
+    }
     // 仕上げ
     ctx->OMSetRenderTargets(0, nullptr, nullptr);
     ctx->ResolveSubresource(resolved.t.Get(), 0, msaa.t.Get(), 0, DXGI_FORMAT_R16G16B16A16_FLOAT);

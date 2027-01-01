@@ -25,7 +25,7 @@ endif()
 find_program(FXC fxc PATHS "C:/Program Files (x86)/Windows Kits/10/bin/${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}/x64" "C:/Program Files (x86)/Windows Kits/10/bin/10.0.19041.0/x64" REQUIRED)
 set(SH ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 file(MAKE_DIRECTORY ${SH})
-foreach(s terrain:vs:vs terrain:ps:ps terrain:rvs:vs terrain:rps:ps sky:sky:ps post:full:vs post:down:ps post:up:ps post:tone:ps
+foreach(s terrain:vs:vs terrain:ps:ps terrain:rvs:vs terrain:rps:ps piece:pvs:vs piece:pps:ps sky:sky:ps post:full:vs post:down:ps post:up:ps post:tone:ps
           compute:cells:cs compute:coarse:cs compute:compose:cs compute:blend:cs compute:slope:cs compute:young:cs)
   string(REPLACE ":" ";" p ${s})
   list(GET p 0 f)
@@ -38,7 +38,7 @@ foreach(s terrain:vs:vs terrain:ps:ps terrain:rvs:vs terrain:rps:ps sky:sky:ps p
 endforeach()
 
 set(IM third_party/imgui)
-add_executable(planet WIN32 src/main.cpp src/app.cpp src/ui.cpp src/birth.cpp src/render.cpp src/movie.cpp src/scene.cpp src/planet.cpp src/engine.cpp src/story.cpp src/ui_story.cpp src/ui_war.cpp src/ui_find.cpp src/util.cpp ${SHADERS} ${CMAKE_CURRENT_BINARY_DIR}/version.rc
+add_executable(planet WIN32 src/main.cpp src/app.cpp src/ui.cpp src/birth.cpp src/render.cpp src/movie.cpp src/scene.cpp src/planet.cpp src/engine.cpp src/story.cpp src/ui_story.cpp src/ui_war.cpp src/pieces.cpp src/ui_find.cpp src/util.cpp ${SHADERS} ${CMAKE_CURRENT_BINARY_DIR}/version.rc
   ${IM}/imgui.cpp ${IM}/imgui_draw.cpp ${IM}/imgui_tables.cpp ${IM}/imgui_widgets.cpp ${IM}/imgui_impl_win32.cpp ${IM}/imgui_impl_dx11.cpp)
 target_include_directories(planet PRIVATE src ${IM} ${SH})
 target_compile_options(planet PRIVATE /utf-8 /W3 /wd4244 /wd4267 /wd4305 /wd4838)

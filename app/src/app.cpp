@@ -67,7 +67,7 @@ void App::closePlanet() {
     for (float& p : pos) p = 0;
     playing = follow = false;
     look.sea = 0;
-    hot.clear(); battle = war = warStop = -1; battleAt = 0; hasSpot = false; compare.clear(); cast.clear(); liveHosts.clear(); liveT = -1; liveFrom = nullptr;
+    hot.clear(); battle = war = warStop = -1; battleAt = 0; hasSpot = false; compare.clear(); cast.clear(); liveHosts.clear(); tagSide.clear(); pieces.clear(); liveT = -1; liveFrom = nullptr;
 }
 bool App::open(const std::wstring& path) {
     closePlanet();
@@ -310,7 +310,7 @@ float App::crest(V3 d, const Shot& s) {
     around(d, 0.03f, [&](V3 q, float a) { h = std::fmax(h, ground(q, s) - 1.5f * std::fmax(a - 0.002f, 0)); });
     return h;
 }
-bool App::compose(const Shot& s, View& v, int w, int h, bool wait) {
+bool App::compose(const Shot& s, View& v, int w, int h, bool wait, float k) {
     const Look& l = s.look;
     v = View();
     v.chapter = s.ch; v.layer = s.layer; v.time = s.time;
@@ -395,6 +395,7 @@ bool App::compose(const Shot& s, View& v, int w, int h, bool wait) {
     if (star) { v.starRadius = 0.00465f * l.starSize; v.glare = l.glare; }
     v.sun = v.map ? normalize({-1, 1, 1.0f}) : star ? v.geoSun : normalize(v.up * 0.30f - v.right * 0.35f - v.fwd);
     if (!star && !v.map) v.geoSun = normalize(v.up - v.right);                       // 起伏に当てる光の向き（terrain.hlsl）
+    muster(s, v, h, k);
     return ok;
 }
 
@@ -642,7 +643,7 @@ void App::overlay(ImDrawList* d, const Shot& s, const View& v, int w, int h, flo
         }
     }
     // 国家変遷の、起きたばかりの出来事の印。地名がよけられるように、場所を先に決める
-    taken.clear(); icons.clear();
+    taken.clear(); icons.clear(); blocks.clear();
     std::vector<std::pair<ImVec2, int>> news;
     if (s.ch == CH_NATION && S.ready && l.marks && war < 0) {
         const int y = year(s), stop = (int)(std::upper_bound(S.ev_y, S.ev_y + S.events, y) - S.ev_y);
@@ -695,8 +696,10 @@ void App::overlay(ImDrawList* d, const Shot& s, const View& v, int w, int h, flo
             if (b.kind == 2) fs = clampf(px * 0.13f, 13 * k, 30 * k);
             ImFont* f = b.kind == 2 || (b.pri >= 10 && b.kind != 4) ? bold : font;
             ImVec2 z = f->CalcTextSizeA(fs, FLT_MAX, 0, text);
+            if (b.kind == 3 && std::any_of(blocks.begin(), blocks.end(), [&](const Box& o) { return q.x > o.a && q.x < o.c && q.y > o.b && q.y < o.e; })) continue;      // 軍の駒の下の町
             if (b.kind != 3 && px < z.x * (b.kind == 2 ? 0.75f : b.kind == 4 ? 0.7f : 1.0f)) continue;
             ImVec2 p{q.x - z.x / 2, q.y - z.y / 2};
+            if (b.kind != 2 && b.kind != 3 && std::any_of(blocks.begin(), blocks.end(), [&](const Box& o) { return p.x < o.c && p.x + z.x > o.a && p.y < o.e && p.y + z.y > o.b; })) continue;      // 駒に重なる川や湿原の名
             // ほかの札と重ならない所を、もとの場所に近い順に探す。印も、よけられるならよける
             const ImVec2 mid = p, near_[4] = {b.kind == 3 ? ImVec2{q.x + 6 * k, mid.y} : mid, b.kind == 3 ? ImVec2{q.x - 6 * k - z.x, mid.y} : ImVec2{mid.x, mid.y - z.y}, b.kind == 3 ? ImVec2{mid.x, q.y - 6 * k - z.y} : ImVec2{mid.x, mid.y + z.y}, b.kind == 3 ? ImVec2{mid.x, q.y + 6 * k} : mid};
             const float gx = (b.kind == 2 ? 7 : 4) * k, gy = (b.kind == 2 ? 4 : 2) * k; const int most = b.kind == 2 ? 3 : b.kind == 3 ? 4 : 1;
@@ -852,7 +855,7 @@ void App::stepMovie(float ms) {
         s.look.names = s.look.names && plan.names; s.look.marks = s.look.marks && plan.text;
         if (s.look.star && !s.look.lockSun) s.look.sunLon -= 360 * t / std::fmax(s.look.spinSec, 1);
         View v;
-        compose(s, v, plan.w, plan.h, true);
+        compose(s, v, plan.w, plan.h, true, plan.h / 1080.0f * 1.35f);
         R.draw(v, R.film);
         ImDrawList d(ImGui::GetDrawListSharedData());
         d._ResetForNewFrame();

@@ -617,7 +617,7 @@ void App::ui() {
         CreateDirectoryW(outDir.c_str(), nullptr);
         View v; Shot s = now(); int w = (int)S.x * 2, h = (int)S.y * 2;
         while (w > 7680) w /= 2, h /= 2;
-        R.prepare(R.film, w, h, true); compose(s, v, w, h, true); R.draw(v, R.film);
+        R.prepare(R.film, w, h, true); compose(s, v, w, h, true, K * w / S.x); R.draw(v, R.film);
         bool ok = R.capture(R.film, p); R.film = Canvas();
         say(ok ? "保存: " + narrow(p) : "保存に失敗しました", 6);
         if (ok) reveal(p);
@@ -656,7 +656,7 @@ void App::ui() {
         SameLine(0, 4 * K); if (Button("+10年")) seek((int)pos[ch] + 10);
         PopItemFlag();
         SameLine(0, 16 * K); Checkbox("イベント", &look.marks);
-        if (this->S.hosts) { SameLine(0, 10 * K); Checkbox("軍", &look.army); tip("大きな戦争（両国が約12万km²以上、大きいほうが約37万km²以上）の軍と会戦。枠の赤は攻めた側、青は守った側。凸の先は、進む方向か、近くの敵のほうを向く"); }
+        if (this->S.hosts) { SameLine(0, 10 * K); Checkbox("軍", &look.army); tip("大きな戦争（両国が約12万km²以上、大きいほうが約37万km²以上）の軍と会戦。台の赤は攻めた側、青は守った側。駒の先は、進む方向か、近くの敵のほうを向く。大きさは、兵3千、1万、3万、10万人を境に5段階"); }
         if (this->S.heldRows) { SameLine(0, 10 * K); Checkbox("占領", &look.held); tip("戦争の途中で占領されている土地を、占領した国の色に寄せる"); }
         SameLine(0, 10 * K); Checkbox("選択国を強調", &look.focus); tip("選んだ国だけを目立たせ、ほかの国の色を薄くする");
         SameLine(0, 10 * K); if (pill("検索", finding)) finding = !finding;

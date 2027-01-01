@@ -89,7 +89,7 @@ public:
     std::string title();
     Shot now();
     void regions(const Shot& s);
-    bool compose(const Shot& s, View& v, int w, int h, bool wait);           // 図の用意をして、描き方を決める
+    bool compose(const Shot& s, View& v, int w, int h, bool wait, float k);           // 図の用意をして、描き方を決める
     void overlay(ImDrawList* d, const Shot& s, const View& v, int w, int h, float k, bool movie);     // 地名や文字
     void date(ImDrawList* d, const Shot& s, float x, float y, float k);                              // 動画に入れる年代
     float nationYear(float pos);                             // 国家変遷の年代（年前）
@@ -152,6 +152,9 @@ public:
 
 private:
     void buildLabels(); void dateLabels();
+    struct Piece { int i, a, mode; bool own; V3 d; float up, r, men; };                 // 軍の駒: 軍の番号、記録の行、場所、高さ、画面での半径
+    std::vector<Piece> pieces; std::vector<Box> blocks; std::map<int, int> tagSide;                                 // blocks: 画面で駒のある所
+    void muster(const Shot& s, View& v, int h, float k);                                // 駒を並べて、形を作る（pieces.cpp）
     std::vector<int> liveHosts; int liveT = -1; const int32_t* liveFrom = nullptr;      // この月にいる軍
     std::vector<Label> live; int liveYear = -1, liveLayer = -1; std::map<int, V3> livePos;      // 年ごとに変わる札（国、民族、都）
     void grab(bool flush);
