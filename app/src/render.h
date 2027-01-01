@@ -90,6 +90,8 @@ public:
     std::vector<int> natFocus; float natFade = NATION_FADE; bool natHeld = true;      // 目立たせる国（空なら全部）、色の移り変わりの年数、占領した土地に色を付けるか
     struct March { int cell, state; float k; std::vector<int> foes; };      // 軍がいる、または通ったばかりのマス。k: 色の濃さ。foes: 敵の国（その土地だけを塗る）
     std::vector<March> natMarch;
+    struct Front { std::vector<int> side[2]; std::vector<V3> hot; };        // 戦争の両側の国（0 攻めた側、1 守った側）と、いま軍のいる所
+    std::vector<Front> natFront;                                            // 前線を引く戦争。31個まで
     const std::vector<uint16_t>& unitNow() const { return unit.now; }     // 領域ごとの州（番号＋1。0=なし）
     const std::vector<uint16_t>& heldBy() const { return held; }          // 領域ごとの、占領している国（0=なし）
     int garrison(int c) const { return c >= 0 && c < (int)guard.size() ? guard[c] * 10 : 0; }      // 守備の兵の人数
@@ -149,7 +151,7 @@ private:
     std::vector<uint32_t> tabNear;
     int tabN = 0, tabCN = 0;
     std::vector<uint16_t> natOwn, natWas, natNow; std::vector<float> natWhen; std::vector<uint32_t> natPx; int natStep = -1, natLayer = -1; float natPos = -1;      // natNow: その月の持ち主
-    std::vector<int> natSeen; float natFadeSeen = 0; bool natHeldSeen = true, natMarched = false;      // 前に natPx を作ったときの条件
+    std::vector<int> natSeen; float natFadeSeen = 0; bool natHeldSeen = true, natMarched = false; std::vector<std::vector<uint16_t>> natNb;      // 前に natPx を作ったときの条件
     std::vector<uint16_t> held, guard; int heldRow = 0, guardStep = -1;
     struct Drift {                                                        // 5年ごとの変化の記録から、ある年のようすを作る
         std::vector<uint16_t> now, was; std::vector<int> when; int step = -1;

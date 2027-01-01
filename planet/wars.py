@@ -744,8 +744,8 @@ class Wars:
         own, occ = W.own, W.occ
         c, a, d, w = np.array(now).T
         h = np.where(occ[c] >= 0, occ[c], own[c])
-        k = (h == d) & (self.war[a, d] == w) & (own[c] >= 0) & (own[c] < W.S)
-        c, a, w = c[k], a[k], w[k]
+        k = (h == d) & (self.war[a, d] > 0) & (own[c] >= 0) & (own[c] < W.S)
+        c, a = c[k], a[k]
         if not len(c):
             return
         o = own[c]

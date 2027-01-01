@@ -1,6 +1,6 @@
-"""軍が通ってよい土地。"""
+"""軍が通ってよい土地と、退き方。"""
 import numpy as np
-from planet.armies import MARCH, Armies
+from planet.armies import MARCH, RETREAT, Armies
 from test_roads import world
 
 
@@ -32,3 +32,29 @@ def test_armies_stay_out_of_other_countries(monkeypatch):
     for y in range(301):
         W.step(y)
     assert count["move"] > 200 and count["foe"] > 50 and count["home"] > 50, count
+
+
+def test_beaten_armies_do_not_slip_through(monkeypatch):
+    """都で負けた軍は城壁の中に残る。退く軍は、敵の軍のいるマスに入らない。"""
+    W, _ = world(3)
+    count = dict(walls=0, retreat=0)
+    march, back = Armies.march, Armies.back
+
+    def marched(self, h, foes, m):
+        before, mode, full = h.c, h.mode, {f.c for f in foes}
+        march(self, h, foes, m)
+        if mode == RETREAT and h.c != before:
+            count["retreat"] += 1
+            assert h.c not in full, "退く軍が、敵の軍のいるマスに入った"
+
+    def backed(self, h, far):
+        at, home = h.c, h.c == self.W.cap[h.s] and self.W.occ[h.c] < 0
+        back(self, h, far)
+        if home:
+            count["walls"] += 1
+            assert h.c == at and not h.path, "囲まれた都から抜け出した"
+    monkeypatch.setattr(Armies, "march", marched)
+    monkeypatch.setattr(Armies, "back", backed)
+    for y in range(301):
+        W.step(y)
+    assert count["walls"] > 10 and count["retreat"] > 20, count

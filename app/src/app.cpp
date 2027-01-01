@@ -702,11 +702,11 @@ void App::overlay(ImDrawList* d, const Shot& s, const View& v, int w, int h, flo
             ImVec2 p{q.x - z.x / 2, q.y - z.y / 2};
             if (b.kind != 2 && b.kind != 3 && std::any_of(blocks.begin(), blocks.end(), [&](const Box& o) { return p.x < o.c && p.x + z.x > o.a && p.y < o.e && p.y + z.y > o.b; })) continue;      // 駒に重なる川や湿原の名
             // ほかの札と重ならない所を、もとの場所に近い順に探す。印も、よけられるならよける
-            const ImVec2 mid = p, near_[4] = {b.kind == 3 ? ImVec2{q.x + 6 * k, mid.y} : mid, b.kind == 3 ? ImVec2{q.x - 6 * k - z.x, mid.y} : ImVec2{mid.x, mid.y - z.y}, b.kind == 3 ? ImVec2{mid.x, q.y - 6 * k - z.y} : ImVec2{mid.x, mid.y + z.y}, b.kind == 3 ? ImVec2{mid.x, q.y + 6 * k} : mid};
-            const float gx = (b.kind == 2 ? 7 : 4) * k, gy = (b.kind == 2 ? 4 : 2) * k; const int most = b.kind == 2 ? 3 : b.kind == 3 ? 4 : 1;
+            const ImVec2 mid = p, near_[4] = {b.kind == 3 ? ImVec2{q.x + 6 * k, mid.y} : mid, b.kind == 3 ? ImVec2{q.x - 6 * k - z.x, mid.y} : ImVec2{mid.x, mid.y - z.y}, b.kind == 3 ? ImVec2{mid.x, q.y - 6 * k - z.y} : ImVec2{mid.x, mid.y + z.y}, b.kind == 3 ? ImVec2{mid.x, q.y + 6 * k} : ImVec2{mid.x, mid.y - z.y * 2.4f}};
+            const float gx = (b.kind == 2 ? 7 : 4) * k, gy = (b.kind == 2 ? 4 : 2) * k; const int most = b.kind == 2 || b.kind == 3 ? 4 : 1;
             auto box = [&](ImVec2 o) { return Box{o.x - gx, o.y - gy, o.x + z.x + gx, o.y + z.y + gy}; };
-            int at = -1;
-            for (int soft = 1; soft >= 0 && at < 0; soft--) for (int j = 0; j < most && at < 0; j++) if (roomFor(box(near_[j]), soft > 0)) at = j;
+            int at = -1; bool over = false;
+            for (int soft = 1; soft >= 0 && at < 0; soft--) for (int j = 0; j < most && at < 0; j++) if (roomFor(box(near_[j]), soft > 0)) at = j, over = !soft;
             if (at < 0) continue;
             p = near_[at]; taken.push_back(box(p)); count++;
             if (b.kind == 3) {
@@ -715,7 +715,7 @@ void App::overlay(ImDrawList* d, const Shot& s, const View& v, int w, int h, flo
                 d->AddCircleFilled(q, (cap ? 4.2f : 3) * k, IM_COL32(10, 14, 22, al * 220 / 255)); d->AddCircleFilled(q, (cap ? 3 : 2) * k, cap ? IM_COL32(255, 214, 110, al) : IM_COL32(255, 255, 255, al));
             }
             ImU32 c = b.kind == 1 ? IM_COL32(176, 220, 255, 255) : b.kind == 0 ? IM_COL32(250, 244, 226, 255) : IM_COL32(255, 255, 255, 255);
-            outlined(d, f, fs, p, (c & 0xffffff) | (ImU32)(255 * nameInk) << 24, text);
+            outlined(d, f, fs, p, (c & 0xffffff) | (ImU32)(255 * nameInk * (over && b.kind == 2 && war >= 0 ? 0.35f : 1)) << 24, text);      // 戦争を見ているあいだ、軍の駒に重なる国名は薄くする
         }
     }
     // 国家変遷: 選んだ国の関係、起きたばかりの出来事

@@ -218,7 +218,7 @@ void wars::capture(State& w, int64_t m) {
     now.swap(w.wars_soon[m]);
     std::erase_if(now, [&](const Take& t) {
         int64_t h = w.occ[t.cell] >= 0 ? w.occ[t.cell] : w.own[t.cell];
-        return h != t.from || w.wars_war[t.by * S + t.from] != t.war || !w.is_state(w.own[t.cell]);
+        return h != t.from || w.wars_war[t.by * S + t.from] == 0 || !w.is_state(w.own[t.cell]);
     });
     if (now.empty()) return;
     Ints c;

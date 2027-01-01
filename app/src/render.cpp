@@ -515,9 +515,16 @@ bool Renderer::setNation(Planet& p, float pos, int layer, const Story* st) {
         if (a.count("mon") && a["mon"].n == a["cell"].n && a["mon"].bytes.size() >= a["mon"].n) { auto m = a["mon"].as<uint8_t>(); rl.mon.assign(m, m + a["mon"].n); } else rl.mon.clear();
         pastAt = -1; pastMap.clear();
         rl.steps = steps; rl.cells = cells; natStep = folk.step = creed.step = unit.step = guardStep = -1; natPos = -1; held.clear(); heldRow = 0;
+        natNb.assign(cells, {});                                                 // となり合う領域。粗い控えの画素どうしを比べる
+        auto join = [&](int p, int q) { if (!p || !q || p == q || p > cells || q > cells) return; for (auto [x, y] : {std::pair{p, q}, {q, p}}) { auto& v = natNb[x - 1]; if (std::find(v.begin(), v.end(), (uint16_t)(y - 1)) == v.end()) v.push_back((uint16_t)(y - 1)); } };
+        const int N = rl.mapN;
+        for (int f = 0; f < 6; f++) for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) {
+            const int p = rl.map[((size_t)f * N + y) * N + x]; if (!p) continue;
+            for (auto [i, j] : {std::pair{1, 0}, {0, 1}}) join(p, x + i < N && y + j < N ? rl.map[((size_t)f * N + y + j) * N + x + i] : rl.map[world.at(cubeDir(f, (x + i + 0.5f) / N, (y + j + 0.5f) / N), N)]);
+        }
     }
-    if (pos == natPos && layer == natLayer && natMarch.empty() && !natMarched && natFocus == natSeen && natFade == natFadeSeen && natHeld == natHeldSeen) return true;
-    natMarched = !natMarch.empty();
+    if (pos == natPos && layer == natLayer && natMarch.empty() && natFront.empty() && !natMarched && natFocus == natSeen && natFade == natFadeSeen && natHeld == natHeldSeen) return true;
+    natMarched = !natMarch.empty() || !natFront.empty();
     natSeen = natFocus; natFadeSeen = natFade; natHeldSeen = natHeld;
     int to = std::min(std::max((int)pos, 0), rl.steps - 1);
     if (natStep < 0 || to < natStep) { natOwn.assign(rl.cells, 0); natWas = natOwn; natWhen.assign(rl.cells, -1000); natStep = -1; }
@@ -570,6 +577,23 @@ bool Renderer::setNation(Planet& p, float pos, int layer, const Story* st) {
             if (std::find(m.foes.begin(), m.foes.end(), lord) != m.foes.end()) trod[m.cell] = {(uint16_t)m.state, m.k};
         }
     }
+    // ---- 前線 ---- 戦う両側の土地が接する所。値は、強さ（2ビット。2 = 軍の近く）、側（1ビット）、戦争の番号（5ビット）
+    std::vector<uint8_t> front;
+    if (natHeld && layer == COUNTRY && !natFront.empty()) {
+        front.assign(rl.cells, 0);
+        std::vector<uint8_t> side(rl.rgb.size()); std::vector<char> in(rl.cells);
+        for (size_t w = 0; w < natFront.size() && w < 31; w++) {
+            std::fill(side.begin(), side.end(), (uint8_t)0);
+            for (int i : {0, 1}) for (int u : natFront[w].side[i]) if (u > 0 && u < (int)side.size()) side[u] = (uint8_t)(i + 1);
+            for (int c = 0; c < rl.cells; c++) { const int u = !trod.empty() && trod[c].first && trod[c].second > 0.5f ? trod[c].first : held[c] ? held[c] : natNow[c]; in[c] = u < (int)side.size() ? side[u] : 0; }
+            for (int c = 0; c < rl.cells; c++) if (in[c]) {
+                bool met = false; for (int q : natNb[c]) met |= in[q] && in[q] != in[c];
+                if (!met) continue;
+                bool hot = false; if (st && c < (int)st->spot.size()) for (const V3& p : natFront[w].hot) hot |= length(p - st->spot[c]) < 0.05f;      // 約320km
+                if (hot || !front[c]) front[c] = (uint8_t)((hot ? 2 : 1) << 6 | (in[c] - 1) << 5 | w);
+            }
+        }
+    }
     std::vector<char> lit;
     if (!natFocus.empty()) { lit.assign(rl.rgb.size(), 0); for (int u : natFocus) if (u > 0 && u < (int)lit.size()) lit[u] = 1; }
     for (int c = 0; c < rl.cells; c++) {
@@ -595,6 +619,7 @@ bool Renderer::setNation(Planet& p, float pos, int layer, const Story* st) {
             }
             q[0] = a | w << 16; q[1] = now | (uint32_t)(b * 255) << 24; q[2] = was;
         }
+        if (!front.empty()) q[2] = (q[2] & 0xffffff) | (uint32_t)front[c] << 24;
         const int un = unit.now[c];
         q[3] = natNow[c] | (un && st && un <= st->units && st->un_state[un - 1] == natNow[c] ? (uint32_t)un << 16 : 0);      // 州の境も引く
     }

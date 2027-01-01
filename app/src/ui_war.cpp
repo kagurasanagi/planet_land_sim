@@ -29,7 +29,7 @@ void App::drawArmies(ImDrawList* d, const Shot& s, const View& v, int w, int h, 
     auto mark = [&](int b) {
         ImVec2 q;
         if (!at(S.bt_cell[b]) || !see(S.spot[S.bt_cell[b]], q)) return;
-        const bool on = b == battle; const float old = now - S.bt_t[b], r = (on ? 13 : 10) * k, al = war >= 0 || on ? 1 : clampf(1.2f - old / 12, 0.3f, 1);
+        const bool on = b == battle; const float old = now - S.bt_t[b], r = (on ? 13 : 10) * k, al = on ? 1 : clampf(1.2f - old / 12, war >= 0 ? 0.45f : 0.3f, 1);
         for (const Piece& m : pieces) { float x, y; if (!project(m.d, m.up, x, y)) continue; const float far_ = (m.r + r) * 0.95f; if (std::hypot(x - q.x, y - q.y) < far_) { q = {x - far_ * 0.8f, y + far_ * 0.6f}; break; } }      // 軍の駒に重なるときは、左下へずらす
         // 勝った国の色で塗り、勝った側（赤 攻めた側、青 守った側）の色で囲む。引き分けは灰色
         const int won = S.bt_win[b] < 0 ? 0 : S.bt_win[b] ? S.bt_b[b] : S.bt_a[b]; const int A = (int)(255 * al);
@@ -38,7 +38,7 @@ void App::drawArmies(ImDrawList* d, const Shot& s, const View& v, int w, int h, 
         ImVec2 z = font->CalcTextSizeA(r * 1.35f, FLT_MAX, 0, "⚔");
         text(d, font, r * 1.35f, {q.x - z.x / 2, q.y - z.y / 2}, c, "⚔");
         hot.push_back({q.x, q.y, r + 4 * k, b}); icons.push_back({q.x - r, q.y - r, q.x + r, q.y + r});
-        if (dist < 1.3f || on || war >= 0) { std::string t = S.text(S.bt_name[b]); t += won ? "\n" + S.full(won, S.bt_t[b] / 12) + "の" + S.battleGrade(b, S.bt_win[b]) : "\n引き分け"; float fs = 13 * k; const ImVec2 tz = font->CalcTextSizeA(fs, FLT_MAX, 0, t.c_str()); ImVec2 p; bool ok = false;
+        if (on || (old < 6 && (dist < 1.3f || war >= 0))) { std::string t = S.text(S.bt_name[b]); t += won ? "\n" + S.full(won, S.bt_t[b] / 12) + "の" + S.battleGrade(b, S.bt_win[b]) : "\n引き分け"; float fs = 13 * k; const ImVec2 tz = font->CalcTextSizeA(fs, FLT_MAX, 0, t.c_str()); ImVec2 p; bool ok = false;
             for (ImVec2 o : {ImVec2{q.x + r + 4 * k, q.y - tz.y / 2}, {q.x - r - 4 * k - tz.x, q.y - tz.y / 2}, {q.x - tz.x / 2, q.y + r + 3 * k}, {q.x - tz.x / 2, q.y - r - 3 * k - tz.y}, {q.x - tz.x / 2, q.y + r + 28 * k}, {q.x - tz.x / 2, q.y - r - 28 * k - tz.y}, {q.x + r + 30 * k, q.y + 24 * k}, {q.x + r + 30 * k, q.y - 24 * k - tz.y}, {q.x - tz.x / 2, q.y + r + 52 * k}, {q.x - tz.x / 2, q.y - r - 52 * k - tz.y}}) if (!ok && room(o, tz)) { p = o; ok = true; }
             if (ok) text(d, font, fs, p, IM_COL32(255, 232, 170, (int)(255 * al)), t); }
     };
@@ -220,6 +220,7 @@ void App::warWindow() {
             std::string t; for (int u : sidesOf(w, s)) t += (t.empty() ? "" : "、") + S.full(u, y0);
             TextColored(ColorConvertU32ToFloat4(s == 1 ? RED : BLUE), "%s", s == 1 ? "攻めた側" : "守った側"); SameLine(84 * K); TextUnformatted(fold(t, GetContentRegionAvail().x).c_str());
         }
+        if (!S.hostsIn(w).empty()) { PushStyleColor(ImGuiCol_Text, SUB); TextUnformatted("地図の矢印は軍が進む予定の向き、赤と青の帯は前線"); PopStyleColor(); }
         // 勝ち負け。その月までの会戦の勝ち数と占領した土地、終わっていれば結果
         const int T = S.months ? std::min((int)((pos[CH_NATION] + 1e-3f) * 12), t1) : t1; int won[3] = {}, land[3] = {};
         for (int q : S.battlesIn(w)) if (S.bt_t[q] <= T) won[S.bt_win[q] < 0 ? 0 : S.sideIn(w, S.bt_win[q] ? S.bt_b[q] : S.bt_a[q])]++;

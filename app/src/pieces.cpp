@@ -94,10 +94,18 @@ void App::gather(const Shot& s) {
 
 // 軍の通った敵の土地は、占領が終わる前でも、その軍の国の色にする。離れると、3か月でもとの色に戻る
 void App::tread(const Shot& s) {
-    R.natMarch.clear();
+    R.natMarch.clear(); R.natFront.clear();
     if (!S.ready || !S.hosts || !s.look.held) return;
     gather(s);
     const float now = (s.pos + 1e-3f) * 12; const int T = month(s);
+    std::map<int, int> slot;                                                  // 戦争 → 前線の番号
+    for (int i : liveHosts) {
+        const int w = S.hs_war[i]; if (w < 0 || (war >= 0 && w != war)) continue;
+        const auto [at, fresh] = slot.emplace(w, (int)R.natFront.size());
+        if (fresh) { R.natFront.push_back({}); for (int k : {0, 1}) R.natFront.back().side[k] = sidesOf(w, k + 1); }
+        const Story::Span r = S.track(i); int j = r.a; while (j + 1 < r.b && S.ar_t[S.trackRow(j + 1)] <= T) j++;
+        if (j < r.b) if (const int c = S.ar_cell[S.trackRow(j)]; c >= 0 && c < (int)S.spot.size()) R.natFront[at->second].hot.push_back(S.spot[c]);
+    }
     for (int i : liveHosts) {
         const int w = S.hs_war[i]; if (w < 0 || (war >= 0 && w != war)) continue;
         std::vector<int> foes{S.hs_side[i] == 1 ? S.wr_d[w] : S.wr_a[w]};
@@ -130,6 +138,7 @@ int App::fought(const Piece& m, int T) const {
 void App::muster(const Shot& s, View& v, int h, float k) {
     pieces.clear(); fates.clear();
     if (s.ch != CH_NATION || !S.ready || !S.hosts || !s.look.army) return;
+    if (playing && !filming && speed * last(CH_NATION) / span(CH_NATION) > 6) return;      // 1秒に6年より速いときは、駒と矢印を出さない。数コマちらつくだけになるため。前線と色は残る
     const float now = (s.pos + 1e-3f) * 12; const int T = month(s);
     gather(s);
     const float dist = v.map ? v.eye.z : s.cam.dist, ray = 2 * std::tan(v.fov / 2) / h, far_ = mixf(1, 0.55f, ease((dist - 0.6f) / 1.6f));
@@ -174,6 +183,13 @@ void App::muster(const Shot& s, View& v, int h, float k) {
     }
 
     units.erase(std::remove_if(units.begin(), units.end(), [&](const Unit& m) { return !v.map && dot(m.p, v.eye - m.p) <= 0; }), units.end());      // 惑星の裏側
+    for (size_t a = 0; a < units.size(); a++) for (size_t b = a + 1; b < units.size();) {      // 同じ国の軍が同じ所にいるときは、1つの駒にまとめる
+        Unit &p = units[a], &q = units[b];
+        if (S.hs_war[p.i] != S.hs_war[q.i] || S.hs_state[p.i] != S.hs_state[q.i] || p.here != q.here || p.dest != q.dest || (p.mode == 6) != (q.mode == 6)) { b++; continue; }
+        const float men = p.men + q.men, z = std::fmax(p.z, q.z) * bigness(men) / bigness(std::fmax(p.men, q.men));
+        if (q.men > p.men) std::swap(p, q);
+        p.men = men; p.z = z; units.erase(units.begin() + b);
+    }
     // ---- 包囲と籠城 ---- 城にこもる軍は駒を出さず、囲む軍は、町のまわりに並ぶ何個もの駒にする。会戦のあった月だけは、両軍を1つずつ出す
     struct Camp { int cell, war, lead = -1, since, fight = -1; std::vector<int> out, in; float z = 0, men = 0, shut = 0, open = 1, size = 0; uint32_t lord = 0; };
     std::vector<Camp> camps;
@@ -295,13 +311,48 @@ void App::muster(const Shot& s, View& v, int h, float k) {
         const uint32_t flag = S.hs_side[m.i] == 1 ? 0xff3a46e0 : 0xffe08a30, grey = 0xff74706c; const bool dull = m.mode == 4 || m.mode == 5;      // 冬営と休養は、くすんだ色
         const uint32_t body = dull ? blend(tint(S.hs_state[m.i]), grey, 0.55f) : blend(tint(S.hs_state[m.i]), 0xffffffff, 0.06f);
 
+        // ---- 進む予定の矢印 ---- つぎに長くとどまる所（包囲、会戦、守り）までの道に、先の広がる帯を引く。まだ動きださない軍の矢印は、3か月前から薄く出す
+        if (m.camp < 0 && (m.own || dist < 1.6f)) {
+            auto when = [&](int e) { return S.ar_t[S.trackRow(e)]; }; auto kind = [&](int e) { return S.ar_mode[S.trackRow(e)]; };
+            const bool flee = m.mode == 6; const int here = m.road.at[m.j - m.r.a]; int end = m.j, at_ = m.j, was_ = m.j, starts = -1; float span_ = 0;
+            for (int e = m.j + 1; e < m.r.b; e++) {
+                if (kind(e) == 8 || (kind(e) == 6) != flee) break;
+                if (cell(e) == cell(at_)) { if (end != m.j && when(e) - when(at_) >= 4) break; continue; }
+                if (end != m.j) { if (when(e) - when(at_) >= 4) break; const V3 a = S.spot[cell(at_)] - S.spot[cell(was_)], b = S.spot[cell(e)] - S.spot[cell(at_)]; if (dot(normalize(a), normalize(b)) < -0.6f) break; }
+                else starts = when(e);
+                span_ += length(S.spot[cell(e)] - S.spot[cell(at_)]); if (end != m.j && span_ > 0.16f) break;      // 約1000km先まで
+                was_ = at_; end = at_ = e; if (kind(e) == 3) break;
+            }
+            const float al = starts < 0 ? 0 : clampf(1 - (starts - 1 - now) / 3, 0, 1) * (flee ? 0.55f : 1); const int to = m.road.at[end - m.r.a];
+            if (al > 0.02f && to > here) {
+                std::vector<V3> c; for (int e = here; e < to; e++) { const float x0 = e == here ? m.x : 0; const int n = std::max(2, (int)std::ceil(length(m.road.p[e + 1] - m.road.p[e]) * (1 - x0) / 0.004f)); for (int x = 0; x < n; x++) c.push_back(m.road.point(e, x0 + (1 - x0) * x / n)); }
+                c.push_back(m.road.p[to]);
+                std::vector<float> run(c.size(), 0); for (size_t e = 1; e < c.size(); e++) run[e] = run[e - 1] + length(c[e] - c[e - 1]);
+                const float px = pixel(Spot(m.p, v).o), all = run.back(), skip = std::fmin(m.z * px * 0.7f, all * 0.4f);      // 駒の下は引かない
+                const float half = std::fmin(m.z * px * (flee ? 0.24f : 0.44f), (all - skip) * 0.22f), head = half * 3.4f;
+                auto spotAt = [&](float q) { size_t e = 1; while (e + 1 < c.size() && run[e] < q) e++; const float l = std::fmax(run[e] - run[e - 1], 1e-9f); return normalize(c[e - 1] + (c[e] - c[e - 1]) * clampf((q - run[e - 1]) / l, 0, 1)); };
+                struct Rib { V3 o, w; float up; }; std::vector<Rib> rib; std::vector<float> wide;
+                const int n = std::max(6, (int)std::ceil((all - skip - head) / 0.004f));
+                auto add = [&](float q, float wd) { const Spot sp(spotAt(q), v); const V3 a = Spot(spotAt(std::fmax(q - half, 0)), v).o, b = Spot(spotAt(std::fmin(q + half, all)), v).o; rib.push_back({sp.o, normalize(cross(normalize(b - a), sp.u)), bedOf(*this, s, spotAt(q))}); wide.push_back(wd); };
+                for (int e = 0; e <= n; e++) add(mixf(skip, all - head, (float)e / n), half * mixf(0.45f, 1, (float)e / n));
+                add(all - head, half * 2.7f); for (int e = 1; e <= 4; e++) add(all - head * (1 - e / 4.0f), half * 2.7f * (1 - e / 4.0f));
+                const uint32_t ink2 = flee ? 0x9a9690 : S.hs_side[m.i] == 1 ? 0x2430ff : 0xff8c1c;
+                if (all > half * 2) for (int lay = 0; lay < 2; lay++) for (size_t e = 0; e + 1 < rib.size(); e++) {
+                    if (e == (size_t)n) continue;                             // 帯と先の三角の継ぎ目
+                    const V3 a = rib[e].o, b = rib[e + 1].o; if ((v.map && std::fabs(a.x - b.x) > PI) || (!v.map && (dot(a, v.eye - a) < 0 || dot(b, v.eye - b) < 0))) continue;
+                    auto lift = [&](size_t i, float sg) { const V3 o = rib[i].o; const float q1 = ray * length(v.eye - o), edge = lay ? 0 : 2.2f * k * q1; const V3 p = o + (v.map ? V3{0, 0, 1} : o) * (rib[i].up + q1 * 2) + rib[i].w * (sg * (wide[i] + edge)); return p + normalize(v.eye - p) * (q1 * (5.0f + lay)); };
+                    veil.quad(lift(e, -1), lift(e, 1), lift(e + 1, 1), lift(e + 1, -1), {0, 0, 0}, (lay ? ink2 : 0x120a08) | (uint32_t)((lay ? 235 : 190) * al) << 24);
+                }
+            }
+        }
+
         // ---- 進んだ道 ----
-        if (m.own || dist < 1.2f) {
-            int from = m.r.a; while (from < m.j && war < 0 && S.ar_t[S.trackRow(from)] < T - 24) from++;
+        if (war >= 0) {
+            int from = m.r.a; while (from < m.j && S.ar_t[S.trackRow(from)] < T - 12) from++;
             const int here = m.road.at[m.j - m.r.a];
-            std::vector<V3> fine; std::vector<float> ink;                      // ink: 道の濃さ。半年より前の道は、2年かけて薄くする
+            std::vector<V3> fine; std::vector<float> ink;                      // ink: 道の濃さ。1年かけて消える
             std::vector<int> when(m.road.p.size(), T); for (int e = m.r.b - 1; e >= m.r.a; e--) when[m.road.at[e - m.r.a]] = S.ar_t[S.trackRow(e)];
-            auto inkAt = [&](float t) { return mixf(1, 0.16f, clampf((now - t - 6) / 24, 0, 1)); };
+            auto inkAt = [&](float t) { return 0.55f * (1 - clampf((now - t - 2) / 10, 0, 1)); };
             for (int e = m.road.at[from - m.r.a]; e < here + (m.x > 0); e++) { const float end = e < here ? 1 : m.x; const int n = std::max(1, (int)std::ceil(length(m.road.p[e + 1] - m.road.p[e]) * end / 0.005f)); for (int x = 0; x < n; x++) { fine.push_back(m.road.point(e, end * x / n)); ink.push_back(inkAt(mixf(when[e], when[e + 1], end * x / n))); } }
             fine.push_back(m.p); ink.push_back(ink.empty() ? 1 : inkAt(now));
             const V3 off = d - m.p; const float soft = std::fmax(length(off) * 3, 0.01f); float gone = 0;      // 重ならないようにずらした駒へ、道の終わりのほうを少しずつ寄せる

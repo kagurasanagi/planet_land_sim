@@ -207,6 +207,9 @@ float4 nationTint(float3 d) {
     uint4 o = Own[Nation.Load(cubeTexel(d, P2.z))];
     return lerp(o.x >> 16 ? float4(unpack(o.z), 1) : 0, o.x & 0xffff ? float4(unpack(o.y), 1) : 0, (o.y >> 24) / 255.0);
 }
+// 前線: 強さ、側、戦争の番号（render.cpp の front）
+uint frontAt(float3 d) { return Own[Nation.Load(cubeTexel(d, P2.z))].z >> 24; }
+bool against(uint a, uint b) { return b && ((a ^ b) & 63) == 32; }      // 同じ戦争の、敵の側
 // 実際の地表に重ねる色。境に近いほど濃くする
 float3 nationColor(float3 ground, float3 d, float3 e, float3 n, float foot, uint me) {
     float4 t = nationTint(d);
@@ -453,6 +456,19 @@ float4 ps(VO i, bool front : SV_IsFrontFace) : SV_Target {
             }
             col = lerp(col, pick ? lin(255, 246, 214) : layer == L_LANG ? col * 0.45 : lin(46, 26, 34), saturate(b * (pick ? 3.2 : 2.2)) * (1 - seaK) * (layer == L_LANG ? 0.7 : pick ? 0.95 : 0.85));
         }
+    }
+    // 前線。攻めた側の土地には赤、守った側の土地には青の帯を、境にそって引く。軍の近くでは太い
+    uint fr = CHAPTER == 3 ? frontAt(d) : 0;
+    [branch] if (fr) {
+        bool hot = fr >> 6 > 1;
+        float w = clamp(px * (hot ? 7.5 : 3.5), 0.5 * PI / 2 / P2.z, hot ? 0.011 : 0.006), s0 = 0, s1 = 0;
+        [unroll] for (int i = 0; i < 12; i++) {
+            float2 o; sincos(i * TAU / 12 + 0.13, o.x, o.y); float3 v = E * o.x + N * o.y;
+            s0 += against(fr, frontAt(normalize(d + v * w * 0.35))); s1 += against(fr, frontAt(normalize(d + v * w)));
+        }
+        float3 c = fr & 32 ? lin(48, 132, 255) : lin(255, 62, 44);
+        col = lerp(col, c, smoothstep(0, 0.22, s1 / 12) * (1 - seaK) * (hot ? 0.96 : 0.75));
+        col = lerp(col, lin(20, 12, 16), smoothstep(0.12, 0.42, s0 / 12) * (1 - seaK) * 0.9);
     }
     if (FLAG(F_PLATE_LINE) || layer == L_PLATE) {
         uint ch = world ? 3 : 0, me = id[ch];
