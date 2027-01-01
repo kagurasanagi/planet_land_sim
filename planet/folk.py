@@ -41,8 +41,27 @@ class Folk:
         c = W.cell.astype(np.int32)
         self.log = [(0, c, self.dom.copy(), self.wast.copy(), np.zeros(K, np.float32), np.zeros(K, np.float32))]     # 年, マス, 民族, 言語, 移住で入れ替わった割合, 文字の度合い
         self.rep = np.zeros(K, np.float32)                                    # 最後に多数派が替わってから、移住で入れ替わった割合
-        self.dry = None
         self.group = np.arange(K) % 5
+        self.grass()
+
+    def grass(self):
+        """草原のつながりと、そこから農耕地への道のり。歴史のあいだ変わらない。"""
+        W = self.W
+        c = np.flatnonzero(W.steppe)
+        i, k = np.nonzero(W.nb[c] >= 0)
+        a, b = c[i], W.nb[c][i, k]
+        q = W.steppe[b]
+        _, comp = connected_components(coo_matrix((np.ones(q.sum()), (a[q], b[q])), shape=(W.K, W.K)), directed=False)
+        u, n = np.unique(comp[c], return_counts=True)
+        self.belts = []
+        for l in u[n >= 60]:
+            p = c[comp[c] == l]
+            for _ in range(max(1, round(len(p) / 350))):
+                self.belts.append(p)
+        i, k = np.nonzero(W.nb >= 0)
+        j = W.nb[i, k]
+        self.rim = np.unique(j[W.steppe[i] & W.ok[j]])                     # 草原に接する農耕地
+        self.gmap = coo_matrix((0.5 * (W.walk[i] + W.walk[j]) * 120, (i, j)), shape=(W.K, W.K)).tocsr()
 
     def _roots(self):
         p = np.asarray(self.par_)
@@ -280,23 +299,6 @@ class Folk:
     def riders(self, y):
         """草原の民の大移動。乾いた時期に、まとまって農耕地へ攻め込む。"""
         W, g = self.W, self.rng
-        if self.dry is None:
-            c = np.flatnonzero(W.steppe)
-            i, k = np.nonzero(W.nb[c] >= 0)
-            a, b = c[i], W.nb[c][i, k]
-            q = W.steppe[b]
-            _, comp = connected_components(coo_matrix((np.ones(q.sum()), (a[q], b[q])), shape=(W.K, W.K)), directed=False)
-            u, n = np.unique(comp[c], return_counts=True)
-            self.belts = []
-            for l in u[n >= 60]:
-                p = c[comp[c] == l]
-                for _ in range(max(1, round(len(p) / 350))):
-                    self.belts.append(p)
-            self.dry = 0
-            i, k = np.nonzero(W.nb >= 0)
-            j = W.nb[i, k]
-            self.rim = np.unique(j[W.steppe[i] & W.ok[j]])                     # 草原に接する農耕地
-            self.gmap = coo_matrix((0.5 * (W.walk[i] + W.walk[j]) * 120, (i, j)), shape=(W.K, W.K)).tocsr()
         if W.start - y > 4000 or not self.belts:
             return
         o = np.unique(W.own[self.rim])
@@ -316,12 +318,12 @@ class Folk:
             sc = np.where(np.isfinite(d) & W.ok & (W.own >= 0), N * np.exp(-d / 1500) / (1 + guard / 15) * np.exp(-0.8 * W.def_), 0)
             if sc.max() <= 0:
                 continue
-            k = np.argsort(-sc)[:40]
+            k = np.argsort(-sc, kind="stable")[:40]
             t = int(g.choice(k, p=sc[k] / sc[k].sum()))
             n = int(np.clip(H / (0.25 * np.median(N[k])), 4, 24))
             near = np.flatnonzero((np.linalg.norm(W.pos - W.pos[t], axis=1) < 0.16) & W.ok & (W.own >= 0))
             dd = np.linalg.norm(W.pos[near] - W.pos[t], axis=1) * W.rough[near]
-            c = near[np.argsort(dd)][:n]
+            c = near[np.argsort(dd, kind="stable")][:n]
             self.rider[e] = True
             self.ident[e] = max(self.ident[e], 0.7)
             hit = np.unique(W.own[c][(W.own[c] >= 0) & (W.own[c] < W.S)])

@@ -15,6 +15,7 @@ import re
 
 from .forms import ELECTED, PAPAL, THEO
 from .names import AVOID, FAMOUS
+from .wars import PACT
 
 # 漢字、読み、位置（f=前、b=後ろ、*=両方）
 SEI = [x.split(":") for x in """信:のぶ:* 長:なが:* 政:まさ:* 宗:むね:* 勝:かつ:* 義:よし:f 景:かげ:* 隆:たか:* 元:もと:* 晴:はる:* 輝:てる:* 氏:うじ:* 家:いえ:* 康:やす:* 忠:ただ:* 秀:ひで:* 吉:よし:* 利:とし:* 直:なお:*
@@ -130,7 +131,7 @@ class Samurai:
         where = {int(c): k for k, c in enumerate(st.cell)}
         lords = {}
         for kind, a, b, t0, t1 in st.wars.pacts:
-            if st_kind(kind) in LORD:
+            if PACT[kind] in LORD:
                 lords.setdefault(a, []).append((t0, t1, b))                   # a が b に従う
         row = [None] * len(R.reign)
         man = [None] * len(P)                                                # (名字, 読み, 諱, 読み, 字)
@@ -194,8 +195,3 @@ class Samurai:
         """主君の諱から、もらう1字。前に置ける字だけ。"""
         x = [c for c in row[up][4] if c[2] != "b"]
         return x[g.integers(len(x))] if x else None
-
-
-def st_kind(k):
-    from .wars import PACT
-    return k if isinstance(k, str) else PACT[k]

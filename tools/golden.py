@@ -2,23 +2,27 @@
 
   uv run python tools/golden.py                  # out/golden に全部作る。続けて native/build/core_test.exe で比べる
   uv run python tools/golden.py rng graph        # 一部だけ
-  uv run python tools/golden.py roads way --world out/ソラネ --seed 5 --years 1500     # 計算ずみの世界の上で取る（遅い）
+  uv run python tools/golden.py roads.year wars.month                                  # 国の歴史の関数。「部品.関数」の名前を書く（国そのものの関数は nations.関数）
+  uv run python tools/golden.py roads.year way --world out/ソラネ --seed 5 --years 1500  # 計算ずみの世界の上で取る（遅い）
 
-見本は native/test/gold.cpp が読む。中身は、名前、型、形、値の並び。
+国の歴史の関数の見本は、入る前の状態の全部（planet/state.py の pack）と引数、出た後に変わった項目、戻り値、ほかの組の関数を呼んだ記録。どの関数でも取れる。
+C++ の側は native/test/test_nations.cpp のように Part を1行書くと、core_test 部品.関数 で比べられる。ファイルの中身は、名前、型、形、値の並び。
 """
 from __future__ import annotations
 
 import argparse
+import inspect
+import re
 import struct
 import sys
 import time
-from operator import attrgetter
 from pathlib import Path
 
 import numpy as np
 
 ROOT = Path(__file__).parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
+from planet.state import TABLES, lengths, pack, rng as state  # noqa: E402
 
 
 def save(p: Path, **arrays):
@@ -31,13 +35,6 @@ def save(p: Path, **arrays):
         b += [s(k), s(a.dtype.str[1:]), struct.pack(f"<q{a.ndim}q", a.ndim, *a.shape), struct.pack("<q", len(raw)), raw]
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_bytes(b"".join(b))
-
-
-def state(g):
-    """乱数の状態。Rng::save と同じ並び。"""
-    s, m = g.bit_generator.state, (1 << 64) - 1
-    v, i = s["state"]["state"], s["state"]["inc"]
-    return np.array([v >> 64, v & m, i >> 64, i & m, s["has_uint32"], s["uinteger"]], np.uint64)
 
 
 # ---- 部品 ------------------------------------------------------------------
@@ -96,43 +93,174 @@ def graph(out, **_):
         save(out / f"graph_{k}.gold", a=e[:, 0], b=e[:, 1], w=w, **{"from": s.astype(np.int64)}, d=d, up=np.where(up < 0, -1, up).astype(np.int32), parts=np.array([c]), label=label.astype(np.int32))
 
 
+def num(out, **_):
+    """numpy の計算と、Python の set の並び。番号は native/test/test_parts.cpp の test_num とそろえる。"""
+    from planet.exact import dot3, waves
+    g, d = np.random.default_rng(5), {}
+    for t in (np.float32, np.float64):
+        k, x = t.__name__[5:], g.normal(0, 3, 4001).astype(t)
+        a = np.abs(x)
+        d |= {f"x{k}": x, f"exp{k}": np.exp(x), f"log{k}": np.log(a), f"sqrt{k}": np.sqrt(a), f"tanh{k}": np.tanh(x), f"sin{k}": np.sin(x), f"cos{k}": np.cos(x), f"acos{k}": np.arccos(np.clip(x, -1, 1))}
+        d |= {f"pow{k}_{i}": a ** p for i, p in enumerate((0.5, 2, 0.6, 0.7, 1.5, 1.6))}
+        d[f"some{k}"] = np.array([f(x[:n]) for n in (1, 2, 3, 7, 8, 9, 40, 127, 128, 129, 1000, 4001) for f in (np.sum, np.mean, np.median)])
+        d[f"sort{k}"] = np.argsort(np.round(x), kind="stable")
+    d["rint"] = np.round(np.arange(-20, 20) / 4)
+    for n in (4, 5, 6, 7, 2810):
+        d[f"B{n}"], d[f"v{n}"] = g.normal(size=(n, 24)), g.normal(size=24).astype(np.float32)
+        d[f"waves{n}"] = waves(d[f"B{n}"], d[f"v{n}"])
+    p = g.normal(size=(200, 3))
+    d["pos"] = p / np.linalg.norm(p, axis=1)[:, None]
+    d["dot"] = dot3(d["pos"][:, None], d["pos"]).ravel()
+    sets = [g.integers(0, hi, n).tolist() for n in (1, 3, 5, 9, 20, 60, 300, 3000) for hi in (8, 40, 768, 100000) for _ in range(6)]
+    d["set_in"], d["set_out"] = (np.array([x for v in q for x in (len(v), *v)]) for q in (sets, [list(set(v)) for v in sets]))
+    save(out / "num_0.gold", **d)
+
+
 # ---- 国の歴史 -----------------------------------------------------------------
-def snap(W, head):
-    from planet.native import core
-    return {head + p: get(W).copy() for p, (_, _, _, get) in core(W).fields.items()}
+SEATS = 256                                                                  # 小さな世界での、国の席の数。見本を小さくするため（同時にある国は多くて20あまり）
+WAY = "nb pos rough SI SJ SD EI own occ alive y roads.q roads.eid roads.gain".split()
 
 
-def sizes(W):
-    return np.array([W.K, W.S, len(W.EI), len(W.SI)])
+# 国の歴史の部品の組。組の外の関数を呼んだところは、見本に記録を残し、C++ ではその記録を代わりに使う（native/src/outside.h）
+GROUP = {m: g for g, ms in dict(N="nations", A="armies", B="wars", C="economy folk faith season roads", D="rulers court unions church cause").items() for m in ms.split()}
 
 
-def nations(out, parts, world="", seed=3, years=600, every=50):
-    """歴史を計算しながら、街道の1年と、軍の道探しの見本を取る。"""
+class Say:
+    """引数や戻り値を、数の並びと文の並びにしたもの。一覧は長さを先に書き、None は NaN。"""
+    def __init__(self, *v):
+        self.num, self.text = [], []
+        for x in v:
+            self.put(x)
+
+    def put(self, v):
+        if v is None:
+            self.num.append(float("nan"))
+        elif isinstance(v, str):
+            self.text.append(v)
+        elif isinstance(v, np.ndarray) and v.ndim == 0 or np.isscalar(v):
+            self.num.append(float(v))
+        elif isinstance(v, dict):
+            self.num.append(float(len(v)))
+            for k, x in v.items():
+                self.put(k)
+                self.put(x)
+        else:
+            v = list(v)
+            self.num.append(float(len(v)))
+            for x in v:
+                self.put(x)
+
+    def arrays(self, name):
+        return {name: np.array(self.num, float), name + ".t": np.frombuffer("".join(t + "\0" for t in self.text).encode(), np.uint8)}
+
+
+def returned(v):
+    return Say() if v is None else Say(*v) if isinstance(v, tuple) and isinstance(v[0], str) else Say(v)
+
+
+def changed(old, new):
+    """変わった項目。行の一覧や辞書は、いくつかの配列に分かれているので、1つでも変われば全部を入れる。"""
+    table = lambda k: next((t for t in TABLES if k.startswith(t + ".")), k)
+    k = {k for k, v in new.items() if k not in old or old[k].dtype != v.dtype or old[k].shape != v.shape or old[k].tobytes() != v.tobytes()}
+    whole = {table(x) for x in k}
+    return {x: v for x, v in new.items() if table(x) in whole} | {x: np.zeros(0) for x in old.keys() - new.keys()}
+
+
+class Watch:
+    """「部品.関数」を、見本を取るものに差しかえる。back で元に戻す。"""
+
+    def __init__(self, W, names, save_as, due):
+        self.W, self.undo, self.now, self.clock = W, [], None, {n: [0.0, 0, 0] for n in names}      # clock: 時間、呼ばれた回数、取った見本の数
+        cross = re.findall(r'outside\((?:w|const_cast<State&>\(w\)), "([\w.]+)"', (ROOT / "native" / "src" / "stub.cpp").read_text(encoding="utf8"))
+        for n in dict.fromkeys([*cross, *names]):
+            part, _, f = n.rpartition(".")
+            of = type(W if part == "nations" else getattr(W, dict(economy="eco").get(part, part)))
+            self.undo.append((of, f, getattr(of, f)))
+            setattr(of, f, self.wrap(n, getattr(of, f), n in cross, n in names, save_as, due))
+
+    def args(self, real, me, a, kw):
+        b = inspect.signature(real).bind(me, *a, **kw)
+        b.apply_defaults()
+        return Say(*(x for k, v in list(b.arguments.items())[1:] for x in (v if b.signature.parameters[k].kind == inspect.Parameter.VAR_POSITIONAL else [v])))
+
+    def wrap(self, name, real, cross, take, save_as, due):
+        W, group = self.W, GROUP[name.split(".")[0]]
+
+        def call(me, *a, **kw):
+            now = self.now
+            if now is not None:
+                if not cross or now["busy"] or now["group"] == group:
+                    return real(me, *a, **kw)
+                now["busy"] = True                                           # 組の外の関数。中で呼ばれるものは、まとめて1つの記録にする
+                old, said = pack(W, now["since"]), self.args(real, me, a, kw)
+                r = real(me, *a, **kw)
+                head = f"call/{now['count']:04d}/"
+                now["calls"] |= {head + "name": np.frombuffer(name.encode(), np.uint8), **said.arrays(head + "args"), **returned(r).arrays(head + "ret")}
+                now["calls"] |= {head + "at/" + k: v for k, v in old.items() if k.endswith("rng")}
+                now["calls"] |= {head + "set/" + k: v for k, v in changed(old, pack(W, now["since"])).items()}
+                now["count"] += 1
+                now["busy"] = False
+                return r
+            if not take or not due(name):
+                t = time.perf_counter()
+                r = real(me, *a, **kw)
+                if take:
+                    self.clock[name][0] += time.perf_counter() - t
+                    self.clock[name][1] += 1
+                return r
+            since = lengths(W)
+            self.now = dict(group=group, since=since, calls={}, count=0, busy=False)
+            try:
+                old, said = pack(W, since), self.args(real, me, a, kw)
+                r = real(me, *a, **kw)
+                out, calls = changed(old, pack(W, since)), self.now["calls"]
+            finally:
+                self.now = None
+            save(save_as(name, self.clock[name][2]), **said.arrays("args"), **returned(r).arrays("ret"), **{"in/" + k: v for k, v in old.items()}, **{"out/" + k: v for k, v in out.items()}, **calls)
+            self.clock[name][2] += 1
+            return r
+        return call
+
+    def back(self):
+        for of, f, real in reversed(self.undo):
+            setattr(of, f, real)
+        for n, (t, k, m) in self.clock.items():
+            print(f"  {n}: 見本 {m}、Python の時間は平均 {t / max(k, 1) * 1e3:.3f} ミリ秒（{k}回）")
+
+
+def nations(out, parts, world="", seed=3, years=600, every=50, most=24, first=0):
+    """歴史を計算しながら、関数の見本を取る。every 年ごとに2つの年で、1つの関数につき1年に2回まで。めったに呼ばれない関数（数年に1度より少ないもの）は、呼ばれるたびに、most 回まで取る。first 年より前は取らない。"""
     from planet.armies import Armies
-    from planet.roads import Roads
+    from planet.nations import Nations
     if world:
         sys.path.insert(0, str(ROOT / "tools"))
         from nations import load, prepare
-        from planet.nations import Nations
         L, d = load(prepare(Path(world)))
         W = Nations(L, d["farm"], d["E"], d["X"], d["tree"], seed, d["res"])
     else:
         import test_people as T
-        real = T.toy
+        real, seats = T.toy, Nations.S
 
         def uneven(*a):
             """土地の険しさをばらつかせる。平らで対称な世界だと、同じ長さの道が2本できて、どちらを選ぶかが計算の順番で変わる。"""
             L, g = real(*a)
             L.walk = 1 + 3 * np.random.default_rng(seed).random(L.m.n)
             return L, g
-        T.toy = uneven
+        T.toy, Nations.S = uneven, SEATS
         W, _ = T.world(seed)
-        T.toy = real
-    tag, K = (Path(world).name if world else "toy") + f"{seed}", W.K
-    nums = lambda: {"num/y": np.array([float(W.y)]), "num/roads.gain": np.array([W.roads.gain]), "num/roads.share": np.array([W.roads.share]), "sizes": sizes(W)}
-    job = lambda R: np.array([[s, *w] for s, w in sorted(R.work.items())], float).reshape(-1, 5)
-    year, way = Roads.year, Armies.way
-    asks, clock = [], dict(roads=0.0, way=0.0, ways=0)
+        T.toy, Nations.S = real, seats
+        W.S = SEATS
+    tag = (Path(world).name if world else "toy") + f"{seed}"
+    way, asks, count = Armies.way, [], {}
+
+    def due(name):
+        if W.y < first:
+            return False
+        calls, got = watch.clock[name][1:]
+        if W.y % every not in (1, every // 2):
+            return calls + got < (W.y - first) / 4 and got < most
+        count[name, W.y] = count.get((name, W.y), 0) + 1
+        return count[name, W.y] <= 2
 
     def put_way():
         """同じ地図の上で探した道を、1つの見本にまとめる。"""
@@ -141,51 +269,33 @@ def nations(out, parts, world="", seed=3, years=600, every=50):
         asks.clear()
 
     def get_way(self, h, goal, most=900):
-        t = time.perf_counter()
         p = way(self, h, goal, most)
-        clock["way"] += time.perf_counter() - t
-        clock["ways"] += 1
         if W.y % every in (every - 1, every // 2):
             now = (W.own.tobytes(), W.occ.tobytes())
-            if not asks or asks[-1]["now"] != now:                       # 占領などで地図が変わるたびに、組を分ける
+            if not asks or asks[-1]["now"] != now:                           # 占領などで地図が変わるたびに、組を分ける
                 if len(asks) >= 5:
                     return p
-                asks.append(dict(now=now, side=[], ask=[], path=[], **{"in": {**{k: v for k, v in snap(W, "in/").items() if k[3:] in ("nb", "pos", "rough", "SI", "SJ", "SD", "own", "occ", "roads.q", "roads.eid")}, **nums()}}))
+                d = pack(W, lengths(W))
+                asks.append({"now": now, "side": [], "ask": [], "path": [], "in": {"in/" + k: d[k] for k in WAY}})
             a = asks[-1]
             a["side"].append(W.wars.side[h.w].copy())
             a["ask"].append((h.side, h.c, goal, len(p)))
             a["path"] += p
         return p
 
-    def get_year(self, y):
-        take = y % every in (0, 3, every // 2)
-        if take:
-            d = {**snap(W, "in/"), **nums(), "in/rng": state(self.rng), "in/work": job(self)}
-            old = {p: d["in/" + p] for p in (x[3:] for x in d if x.startswith("in/") and x[3:] not in ("rng", "work"))}
-            n, m, opened = len(self.log), len(self.stat), []
-            real = self.opened
-            self.opened = lambda s, c, y, km, n, why: (opened.append([s, c, km, n, why]), real(s, c, y, km, n, why))
-        t = time.perf_counter()
-        year(self, y)
-        clock["roads"] += time.perf_counter() - t
-        if take:
-            del self.opened
-            new = {k: v for k, v in snap(W, "out/").items()}
-            log = [np.stack([np.full(len(e), t), e, v], 1) for t, e, v in self.log[n:]]
-            save(out / f"roads_{tag}_{y:04d}.gold", **d, **{k: v for k, v in new.items() if k[4:].startswith("roads.") or not np.array_equal(v, old[k[4:]])}, **{"out/rng": state(self.rng), "out/work": job(self)},
-                 **{"out/log": np.concatenate([np.zeros((0, 3), np.int64), *log]), "out/stat": np.array(self.stat[m:], float).reshape(-1, 5), "out/open": np.array(opened, float).reshape(-1, 5)})
-
-    if "roads" in parts:
-        Roads.year = get_year
+    watch = Watch(W, [n for n in parts if "." in n], lambda n, k: out / f"{n}_{tag}_{W.y:04d}_{k:03d}.gold", due)
     if "way" in parts:
         Armies.way = get_way
     try:
         for y in range(years + 1):
             W.step(y)
             put_way()
+            if "state" in parts and y in (years // 10, years // 2, years):
+                save(out / f"state_{tag}_{y:04d}.gold", **{"in/" + k: v for k, v in pack(W).items()})
     finally:
-        Roads.year, Armies.way = year, way
-    print(f"{tag}: マス {K}、{years}年。Python の時間: 街道 {clock['roads'] / (years + 1) * 1e3:.2f} ミリ秒/年、道探し {clock['way'] / max(clock['ways'], 1) * 1e3:.3f} ミリ秒/回（{clock['ways']}回）")
+        Armies.way = way
+        print(f"{tag}: マス {W.K}、{years}年")
+        watch.back()
 
 
 # ---- GPU ---------------------------------------------------------------------
@@ -250,16 +360,18 @@ def main():
     p.add_argument("--seed", type=int, default=3)
     p.add_argument("--years", type=int, default=600)
     p.add_argument("--every", type=int, default=50)
+    p.add_argument("--most", type=int, default=24, help="めったに呼ばれない関数の、見本の数の上限")
+    p.add_argument("--first", type=int, default=0, help="この年より前は、見本を取らない")
     p.add_argument("--f", type=int, default=64, help="GPU の見本の、格子の細かさ")
     a = p.parse_args()
-    parts = a.parts or ["rng", "graph", "roads", "way", "gpu"]
-    for k, f in dict(rng=rng, graph=graph).items():
+    parts = a.parts or ["rng", "graph", "num", "state", "roads.year", "way", "gpu"]
+    for k, f in dict(rng=rng, graph=graph, num=num).items():
         if k in parts:
             f(a.out)
     if "gpu" in parts:
         gpu(a.out, a.f)
-    if {"roads", "way"} & set(parts):
-        nations(a.out, parts, a.world, a.seed, a.years, a.every)
+    if {"state", "way"} & set(parts) or any("." in k for k in parts):
+        nations(a.out, parts, a.world, a.seed, a.years, a.every, a.most, a.first)
 
 
 if __name__ == "__main__":

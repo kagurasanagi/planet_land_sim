@@ -1,23 +1,9 @@
-// 見本（tools/golden.py が Python の計算から保存した、入る前と出た後の値）の読みこみ
+// 見本（tools/golden.py が Python の計算から保存した、入る前と出た後の値）との答え合わせ
 #pragma once
-#include <cstdint>
-#include <filesystem>
-#include <map>
-#include <string>
-#include <vector>
+#include <functional>
 
-struct Array {
-    std::string type;                     // numpy の型の名前（f8, i4 など）
-    std::vector<int64_t> shape;
-    std::vector<char> bytes;
-    int64_t size() const;
-    double at(int64_t i) const;           // 型によらず double で読む
-    template <class T> const T* as() const { return (const T*)bytes.data(); }
-    template <class T> std::vector<T> list() const { return {as<T>(), as<T>() + size()}; }
-};
-using Gold = std::map<std::string, Array>;
+#include "outside.h"
 
-Gold load(const std::filesystem::path& p);
 std::vector<std::filesystem::path> files(const std::string& prefix);      // 見本のフォルダーの中の、名前がこれで始まるもの
 
 // 答え合わせ。整数は完全一致、小数は誤差 1e-10 以内（32ビットの小数は 1e-6）
@@ -27,4 +13,16 @@ struct Check {
     double worst = 0;
     void same(const std::string& what, const void* got, int64_t n, const std::string& type, const Array& want);
     void number(const std::string& what, double got, double want, double tol = 1e-10);
+    // 状態の全体を比べる。片方にない項目は、もう片方が空か0なら同じとみなす。exact: 型と、全部のビットが同じか
+    void states(const std::string& what, const Store& got, const Store& want, bool exact = false);
 };
+
+// 国の歴史の部品の確かめ。見本の入る前の状態から run を計算し、出た後の状態の全部と比べる
+//   static Part p("roads.year", [](State& w, Say& a) { return roads::year(w, a.i()), Say(); });
+// と書けば、core_test roads.year で動く。見本は tools/golden.py に同じ名前を渡して取る。a: 引数（Python の順に a.i() a.f() a.s() a.list() で読む）、戻り値: Say(Python の関数の戻り値)
+struct Part {
+    using Run = std::function<Say(State&, Say&)>;
+    Part(const char* name, Run run);
+    static std::vector<std::pair<std::string, Run>>& all();
+};
+void test_part(Check& c, const std::string& name, const Part::Run& run);

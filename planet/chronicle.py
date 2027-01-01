@@ -586,7 +586,7 @@ class Chronicle:
         ym = lambda t: divmod(int(round(t * 12)), 12)                             # 年の小数 → (年, 月)
         table("wr", ("a", "d", "from", "fm", "to", "tm", "goal", "score", "na", "nd", "parts"),
               [(at.get(w[0], 0), at.get(w[1], 0), *ym(w[2]), *ym(w[3]), w[4], round(float(w[5]) * 100), w[6], w[7], w[8]) for w in st.wars.wlog if w[0] in at and w[1] in at])
-        table("pc", ("kind", "a", "b", "from", "fm", "to", "tm"), [(PACT.index(p[0]), at[p[1]], at[p[2]], *ym(p[3]), *ym(p[4])) for p in st.wars.pacts if p[1] in at and p[2] in at])
+        table("pc", ("kind", "a", "b", "from", "fm", "to", "tm"), [(p[0], at[p[1]], at[p[2]], *ym(p[3]), *ym(p[4])) for p in st.wars.pacts if p[1] in at and p[2] in at])
         # 宗教
         R = st.faith
         n = np.bincount(R.f, minlength=R.count)

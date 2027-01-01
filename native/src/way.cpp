@@ -3,7 +3,7 @@
 #include <queue>
 
 #include "num.h"
-#include "state.h"
+#include "parts.h"
 
 void sea_links(State& w) {
     std::vector<int32_t> o(w.N);
@@ -18,7 +18,7 @@ void sea_links(State& w) {
     }
 }
 
-int army_way(const State& w, const int8_t* side, int mine, int from, int goal, int most, int32_t* out) {
+int armies::way(const State& w, const int8_t* side, int mine, int from, int goal, int most, int32_t* out) {
     using Item = std::pair<double, int32_t>;
     struct Node {
         double cost;

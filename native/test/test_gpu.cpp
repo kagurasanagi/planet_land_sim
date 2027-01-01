@@ -19,7 +19,7 @@ void test_gpu(Check& c) {
     Gpu gpu;
     printf("    %s\n", gpu.name().c_str());
     for (auto& f : files("gpu_")) {
-        Gold g = load(f);
+        Store g = load_store(f);
         std::string kernel = words(g["kernel"])[0];
         std::vector<Gpu::Buf> bufs;
         auto names = words(g["names"]);

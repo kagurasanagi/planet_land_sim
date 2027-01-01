@@ -4,12 +4,12 @@
 
 #include "graph.h"
 #include "num.h"
-#include "state.h"
+#include "parts.h"
 
 namespace {
 constexpr double KEEP = 0.03, ROT = 0.008, GONE = 0.10, GOOD = 0.55, POOR = 0.40, LONG = 600;
 
-bool state_of(const State& w, int64_t o) { return o >= 0 && o < w.S; }
+bool state_of(const State& w, int64_t o) { return w.is_state(o); }
 
 void spend(State& w, const std::vector<double>& x) {
     for (int64_t s = 0; s < w.S; s++) {
@@ -63,9 +63,9 @@ bool trades(const State& w, int64_t s, int64_t c) {
     return false;
 }
 
-void build(State& w, Rng& g, Plan& p, int64_t s, int64_t c, int64_t y) {
-    Work& j = w.work[s];
-    if (j.made < 0 || j.cell != c) j = {w.made[s], c, y, 0.0};
+void build(State& w, Plan& p, int64_t s, int64_t c, int64_t y) {
+    if (!w.roads_work.has(s) || w.roads_work.find(s)->cell != c) w.roads_work[s] = {w.made[s], c, y, 0.0};
+    Work& j = w.roads_work[s];
     std::vector<int64_t> path;
     for (int64_t i = c; p.up[i] >= 0; i = p.up[i]) path.push_back(p.edge[i]);
     for (size_t k = path.size(); k--;) {
@@ -73,7 +73,7 @@ void build(State& w, Rng& g, Plan& p, int64_t s, int64_t c, int64_t y) {
         double& q = w.roads_q[e];
         if (q >= 0.9) continue;
         double v = w.roads_cost[e] * (1 - q);
-        if (p.purse[s] < v && g.random() >= p.purse[s] / v) {       // お金の足りない区間は、足りる割合だけ造れたことにする
+        if (p.purse[s] < v && w.roads_rng.random() >= p.purse[s] / v) {       // お金の足りない区間は、足りる割合だけ造れたことにする
             p.purse[s] = 0;
             return;
         }
@@ -82,19 +82,19 @@ void build(State& w, Rng& g, Plan& p, int64_t s, int64_t c, int64_t y) {
         q = 1, w.roads_keep[e] = true;
     }
     Work done = j;
-    j = {};
+    w.roads_work.erase(s);
     std::vector<double> len;
     for (int64_t e : path) len.push_back(w.roads_len[e]);
     double km = np_sum(len);
     if (km >= LONG && done.built >= 0.5 * km) {
         double far = w.dist[c] * w.rough[c] / std::max(w.reach[s], 1.0);
         double why = far > 1 ? 0 : trades(w, s, c) ? 1 : 2;
-        w.road_open.insert(w.road_open.end(), {(double)s, (double)c, km, (double)(y - done.since), why});
+        w.later(s, ACT_road, {(double)s, (double)c, km, (double)(y - done.since), why});
     }
 }
 
 // 国ごとに、都からの一番早い道の木を求め、使う道を決め、余ったお金で道をのばす
-void plan(State& w, Rng& g, int64_t y) {
+void plan(State& w, int64_t y) {
     const int64_t K = w.K, S = w.S, E = w.E;
     double* q = w.roads_q;
     std::vector<int64_t> e, caps;
@@ -159,14 +159,8 @@ void plan(State& w, Rng& g, int64_t y) {
             p.purse[s] = std::min(5 * w.roads_share * rev * (0.25 + 0.75 * w.bur[s]) * std::exp(0.15f * w.rulers_eff[s * 6]) * (w.atwar[s] ? 0.5 : 1.0), 0.4 * gold);
     }
     std::vector<double> full = p.purse;
-    for (int64_t s = 0; s < S; s++) {                               // 造りかけの道を先に仕上げる
-        Work& j = w.work[s];
-        if (j.made < 0) continue;
-        if (w.made[s] != j.made || !w.alive[s] || w.own[j.cell] != s || y - j.since > 60)
-            j = {};
-        else
-            worth[j.cell] *= 3;
-    }
+    w.roads_work.keep([&](int64_t s, const Work& j) { return w.made[s] == j.made && w.alive[s] && w.own[j.cell] == s && y - j.since <= 60; });
+    for (auto& [s, j] : w.roads_work.items) worth[j.cell] *= 3;     // 造りかけの道を先に仕上げる
 
     std::vector<double> left(K), l2(K);
     std::vector<int32_t> root(K), jump(K), j2(K);
@@ -192,7 +186,7 @@ void plan(State& w, Rng& g, int64_t y) {
         }
         if (!some) break;
         for (int64_t s = 0; s < S; s++)
-            if (best[s].second >= 0) build(w, g, p, s, best[s].second, y);
+            if (best[s].second >= 0) build(w, p, s, best[s].second, y);
     }
     std::vector<int64_t> open;
     for (int64_t i : x)
@@ -213,11 +207,13 @@ void plan(State& w, Rng& g, int64_t y) {
 void note(State& w, int64_t y) {
     std::fill_n(w.roads_hub, w.K, 0.0);
     std::vector<double> a(w.S), b(w.S), good, poor;
+    auto& [edge, level] = w.roads_log.data;
+    size_t old_log = edge.size();
     for (int64_t i = 0; i < w.E; i++) {
         double q = w.roads_q[i];
         int8_t old = w.roads_level[i], v = q <= 0 ? 0 : q >= GOOD ? 2 : q < POOR ? 1 : std::max<int8_t>(old, 1);
         if (v != old) {
-            w.road_log.insert(w.road_log.end(), {y, i, v});
+            edge.push_back((int32_t)i), level.push_back(v);
             w.roads_level[i] = v;
         }
         int64_t I = w.EI[i], J = w.EJ[i];
@@ -228,6 +224,7 @@ void note(State& w, int64_t y) {
         if (state_of(w, w.own[I])) a[w.own[I]] += 0.5 * w.roads_len[i];
         if (state_of(w, w.own[J])) b[w.own[J]] += 0.5 * w.roads_len[i];
     }
+    if (edge.size() > old_log) w.roads_log.rows.push_back({y, (int64_t)(edge.size() - old_log)});
     for (int64_t s = 0; s < w.S; s++) w.roads_km[s] = a[s] + b[s];
     if (y % 500) return;
     std::vector<float> area;
@@ -238,12 +235,18 @@ void note(State& w, int64_t y) {
         wt[c] = std::max(in * w.eco_N[c], 1e-9);
         ez[c] = (in ? w.roads_ease[c] : 1) * wt[c];
     }
-    w.road_stat.insert(w.road_stat.end(), {(double)y, np_sum(good), np_sum(poor), np_sum(w.roads_km, w.S) / std::max(np_sum(area), 1.0f) * 1000, np_sum(ez) / np_sum(wt)});
+    w.roads_stat.add({y, np_sum(good), np_sum(poor), np_sum(w.roads_km, w.S) / std::max(np_sum(area), 1.0f) * 1000, np_sum(ez) / np_sum(wt)});
 }
 }  // namespace
 
-void roads_year(State& w, Rng& g, int64_t y) {
+void roads::year(State& w, int64_t y) {
     upkeep(w);
-    if (y % 5 == 0) plan(w, g, y);
+    if (y % 5 == 0) plan(w, y);
     note(w, y);
+}
+
+// 長い街道が開通した。why: 0 遠い地方、1 交易、2 町
+void roads::opened(State& w, int64_t s, int64_t c, double km, int64_t n, int64_t why, int64_t y) {
+    static const char* WHY[] = {"遠い地方を治め、兵を送るため", "交易の相手の国へ続く道を開くため", "大きな町から税と荷を運ぶため"};
+    nations::event(w, y, "街道", {.a = s, .cell = c, .val = km, .hint = std::string(WHY[why]) + (n ? "。" + std::to_string(n) + "年かけて造った" : "。国庫に余りがあった")});
 }

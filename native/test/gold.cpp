@@ -4,58 +4,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <fstream>
 #include <stdexcept>
 
 extern std::filesystem::path gold_dir;
-
-static double read(const std::string& t, const char* b, int64_t i) {
-    if (t == "f8") return ((const double*)b)[i];
-    if (t == "f4") return ((const float*)b)[i];
-    if (t == "i8") return (double)((const int64_t*)b)[i];
-    if (t == "i4") return ((const int32_t*)b)[i];
-    if (t == "i2") return ((const int16_t*)b)[i];
-    if (t == "u2") return ((const uint16_t*)b)[i];
-    if (t == "u8") return (double)((const uint64_t*)b)[i];
-    if (t == "i1" || t == "b1") return ((const int8_t*)b)[i];
-    if (t == "u1") return ((const uint8_t*)b)[i];
-    throw std::runtime_error("知らない型: " + t);
-}
-
-int64_t Array::size() const {
-    int64_t n = 1;
-    for (int64_t s : shape) n *= s;
-    return n;
-}
-double Array::at(int64_t i) const { return read(type, bytes.data(), i); }
-
-Gold load(const std::filesystem::path& p) {
-    std::ifstream f(p, std::ios::binary);
-    auto num = [&] {
-        int64_t v = 0;
-        f.read((char*)&v, 8);
-        return v;
-    };
-    auto text = [&] {
-        std::string s(num(), 0);
-        f.read(s.data(), s.size());
-        return s;
-    };
-    if (!f || text() != "GOLD1") throw std::runtime_error("見本を読めません: " + p.string());
-    Gold g;
-    for (int64_t n = num(); n--;) {
-        std::string name = text();
-        Array a;
-        a.type = text();
-        a.shape.resize(num());
-        for (auto& s : a.shape) s = num();
-        a.bytes.resize(num());
-        f.read(a.bytes.data(), a.bytes.size());
-        g[name] = std::move(a);
-    }
-    if (!f) throw std::runtime_error("見本が途中で切れています: " + p.string());
-    return g;
-}
 
 std::vector<std::filesystem::path> files(const std::string& prefix) {
     std::vector<std::filesystem::path> r;
@@ -83,5 +34,28 @@ void Check::same(const std::string& what, const void* got, int64_t n, const std:
         return;
     }
     double tol = type == "f8" ? 1e-10 : type == "f4" ? 1e-6 : 0;
-    for (int64_t i = 0; i < n; i++) number(what + "[" + std::to_string(i) + "]", read(type, (const char*)got, i), want.at(i), tol);
+    for (int64_t i = 0; i < n; i++) number(what + "[" + std::to_string(i) + "]", read_as_double(type, (const char*)got, i), want.at(i), tol);
+}
+
+void Check::states(const std::string& what, const Store& got, const Store& want, bool exact) {
+    auto blank = [](const Array& a) { return std::all_of(a.bytes.begin(), a.bytes.end(), [](char c) { return !c; }); };
+    for (auto& [name, a] : got) {
+        auto i = want.find(name);
+        if (i == want.end()) {
+            if (!blank(a)) number(what + " " + name + " が見本にない", 1, 0);
+            continue;
+        }
+        const Array& b = i->second;
+        if (a.type == b.type && a.bytes == b.bytes) {
+            seen += a.size();
+            continue;
+        }
+        if (a.type != b.type) number(what + " " + name + " の型 " + a.type + "（見本 " + b.type + "）", 1, 0);
+        if (exact)
+            number(what + " " + name, a.bytes == b.bytes, 1, 0);
+        else
+            same(what + " " + name, a.bytes.data(), a.size(), a.type, b);
+    }
+    for (auto& [name, b] : want)
+        if (!got.count(name) && !blank(b)) number(what + " " + name + " が C++ にない", 1, 0);
 }

@@ -1,23 +1,25 @@
 // core_test [-g 見本のフォルダー] [部品の名前 ...]   名前を書かなければ全部
-#include <windows.h>
-
 #include <chrono>
 #include <cstdio>
 #include <functional>
 
 #include "gold.h"
 
+#include <windows.h>      // near などの名前を変えてしまうので、最後に読む
+
 std::filesystem::path gold_dir;
 
 void test_rng(Check&);
 void test_graph(Check&);
-void test_roads(Check&);
+void test_num(Check&);
+void test_state(Check&);
 void test_way(Check&);
 void test_gpu(Check&);
 
 int main(int argc, char** argv) {
     SetConsoleOutputCP(CP_UTF8);
-    const std::vector<std::pair<std::string, std::function<void(Check&)>>> all = {{"rng", test_rng}, {"graph", test_graph}, {"roads", test_roads}, {"way", test_way}, {"gpu", test_gpu}};
+    std::vector<std::pair<std::string, std::function<void(Check&)>>> all = {{"rng", test_rng}, {"graph", test_graph}, {"num", test_num}, {"state", test_state}, {"way", test_way}, {"gpu", test_gpu}};
+    for (auto& [name, run] : Part::all()) all.push_back({name, [&](Check& c) { test_part(c, name, run); }});
     wchar_t exe[1024];
     GetModuleFileNameW(nullptr, exe, 1024);
     gold_dir = std::filesystem::path(exe).parent_path() / "../../out/golden";
@@ -42,7 +44,7 @@ int main(int argc, char** argv) {
             c.bad++;
         }
         double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count();
-        printf("%-6s %s  %lld 個を比べた。違い %d、小数の誤差は最大 %.1e、%.2f 秒\n", name.c_str(), c.bad ? "失敗" : "合格", (long long)c.seen, c.bad, c.worst, s);
+        printf("%-12s %s  %lld 個を比べた。違い %d、小数の誤差は最大 %.1e、%.2f 秒\n", name.c_str(), c.bad ? "失敗" : "合格", (long long)c.seen, c.bad, c.worst, s);
         bad += c.bad > 0;
     }
     return bad > 0;

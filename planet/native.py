@@ -2,7 +2,7 @@
 
   use(["roads", "way"])   その部品だけを C++ で計算する（pytest では --native=roads,way）
 差しかえた部品も、Python の配列と乱数の状態をそのまま使う。だから、ほかの部品は Python のままで動き、答えを比べられる。
-C++ が読み書きする配列の表は native/src/state.h の FIELDS。ここでは、その表を C++ から受け取ってつなぐ。
+C++ の側の配列の表は native/src/fields.h。部品が増えたら、使う配列の名前を下に足す。
 """
 from __future__ import annotations
 
@@ -22,13 +22,19 @@ def lib():
         if not DLL.exists():
             raise FileNotFoundError(f"{DLL} がありません。native\\build.bat でビルドしてください")
         L, p, i8, i4, f8 = C.CDLL(str(DLL)), C.c_void_p, C.c_int64, C.c_int, C.c_double
-        for name, res, *args in (("new", p, i8, i8, i8, i8), ("free", None, p), ("fields", C.c_char_p, p), ("bind", None, p, i4, p), ("number", i4, p, C.c_char_p, f8),
-                                 ("out", i8, p, C.c_char_p, C.POINTER(p)), ("clear", None, p), ("roads_year", None, p, p, i8), ("sea_links", None, p), ("way", i4, p, p, i4, i4, i4, i4, p),
+        for name, res, *args in (("new", p, i8, i8, i8, i8), ("free", None, p), ("bind", i4, p, C.c_char_p, C.c_char_p, i8, p), ("number", i4, p, C.c_char_p, f8),
+                                 ("roads_year", None, p, p, p, i8), ("roads_out", i8, p, C.c_char_p, C.POINTER(p)), ("sea_links", None, p), ("way", i4, p, p, i4, i4, i4, i4, p),
                                  ("shortest", None, i8, i8, p, p, p, i8, p, p, p), ("components", i4, i8, i8, p, p, p)):
             f = getattr(L, "core_" + name)
             f.restype, f.argtypes = res, args
         _lib = L
     return _lib
+
+
+# 差しかえた部品が使う配列
+WAY = "nb pos rough SI SJ SD own occ roads.q roads.eid".split()
+ROADS = WAY + """EI EJ cap alive made civ hold n atwar dist reach bur area eco.dmg eco.N eco.town eco.gold eco.out eco.paid eco.rev wars.trd rulers.eff
+    roads.len roads.time roads.cost roads.level roads.keep roads.ease roads.of roads.made roads.hub roads.km""".split()
 
 
 class Core:
@@ -37,36 +43,30 @@ class Core:
     def __init__(self, W):
         self.W, self.L = W, lib()
         self.at = C.c_void_p(self.L.core_new(W.K, W.S, len(W.EI), len(W.SI)))
-        rows = [r.split() for r in self.L.core_fields(self.at).decode().splitlines()]
-        self.fields = {p: (i, np.dtype(t if t != "b1" else "?"), int(n), attrgetter(p)) for i, (p, t, n) in enumerate(rows)}
         self.held = {}
-        self.bind()
+        self.bind(WAY)
         self.numbers("roads.gain", "roads.share")
         self.L.core_sea_links(self.at)
 
-    def bind(self, *paths):
+    def bind(self, paths):
         """配列をつなぐ。Python の側で作り直されたものだけを、つなぎ直す。"""
-        for p in paths or self.fields:
-            i, t, n, get = self.fields[p]
-            a = get(self.W)
+        for p in paths:
+            a = attrgetter(p)(self.W)
             if a is self.held.get(p):
                 continue
-            if a.dtype != t or a.size != n or not a.flags.c_contiguous:
-                raise TypeError(f"{p}: {a.dtype} {a.shape} は、state.h の {t} {n}個と違う")
+            if not a.flags.c_contiguous or not self.L.core_bind(self.at, p.encode(), a.dtype.str[1:].encode(), a.size, a.ctypes.data):
+                raise TypeError(f"{p}: {a.dtype} {a.shape} は、native/src/fields.h と違う")
             self.held[p] = a                                             # C++ が使うあいだ、消えないように持っておく
-            self.L.core_bind(self.at, i, a.ctypes.data)
 
     def numbers(self, *paths):
         for p in paths:
             if not self.L.core_number(self.at, p.encode(), float(attrgetter(p)(self.W))):
                 raise KeyError(p)
 
-    def out(self, name, t, width):
+    def out(self, name, width):
         p = C.c_void_p()
-        n = self.L.core_out(self.at, name.encode(), C.byref(p))
-        if n < 0:
-            raise KeyError(name)
-        return np.frombuffer(C.string_at(p, n * 8), t).reshape(-1, width) if n else np.zeros((0, width), t)
+        n = self.L.core_roads_out(self.at, name.encode(), C.byref(p))
+        return np.frombuffer(C.string_at(p, n * 8), float).reshape(-1, width) if n else np.zeros((0, width))
 
     def __del__(self):
         if getattr(self, "at", None):
@@ -80,20 +80,22 @@ def core(W) -> Core:
 
 
 def _roads():
-    from . import roads
+    from . import acts, roads, state
 
     def year(self, y):
         W, c = self.W, core(self.W)
-        c.bind()
+        c.bind(ROADS)
         c.numbers("y")
-        c.L.core_clear(c.at)
-        c.L.core_roads_year(c.at, self.rng.bit_generator.ctypes.bit_generator, y)
-        g = c.out("road_log", np.int64, 3)
+        own, whole = state.rng(self.rng), state.rng(W.rng)
+        c.L.core_roads_year(c.at, own.ctypes.data, whole.ctypes.data, y)
+        state.load(self.rng, own)
+        state.load(W.rng, whole)
+        g = c.out("log", 2)
         if len(g):
-            self.log.append((y, g[:, 1].astype(np.int32), g[:, 2].astype(np.int8)))
-        self.stat += [(int(r[0]), *r[1:].tolist()) for r in c.out("road_stat", float, 5)]
-        for s, cell, km, n, why in c.out("road_open", float, 5).tolist():
-            self.opened(int(s), int(cell), y, km, int(n), int(why))
+            self.log.append((y, g[:, 0].astype(np.int32), g[:, 1].astype(np.int8)))
+        self.stat += [(int(r[0]), *r[1:].tolist()) for r in c.out("stat", 5)]
+        for m, s, cell, km, n, why in c.out("open", 6).tolist():
+            W.agenda[int(m)].append((int(s), int(W.made[int(s)]), *acts.pack("road", (s, cell, km, n, why))))
         self.links()
     roads.Roads.year = year
 
@@ -103,7 +105,7 @@ def _way():
 
     def way(self, h, goal, most=900):
         W, c = self.W, core(self.W)
-        c.bind("own", "occ", "roads.q")
+        c.bind(WAY)
         c.numbers("y")
         out = np.empty(W.K, np.int32)
         side = W.wars.side[h.w]

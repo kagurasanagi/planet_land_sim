@@ -107,11 +107,11 @@ class Court:
         gone = on & (~want | (u < nat) | (age > 72))
         for i, q in zip(*np.nonzero(gone)):
             s, q = int(a[i]), int(q)
-            self.old = self.ab[s, q].copy(), int(self.house[s, q]), self.people[self.id[s, q]][6], int(self.id[s, q])
+            old = self.ab[s, q].copy(), int(self.house[s, q]), self.people[self.id[s, q]][6], int(self.id[s, q])
             why = 9 if not want[i, q] else 3 if u[i, q] >= nat[i, q] else 2 if age[i, q] > 68 else 1
             self.leave(s, q, why)
             if want[i, q] and g.random() < 0.55:                          # 同じ家の者が、役目を継ぐ
-                self.put(s, q, int(self.folk[s, q]), int(self.seat[s, q]) if SEAT[q] == 2 and W.own[self.seat[s, q]] == s else int(W.cap[s]), self.old)
+                self.put(s, q, int(self.folk[s, q]), int(self.seat[s, q]) if SEAT[q] == 2 and W.own[self.seat[s, q]] == s else int(W.cap[s]), old)
         for i, q in zip(*np.nonzero(want & (self.id[a] < 0))):
             s, q = int(a[i]), int(q)
             c = int(W.cap[s])

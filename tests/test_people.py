@@ -231,8 +231,8 @@ def test_forms_follow_size_and_lord(history):
     assert a.sum() > 5 and W.n[a].mean() < W.n[W.alive & np.isin(W.form, (KING, EMPIRE, UNITED))].mean()
     king = [(u, y) for u, y, f in W.forms_log if f == KING and W.states[u][0] == y and W.states[u][5] < TITLES[1]]
     assert len(king) < 0.2 * len(W.states)                                   # 小さな国が、はじめから王国を名のることは少ない
-    fief = [p for p in W.wars.pacts if p[0] == "封土"]
-    assert len(fief) >= n["封土"] and all(p[3] <= p[4] for p in fief) and set(p[0] for p in W.wars.pacts) <= set(PACT)
+    fief = [p for p in W.wars.pacts if PACT[p[0]] == "封土"]
+    assert len(fief) >= n["封土"] and all(p[3] <= p[4] for p in fief) and set(p[0] for p in W.wars.pacts) <= set(range(len(PACT)))
     ten = [u for u, *_ in ((r[0], r[12]) for r in W.rulers.reign if r[12] == 10)]
     assert len(ten) > 5 and all(W.states[u][2] >= 0 for u in ten)               # 封土の初代には、主君の国がある
     assert not [1 for u, y, f in W.forms_log if f == USA and y < W.start - 1200]
@@ -619,6 +619,7 @@ def test_people_and_crops_cross_a_wide_sea():
 
 def test_no_second_emperor_nearby():
     """近くに見劣りしない皇帝がいる間は、王は帝を名のれない。いなければ名のれる。"""
+    from planet import acts
     from planet.forms import EMPIRE, KING
     from planet.nations import CROWN
     for rival in (True, False):
@@ -636,9 +637,9 @@ def test_no_second_emperor_nearby():
             W.n[s], W.n[e], W.leg[s], W.foreign[s], W.foreign[e] = CROWN, CROWN, .9, .5, 0
             W.agenda = [[] for _ in range(12)]
             W.govern(y)
-            for q, _, f in sum(W.agenda, []):                              # 決まったことを、その月に起こす
+            for q, _, *act in sum(W.agenda, []):                              # 決まったことを、その月に起こす
                 if q == s:
-                    f()
+                    acts.run(W, y, act)
             got |= W.form[s] == EMPIRE
         assert got != rival
 

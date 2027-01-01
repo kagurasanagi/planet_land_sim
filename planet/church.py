@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from .exact import dot3
 from .faith import MAX
 from .forms import ELECTED, EMPIRE, PAPAL, THEO
 from .mesh import R_KM
@@ -56,7 +57,7 @@ class Church:
     def settle(self, k, y):
         """教皇の座を、教えの起こった地の近くの、同じ教えの大きな町に置く。"""
         W, R = self.W, self.W.faith
-        d = np.arccos(np.clip(W.pos @ W.pos[R.home[k]], -1, 1)) * R_KM
+        d = np.arccos(np.clip(dot3(W.pos, W.pos[R.home[k]]), -1, 1)) * R_KM
         own = W.own
         cap = np.zeros(W.K, bool)
         cap[W.cap[W.alive]] = True
@@ -86,11 +87,11 @@ class Church:
         o = int(W.own[c])
         flock = np.flatnonzero(W.alive & (R.sf == k) & (W.n >= 5) & (W.form != PAPAL))
         if p < 0 and 0 <= o < W.S and R.sf[o] == k and W.n[o] >= 8 and W.civ[o] == 0 and W.occ[c] < 0 and g.random() < 0.012 * (1 + (W.leg[o] > 0.6)):
-            W.later(o, lambda: self.give(k, o, y))
+            W.later(o, "give", k, o)
         if p >= 0 and W.n[p] < 9 and g.random() < 0.010:                          # 寄進で広がる
             q = [t for t in w.neighbors(p) if R.sf[t] == k and W.n[t] >= 15 and not w.war[t, p]]
             if q:
-                W.later(p, lambda p=p, t=int(g.choice(q)): self.widen(k, p, t, y))
+                W.later(p, "widen", k, p, g.choice(q))
         if not len(flock):
             return
         weight = 1.0 if self.rival[k] < 0 else 0.5                              # 教皇が2人いるあいだは、力が弱い
@@ -101,7 +102,7 @@ class Church:
             good = g.random() < np.clip(0.8 + 0.4 * like - 0.25 * (W.rulers.how[s] == 5), 0.1, 0.97)
             W.leg[s] = np.clip(W.leg[s] + (0.05 if good else -0.05) * weight, 0.05, 0.95)
             if W.form[s] == EMPIRE or not good and W.n[s] >= 20:
-                W.later(s, lambda s=int(s), good=good: W.event(y, "戴冠" if good else "不承認", s, p, cell=W.cap[s], val=k, hint="皇帝の即位を、教皇が認めた" if good else ("位を力ずくで奪った" if W.rulers.how[s] == 5 else "教皇領との仲が悪い" if like < -0.1 else "教皇と意見が合わなかった")))
+                W.later(s, "bless", k, s, p, good, like)
         # 破門
         for s in flock[W.n[flock] >= 12]:
             row = int(W.rulers.row[s])
@@ -111,25 +112,25 @@ class Church:
             r = 0.0015 * np.exp(0.5 * float(W.rulers.ab[s, 3]) - 0.3 * float(W.rulers.ab[s, 2])) * (2 if W.form[s] == EMPIRE else 1) * (2 if p >= 0 and w.touch(s, p) else 1)
             if g.random() < (0.5 if hit else r) * weight:
                 self.ban[int(W.uid[s]), row] = y
-                W.later(s, lambda s=int(s), row=row, hit=hit: self.expel(k, s, row, p, hit, y))
+                W.later(s, "expel", k, s, row, p, hit)
         # 仲裁
         for i, r in list(w.id.items()):
             a, d = r["A"][0], r["B"][0]
             if R.sf[a] == k and R.sf[d] == k and W.form[a] != PAPAL and W.form[d] != PAPAL and W.now - r["y"] > 2 and max(W.n[a], W.n[d]) >= 12 and g.random() < 0.05 * weight:
-                W.later(a, lambda i=i, r=r, a=a, d=d: self.settle_war(i, r, a, d, p, y))
+                W.later(a, "settle_war", i, r["no"], a, d, p)
         # 聖戦の呼びかけ
         if g.random() < 0.010 * weight * (0.3 + R.excl[k]) and y - R.born[k] > 250:
             self.call(k, p, flock, y)
         # 2人の教皇
         if self.rival[k] < 0:
             if len(flock) >= 6 and g.random() < 0.0022:
-                t = flock[np.argsort(-w.P[flock])][:3]
+                t = flock[np.argsort(-w.P[flock], kind="stable")][:3]
                 t = [int(s) for s in t if s not in (p, lord)]
                 if t:
                     s = t[int(g.integers(len(t)))]
                     self.rival[k], self.until[k] = W.uid[s], y + 15 + g.exponential(30)
                     self.log.append([k, y, -1, int(W.cell[W.cap[s]]), 1])
-                    W.later(s, lambda s=s: W.event(y, "対立教皇", s, cell=W.cap[s], val=k, size=90, hint="教皇の選挙で意見が割れ、強い国が別の教皇を立てた"))
+                    W.later(s, "rival", s, k)
                     for s in flock:
                         W.leg[s] = max(W.leg[s] - 0.03, 0.05)
         elif y >= self.until[k] or self.slot(int(self.rival[k])) < 0:
@@ -137,7 +138,13 @@ class Church:
             for r in self.log:
                 if r[0] == k and r[4] == 1 and r[2] < 0:
                     r[2] = y
-            W.later(-1, lambda s=s: W.event(y, "教皇の合一", s if s >= 0 and W.alive[s] else -1, cell=c, val=k, size=80, hint="各地の聖職者が集まり、教皇を1人に決め直した"))
+            W.later(-1, "reunite", s, c, k)
+
+    def bless(self, k, s, p, good, like, y):
+        """教皇が、君主の即位を認める、または認めない。like: 教皇領との仲。"""
+        W = self.W
+        W.event(y, "戴冠" if good else "不承認", s, p, cell=W.cap[s], val=k,
+                hint="皇帝の即位を、教皇が認めた" if good else "位を力ずくで奪った" if W.rulers.how[s] == 5 else "教皇領との仲が悪い" if like < -0.1 else "教皇と意見が合わなかった")
 
     def give(self, k, o, y):
         """国 o が、聖地のまわりを教皇に寄進する。"""
@@ -191,12 +198,14 @@ class Church:
                 w.fr[s, t] = w.fr[t, s] = max(w.fr[s, t] - 0.15, -1)
         W.event(y, "破門", s, p, cell=W.cap[s], val=row, size=max(int(W.n[s]), 40), hint="教皇領に攻めこんだ" if hit else "聖職者を選ぶ権利をめぐって、教皇と争った" if W.form[s] == EMPIRE else "教会の土地と税をめぐって、教皇と争った")
 
-    def settle_war(self, i, r, a, d, p, y):
+    def settle_war(self, i, no, a, d, p, y):
+        """教皇の仲裁で、戦争 i が終わる。no: 何番目の戦争か。"""
         W, w = self.W, self.W.wars
-        if w.id.get(i) is not r or not W.alive[a] or not W.alive[d]:
+        r = w.id.get(i)
+        if r is None or r["no"] != no or not W.alive[a] or not W.alive[d]:
             return
         W.event(y, "仲裁", a, d, cell=W.cap[d], val=int(W.faith.sf[a]), size=int(max(W.n[a], W.n[d])), hint="どちらも教皇と同じ教えの国だった")
-        w.finish(i, y, float(np.clip(0.5 * r.get("bs", 0.0), -0.3, 0.3)))
+        w.finish(i, y, float(np.clip(0.5 * r["bs"], -0.3, 0.3)))
 
     def call(self, k, p, flock, y):
         """聖戦の呼びかけ。聖地を持つ、または国境を接する、ちがう教えの国を、いくつかの国が一緒に攻める。"""
@@ -208,11 +217,11 @@ class Church:
         if not foe:
             return
         t = foe[0] if foe[0] == home else max(foe, key=lambda t: float(W.n[t]))
-        d = np.arccos(np.clip(W.pos[W.cap[flock]] @ W.pos[W.cap[t]], -1, 1)) * R_KM
-        m = [int(s) for s in flock[np.argsort(d - 15 * W.n[flock])] if w.lord[s] < 0 and not w.war[s].any() and not w.ally[s, t] and w.truce[s, t] < y and W.civ[s] == 0 and w.lord[t] != s]
+        d = np.arccos(np.clip(dot3(W.pos[W.cap[flock]], W.pos[W.cap[t]]), -1, 1)) * R_KM
+        m = [int(s) for s in flock[np.argsort(d - 15 * W.n[flock], kind="stable")] if w.lord[s] < 0 and not w.war[s].any() and not w.ally[s, t] and w.truce[s, t] < y and W.civ[s] == 0 and w.lord[t] != s]
         m = [s for s in m[:6] if self.rng.random() < 0.7 and d[flock == s][0] < 3500][:4]
         if len(m) >= 2:
-            W.later(m[0], lambda: self.march(k, m, int(t), y))
+            W.later(m[0], "crusade", k, t, *m)
 
     def march(self, k, m, t, y):
         W, w, R = self.W, self.W.wars, self.W.faith
@@ -222,7 +231,7 @@ class Church:
         m.sort(key=lambda s: -float(w.P[s]))
         c = W.cells_of(t)
         hc = R.home[k]
-        d = W.pos[c] @ W.pos[hc if W.own[hc] == t else W.cap[m[0]]]
-        goal = c[np.argsort(-d)][:max(4, len(c) // 3)]
+        d = dot3(W.pos[c], W.pos[hc if W.own[hc] == t else W.cap[m[0]]])
+        goal = c[np.argsort(-d, kind="stable")][:max(4, len(c) // 3)]
         W.event(y, "聖戦の呼びかけ", m[0], t, cell=int(goal[0]), val=1000 * len(m) + k, size=int(W.n[m[0]] + W.n[t]), hint="教えの聖地が、ちがう教えの国の手にあった" if W.own[hc] == t else "教皇が、ちがう教えの国から信者を守るよう呼びかけた")
         w.begin(m[0], t, y, "聖戦", goal, "教皇の呼びかけに応えた", m[1:])

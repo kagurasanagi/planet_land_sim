@@ -13,9 +13,12 @@ from __future__ import annotations
 
 import numpy as np
 
+from .exact import dot3
 from .forms import CHIEF, DUCHY, ELECTED, EMPIRE, FED, KHAN, KING, LEAGUE, MARCH, REPUBLIC, ROYAL, TITLES, UNITED, USA, crown_of
 from .mesh import R_KM
 
+RISE = ("治める土地が広がった", "治める土地が広がり、まわりの国に王と認められた", "主君が、王を名のることを許した")
+JOINED = ("同じ強国にそなえた同盟が長く続き、外交と軍を一つにした", "同じ国からの独立を一緒に勝ちとった")
 PRINT = 8                                                                # 紙と印刷（economy.TECH の番号）
 
 
@@ -77,7 +80,7 @@ class Unions:
                 if len(u) < 2 and W.form[s] != EMPIRE:
                     self.one(s, y, "州がひとつだけになった")
                 elif len(c) and u:
-                    d = W.pos[c] @ W.pos[[W.back[self.units[i][4]] for i in u]].T
+                    d = dot3(W.pos[c][:, None], W.pos[[W.back[self.units[i][4]] for i in u]])
                     self.unit[c] = np.array(u)[d.argmax(1)]
         if y % 10 == 0:
             k = np.flatnonzero(self.unit != self.was)
@@ -111,16 +114,16 @@ class Unions:
         u = g.random(len(a))
         lord, kind = W.wars.lord[a], W.wars.lordk[a]
         for s in a[(f == MARCH) & (n > TITLES[0]) & (W.hold[a] > 10) & (u < 0.05)]:
-            W.later(s, lambda s=int(s): self.rise(s, DUCHY, y, "治める土地が広がった"))
+            W.later(s, "rise", s, DUCHY, 0)
         for s in a[(f == DUCHY) & (lord < 0) & (n > TITLES[1]) & (W.leg[a] > 0.45) & (u < 0.05)]:
-            W.later(s, lambda s=int(s): self.rise(s, KING, y, "治める土地が広がり、まわりの国に王と認められた"))
+            W.later(s, "rise", s, KING, 1)
         for s in a[(f == DUCHY) & (kind == 4) & (n >= 7) & (W.leg[a] > 0.6) & (u < 0.0015)]:
-            W.later(s, lambda s=int(s): self.rise(s, KING, y, "主君が、王を名のることを許した") if W.wars.lordk[s] == 4 else None)
+            W.later(s, "rise", s, KING, 2)
         # 封土: 遠い地方を、長官に任せる
         k = a[np.isin(f, (KING, EMPIRE)) & (n >= 30) & (W.civ[a] == 0)]
         have = np.bincount(np.maximum(W.wars.lord, 0), (W.wars.lordk == 4) & (W.wars.lord >= 0), W.S)
         for s in k[(have[k] < W.n[k] / np.where(W.form[k] == EMPIRE, 14, 30)) & (g.random(len(k)) < np.where(W.form[k] == EMPIRE, 0.020, 0.005) * np.maximum(1.2 - W.bur[k], 0.2))]:
-            W.later(s, lambda s=int(s): self.grant(s, y))
+            W.later(s, "grant", s)
         # 同君連合
         for s in a[kind == 3]:
             l = int(W.wars.lord[s])
@@ -129,9 +132,9 @@ class Unions:
                 continue
             v = float(W.folk.near(W.rul[s], W.rul[l])) + 0.6 * float(W.faith.near(W.faith.sf[s], W.faith.sf[l])) - 0.8 * float(W.faith.clash(W.faith.sf[s], W.faith.sf[l])) + 0.4 * (W.n[l] > 2 * W.n[s]) + 0.5 * (W.leg[l] - 0.5)
             if v > 0.75 and W.wars.touch(l, s) or v > 1.3:
-                W.later(s, lambda s=int(s), l=l: self.unite(s, l, y))
+                W.later(s, "unite", s, l)
             elif v < 0.35:
-                W.later(s, lambda s=int(s), l=l: self.part(s, l, y))
+                W.later(s, "part", s, l)
         self.unions(y)
         if y % 5 == 0:
             self.allies(y)
@@ -139,13 +142,14 @@ class Unions:
         self.heir = {k: v for k, v in self.heir.items() if v >= y} if y % 20 == 0 else self.heir
         self.tidy(y)
 
-    def rise(self, s, form, y, hint):
+    def rise(self, s, form, y, why):
+        """国の格が上がる。why: RISE の番号。"""
         W = self.W
-        if W.form[s] not in (MARCH, DUCHY) or W.n[s] < TITLES[0]:
+        if W.form[s] not in (MARCH, DUCHY) or W.n[s] < TITLES[0] or why == 2 and W.wars.lordk[s] != 4:
             return
         W.set_form(s, form, y)
         W.leg[s] = min(W.leg[s] + 0.04, 0.95)
-        W.event(y, "政体", s, cell=W.cap[s], val=form, hint=hint)
+        W.event(y, "政体", s, cell=W.cap[s], val=form, hint=RISE[why])
 
     def grant(self, s, y):
         """王や皇帝が、忠誠の高い長官に、その任地を領地として与える。"""
@@ -157,8 +161,8 @@ class Unions:
         top = int(C.seat[s, q])
         c = W.cells_of(s)
         c = c[(c != W.cap[s]) & (W.occ[c] < 0)]
-        d = np.arccos(np.clip(W.pos[c] @ W.pos[top], -1, 1)) * R_KM
-        c = c[np.argsort(d)][:int(np.clip(g.normal(6, 2), 3, max(4, 0.07 * W.n[s])))]
+        d = np.arccos(np.clip(dot3(W.pos[c], W.pos[top]), -1, 1)) * R_KM
+        c = c[np.argsort(d, kind="stable")][:int(np.clip(g.normal(6, 2), 3, max(4, 0.07 * W.n[s])))]
         d = np.sort(d)[:len(c)]
         c = c[d < 700]
         if len(c) < 3 or not W.free:
@@ -175,7 +179,7 @@ class Unions:
         w.gr[s, t] = w.gr[t, s] = 0
         w.bind(t, s, 4, y)
         if W.n[t] >= 3:
-            W.event(y, "封土", t, s, cell=W.cap[t], hint=f"都から約{max(round(float(np.arccos(np.clip(W.pos[top] @ W.pos[W.cap[s]], -1, 1))) * R_KM, -2), 100):.0f}km離れた地方を、{'忠誠のあつい' if C.loy[s, q] > 0.65 else '力のある'}長官に任せた。税と兵を主君に出す", size=int(W.n[s]))
+            W.event(y, "封土", t, s, cell=W.cap[t], hint=f"都から約{max(round(float(np.arccos(np.clip(dot3(W.pos[top], W.pos[W.cap[s]]), -1, 1))) * R_KM, -2), 100):.0f}km離れた地方を、{'忠誠のあつい' if C.loy[s, q] > 0.65 else '力のある'}長官に任せた。税と兵を主君に出す", size=int(W.n[s]))
 
     # ---- 同君連合と連合王国 ---------------------------------------------------
     def inherit(self, s, y, how):
@@ -256,15 +260,15 @@ class Unions:
             out = [i for i in u if i != cap and size[i] >= 2]
             if out and g.random() < 0.0022 * len(out) ** 0.5 * weak * (1.5 - self.force[s]) * 2:
                 i = max(out, key=lambda i: g.random() * (1 + (W.folk.dom[W.back[self.units[i][4]]] != W.rul[s]) + self.units[i][5]))
-                W.later(s, lambda s=s, i=i: self.secede(s, i, y))
+                W.later(s, "secede", s, i)
             elif age > (80 if fed else 100) and self.force[s] > 0.9 and g.random() < 0.012:
-                W.later(s, lambda s=s: self.one(s, y, "中央の力が強まり、州ごとの法と軍がなくなった"))
+                W.later(s, "one", s)
             elif fed and W.n[s] < 90 and g.random() < 0.05:                       # 新しい国が加わる
                 q = [t for t in w.neighbors(s) if W.n[t] <= 14 and w.lord[t] < 0 and not w.war[t].any() and W.form[t] not in (EMPIRE, KHAN, CHIEF) and w.fr[s, t] > 0 and w.thr[t] > 0 and w.foe[t] != s and W.folk.near(W.rul[s], W.rul[t]) > 0]
                 if W.form[s] == USA:
                     q = [t for t in q if W.form[t] in ELECTED]
                 if q:
-                    W.later(s, lambda s=s, t=max(q, key=lambda t: float(w.thr[t])): self.join(s, t, y))
+                    W.later(s, "join", s, max(q, key=lambda t: float(w.thr[t])))
 
     def secede(self, s, i, y):
         W = self.W
@@ -295,9 +299,11 @@ class Unions:
         W = self.W
         return bool(W.eco.T[W.cap[s], PRINT]) and W.y > W.start - 1200
 
-    def form_league(self, m, y, hint):
-        """国の集まり m が、一つの連邦になる。"""
+    def league(self, m, why, y):
+        """国の集まり m が、一つの連邦になる。why: JOINED の番号。"""
         W, w = self.W, self.W.wars
+        if why == 0 and not all(W.alive[t] for t in m[:2]):
+            return
         m = [t for t in m if W.alive[t] and w.lord[t] < 0 and not (w.lord == t).any()]
         m = [t for t in m if not any(w.war[t, e] for e in m)]
         if len(m) < 2:
@@ -313,7 +319,7 @@ class Unions:
             self.add(s, c, was, 1, parl, 1, cap)
         W.set_form(s, USA if usa else FED, y)
         self.head(s, y)
-        W.event(y, "連邦", s, cell=W.cap[s], val=len(m), hint=hint, size=2 * n)
+        W.event(y, "連邦", s, cell=W.cap[s], val=len(m), hint=JOINED[why], size=2 * n)
 
     def head(self, s, y):
         """連邦の代表。加わった国の中から選ぶ。"""
@@ -334,7 +340,7 @@ class Unions:
         W, g, w = self.W, self.rng, self.W.wars
         ok = W.alive & (W.n >= 2) & (W.n <= 30) & (w.lord < 0) & ~np.isin(W.form, (EMPIRE, KHAN, *LEAGUE)) & (w.thr > 0.2)
         at = {int(W.uid[s]): int(s) for s in np.flatnonzero(ok)}
-        long = [(at[b], at[c]) for (k, b, c), z in w.open.items() if k == "同盟" and y - z >= 15 and b in at and c in at]
+        long = [(at[b], at[c]) for (k, b, c), z in w.open.items() if k == 0 and y - z >= 15 and b in at and c in at]
         for s, t in sorted(long):
             if g.random() > 0.035 * (1 + self.modern(s)) or not w.touch(s, t) or w.foe[s] != w.foe[t] or self.fits(s, t) < 0.5:
                 continue
@@ -343,7 +349,7 @@ class Unions:
                 if x not in m and len(m) < 7 and ok[x] and W.n[x] <= 20 and (w.ally[x, s] or w.ally[x, t] or w.foe[x] == w.foe[s]) and w.fr[x, s] > -0.1 and (w.touch(x, s) or w.touch(x, t)) and self.fits(x, s) >= 0.5:
                     m.append(x)
             e = int(w.foe[s])
-            W.later(s, lambda m=m: self.form_league(m, y, "同じ強国にそなえた同盟が長く続き、外交と軍を一つにした") if all(W.alive[x] for x in m[:2]) else None)
+            W.later(s, "league", 0, *m)
 
     def independent(self, y):
         """一緒に独立を勝ちとった国々が、一つの国を作る。"""
@@ -360,7 +366,7 @@ class Unions:
                 if late:
                     for s in m:                                             # 王のいない国として始める
                         W.set_form(s, REPUBLIC, y)
-                W.later(at[u], lambda m=m: self.form_league(m, y, "同じ国からの独立を一緒に勝ちとった"))
+                W.later(at[u], "league", 1, *m)
 
     def devolve(self, s, y, lab):
         """割れる代わりに、地方へ力を分けて連邦に変わる。lab: {中心のマス: マスの集まり}。"""

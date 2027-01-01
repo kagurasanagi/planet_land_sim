@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from .exact import dot3
 from .forms import KHAN
 from .mesh import R_KM
 from .why import CHANCE, DICE, RULE
@@ -124,7 +125,7 @@ class Cause:
     def _breakaway(self, a, b, alien):
         """離反・独立の率（nations.breakup の rate）を上げたもの。a: 新しい国、b: もとの国。"""
         W, s = self.W, self.b
-        d = float(np.arccos(np.clip(W.pos[W.cap[a]] @ W.pos[s["cap"][b]], -1, 1)) * R_KM * W.rough[W.cap[a]] * W.roads.cut(b, W.cap[a]))
+        d = float(np.arccos(np.clip(dot3(W.pos[W.cap[a]], W.pos[s["cap"][b]]), -1, 1)) * R_KM * W.rough[W.cap[a]] * W.roads.cut(b, W.cap[a]))
         far = d / max(float(s["reach"][b]), 1)
         u = float(s["unrest"][b])
         return pick([(far, f"都から遠い（険しさと街道をふまえて約{round(d, -2):.0f}km。目の届くのは約{round(float(s['reach'][b]), -2):.0f}km）"), (1.5 * alien, "支配層とは別の民族の土地"), ((0.35 + 1.3 * u) / 0.7, f"国が不穏（{u * 100:.0f}）"),
@@ -205,7 +206,7 @@ class Cause:
         return h or "同じ国をおそれていた"
 
     def _連合(self, y, a, b, c, v, h):
-        g = float(self.W.wars.grow[b]) if hasattr(self.W.wars, "grow") else 0
+        g = float(self.W.wars.grow[b]) if self.W.wars.grow is not None else 0
         return f"相手が急に領土を広げ（{g:+.0%}）、まわりの国の半分を超える力をもった"
 
     # ---- 社会 -----------------------------------------------------------

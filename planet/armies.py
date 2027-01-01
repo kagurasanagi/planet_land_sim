@@ -18,7 +18,9 @@ from math import acos, exp, log
 
 import numpy as np
 
+from . import acts
 from .court import ATT, CUN, DEF, LEAD
+from .exact import dot3
 from .forms import ELECTED, F_ATT, F_DEF, KHAN
 from .mesh import R_KM
 
@@ -67,7 +69,7 @@ class Armies:
                 if len(self.sea[x]) < 4:
                     self.sea[x].append((z, d))
         self.hosts, self.track, self.battles, self.guards = [], [], [], []      # 記録
-        self.after = []                                                  # 会戦のあとに起こすこと
+        self.after = []                                                  # 会戦のあとに起こすこと（acts.py の番号と引数）
         self.fall_in = W.par.get("fall_in", 0.7)                            # 拠点が落ちたとき、まわりの土地が1つずつ従う割合
         self.pace = W.par.get("siege", 1.9)                                  # 1マスを落とすのにいる兵の、大きさ
 
@@ -84,7 +86,7 @@ class Armies:
         if n[0] < BIG[0] or n[1] < BIG[1]:
             return
         self.at[w], self.mine[w] = [[], []], ([], [])
-        r["bs"], r["big"] = 0.0, True
+        r["big"] = True
         for k, side in (("A", 1), ("B", 2)):
             self.muster(w, side, r[k][0], True)
             for t in r[k][1:]:
@@ -229,8 +231,8 @@ class Armies:
                 if not own and W.alive[s] and self.rng.random() < 0.15:
                     self.muster(w, side, s, True)
         todo, self.after = self.after, []
-        for f in todo:
-            f()
+        for act in todo:
+            acts.run(W, y, act)
 
     def start_year(self, y):
         """兵の数は年ごとに決め直される。軍のほうが多くなっていたら、軍を小さくする。"""
@@ -358,7 +360,7 @@ class Armies:
         here = np.asarray(self.P3[h.c])
 
         def pick(c, w=0.0):
-            d = np.arccos(np.clip(W.pos[c] @ here, -1, 1)) * R_KM
+            d = np.arccos(np.clip(dot3(W.pos[c], here), -1, 1)) * R_KM
             return int(c[np.argmax((1 + w * np.log1p(W.eco.N[c] / 3e4)) / (d + 250))])
         lost = np.flatnonzero((W.occw == h.w) & (W.own == h.s))
         if len(lost):
@@ -610,7 +612,7 @@ class Armies:
                             N[i], N[1 - i] = max(N[i] - n, 1), N[1 - i] + n
                             men0[i], men0[1 - i] = max(men0[i] - n, 1), men0[1 - i] + n
                             mor[i] -= 0.35
-                            self.after.append(lambda s=s, L=L, w=w, k=len(self.battles): self.turned(s, L, w, k))
+                            self.after.append(acts.pack("turned", (s, L, w, len(self.battles))))
             steps.append(tuple(int(round(100 * n / max(z, 1))) for n, z in zip(N, men0)))
             low = [i for i in (0, 1) if mor[i] <= 0]
             if low:
@@ -664,8 +666,7 @@ class Armies:
             h.gen = h.gid = -1
         if h.king >= 0 and g.random() < 0.55 * p:
             out |= 4
-            k = len(self.battles)
-            self.after.append(lambda s=h.s, u=int(W.uid[h.s]), row=h.king, k=k: self.slain(s, u, row, k))
+            self.after.append(acts.pack("slain", (h.s, W.uid[h.s], h.king, len(self.battles))))
         return out
 
     def slain(self, s, u, row, k):
@@ -717,7 +718,7 @@ class Armies:
         if hurt > 0.15:                                                       # 大敗すると、従っていた国が離れる
             for t in np.flatnonzero((wars.lord == lose.s) & W.alive & np.isin(wars.lordk, (1, 2))):
                 if g.random() < 0.9 * hurt * (1.4 if wars.lordk[t] == 1 else 0.7):
-                    self.after.append(lambda t=int(t), l=lose.s, k=k: self.desert(t, l, k))
+                    self.after.append(acts.pack("desert", (t, lose.s, k)))
 
     def desert(self, t, l, k):
         W, wars = self.W, self.W.wars

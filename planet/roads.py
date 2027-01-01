@@ -205,12 +205,12 @@ class Roads:
         km = float(self.len[path].sum())
         if km >= LONG and w[3] >= 0.5 * km:
             far = W.dist[c] * W.rough[c] / max(float(W.reach[s]), 1)
-            self.opened(s, c, y, km, y - w[2], 0 if far > 1 else 1 if self.trades(s, c) else 2)
+            W.later(s, "road", s, c, km, y - w[2], 0 if far > 1 else 1 if self.trades(s, c) else 2)
 
-    def opened(self, s, c, y, km, n, why):
-        """長い街道が開いたことを、この年のうちに年表に書く。n: かかった年。"""
+    def opened(self, s, c, km, n, why, y):
+        """長い街道が開いた。n: かかった年。"""
         why = ("遠い地方を治め、兵を送るため", "交易の相手の国へ続く道を開くため", "大きな町から税と荷を運ぶため")[why]
-        self.W.later(s, lambda: self.W.event(y, "街道", s, cell=c, val=km, hint=why + (f"。{n}年かけて造った" if n else "。国庫に余りがあった")))
+        self.W.event(y, "街道", s, cell=c, val=km, hint=why + (f"。{n}年かけて造った" if n else "。国庫に余りがあった"))
 
     def trades(self, s, c):
         o = self.W.own[self.W.nb[c][self.W.nb[c] >= 0]]
