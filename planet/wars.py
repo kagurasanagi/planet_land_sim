@@ -251,7 +251,8 @@ class Wars:
         x, z = own[W.EI], own[W.EJ]
         k = (x != z) & (x >= 0) & (z >= 0) & (x < S) & (z < S)
         x, z = x[k], z[k]
-        key, bord = np.unique(np.minimum(x, z).astype(np.int64) * S + np.maximum(x, z), return_counts=True)
+        key, i, bord = np.unique(np.minimum(x, z).astype(np.int64) * S + np.maximum(x, z), return_inverse=True, return_counts=True)
+        road = np.bincount(i, W.roads.q[k] > 0.4, len(key)) > 0             # 街道が国境をこえている
         if y % 10 == 0 and len(W.SI):
             x, z = own[W.SI], own[W.SJ]
             k = (x != z) & (x >= 0) & (z >= 0) & (x < S) & (z < S) & (W.SD < 250 + 0.12 * y)
@@ -260,7 +261,7 @@ class Wars:
         if len(self.sea):
             q = self.sea[~np.isin(self.sea[:, 0], key)]
             q = q[W.alive[q[:, 0] // S] & W.alive[q[:, 0] % S]]
-            key, bord = np.r_[key, q[:, 0]], np.r_[bord, 0.3 * q[:, 1]]
+            key, bord, road = np.r_[key, q[:, 0]], np.r_[bord, 0.3 * q[:, 1]], np.r_[road, np.zeros(len(q), bool)]
         self.pa, self.pb, self.bord = key // S, key % S, bord
         pa, pb = self.pa, self.pb
         near = W.folk.near(W.rul[pa], W.rul[pb]) if len(pa) else np.zeros(0)
@@ -275,7 +276,7 @@ class Wars:
             self.gr *= 0.918                                                  # 半減期 約40年
             self.kin *= 0.905
         t = self.trd[pa, pb]
-        up = (self.war[pa, pb] == 0) & (g.random(len(pa)) < 0.02 * (1 + 2 * ((self.stance[pa] == 4) | (self.stance[pb] == 4))) * (1 + f)) & (t == 0)
+        up = (self.war[pa, pb] == 0) & (g.random(len(pa)) < 0.02 * (1 + road) * (1 + 2 * ((self.stance[pa] == 4) | (self.stance[pb] == 4))) * (1 + f)) & (t == 0)
         t = np.where(up, 0.05, np.where(t > 0, np.minimum(t + 0.05, 1), 0)) * (self.war[pa, pb] == 0)
         self.trd[pa, pb] = self.trd[pb, pa] = t
         self.tradesum = np.minimum(np.bincount(pa, t, S) + np.bincount(pb, t, S), 4) / 4
@@ -334,7 +335,7 @@ class Wars:
     def reachto(self, s, c):
         """国 s の都から、マス c へ兵を送った時の、力の残り方。"""
         W = self.W
-        d = np.arccos(np.clip((W.pos[W.cap[s]] * W.pos[c]).sum(-1), -1, 1)) * R_KM
+        d = np.arccos(np.clip((W.pos[W.cap[s]] * W.pos[c]).sum(-1), -1, 1)) * R_KM * W.roads.cut(s, c)
         return np.maximum(0.1, np.exp(-d / (self.D[s] * np.where(W.port_[c], 1.35, 1.0))))
 
     def outlook(self, y, a):

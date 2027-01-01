@@ -261,6 +261,7 @@ def run_people(out: Path, seed: int, tick=None):
     from .people import FS, People
     from .places import Places
     from .realms import history
+    from .roads import pack as roads
     w = dict(np.load(out / "world.npz"))
     say = _say(time.time())
     P = People(w, seed, say, np.load(out / "tect.npz") if (out / "tect.npz").exists() else None, tick,
@@ -272,6 +273,8 @@ def run_people(out: Path, seed: int, tick=None):
     C, st, langs = P.C, P.st, {}
     R = history(st, P.keep, P.host, np.array(sorted(C.sname)), FS)
     story, arrays = C.pack(R["order"])
+    arrays |= roads(st, P)
+    say(f"街道 {len(arrays['re_a'])}区間")
     fams = {int(C.tree.root[t]): story["families"][x["family"]] for t, x in zip(sorted(C.tongues), story["tongues"])}
     last = st.folk.tongue[st.folk.dom]
     area = np.bincount(last, st.area, len(C.tree.par))

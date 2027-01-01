@@ -208,7 +208,7 @@ void Renderer::reset() {
     now = ice = mix = earth[0] = earth[1] = Scene();
     slot[0] = slot[1] = iceAt = -1; mixAt = youngAt = -1; hasWorld = false;
     hist[0].reset(); hist[1].reset();
-    tabS.Reset(); tabCS.Reset(); tabNear.clear(); rl = {}; natPos = -1; world = WorldInfo(); rivV.Reset(); riverQ.clear(); riverCount = 0;
+    tabS.Reset(); tabCS.Reset(); tabNear.clear(); rl = {}; natPos = -1; world = WorldInfo(); rivV.Reset(); riverQ.clear(); riverCount = 0; roadV.Reset(); roadOf = nullptr; roadAt = -1; roadCount = 0;
 }
 
 // ---- 色の表 ----------------------------------------------------------------
@@ -618,6 +618,35 @@ bool Renderer::setNation(Planet& p, float pos, int layer, const Story* st) {
 }
 
 // その年の人口。50年ごとの記録を、5年刻みでなめらかにつなぐ
+// 街道。線分の形は川と同じ。流量の代わりに、段階を負の数で入れる
+void Renderer::setRoads(const Story* st, int year) {
+    if (!st->roads) { roadV.Reset(); roadCount = 0; return; }
+    year = std::min(std::max(year, 0), st->roadYears - 1);
+    if (roadOf == st->rd_at && roadAt == year) return;
+    auto pack = [](V3 u) { const uint32_t z = (uint32_t)(uint8_t)(int8_t)std::lround(u.x * 127) | (uint32_t)(uint8_t)(int8_t)std::lround(u.y * 127) << 8 | (uint32_t)(uint8_t)(int8_t)std::lround(u.z * 127) << 16; float f; memcpy(&f, &z, 4); return f; };
+    if (roadOf != st->rd_at) {
+        roadOf = st->rd_at; roadAt = -1; roadSeg.assign(st->roads, {});
+        for (int e = 0; e < st->roads; e++) {
+            std::vector<V3> p; for (uint32_t i = st->rl_at[e]; i < st->rl_at[e + 1]; i++) p.push_back(normalize({st->rl_pos[3 * i] / 32767.0f, st->rl_pos[3 * i + 1] / 32767.0f, st->rl_pos[3 * i + 2] / 32767.0f}));
+            const int n = (int)p.size();
+            auto turn = [&](int i) { V3 t = p[std::min(i + 1, n - 1)] - p[std::max(i - 1, 0)]; return pack(length(t) > 1e-7f ? normalize(t) : V3{0, 0, 1}); };
+            for (int i = 0; i + 1 < n; i++) if (length(p[i + 1] - p[i]) > 1e-7f) for (float x : {p[i].x, p[i].y, p[i].z, 0.0f, p[i + 1].x, p[i + 1].y, p[i + 1].z, turn(i), turn(i + 1)}) roadSeg[e].push_back(x);
+        }
+    }
+    bool moved = roadAt < 0;
+    if (roadAt < 0 || year < roadAt) { roadNow.assign(st->roads, 0); roadAt = -1; moved = true; }
+    for (uint32_t i = st->rd_at[roadAt + 1]; i < st->rd_at[year + 1]; i++) if (st->rd_edge[i] < roadNow.size()) { roadNow[st->rd_edge[i]] = st->rd_level[i]; moved = true; }
+    roadAt = year;
+    if (!moved) return;
+    std::vector<float> v;
+    for (int lv = 1; lv <= 2; lv++) for (int e = 0; e < st->roads; e++) if (roadNow[e] == lv) { const size_t o = v.size(); v.insert(v.end(), roadSeg[e].begin(), roadSeg[e].end()); for (size_t i = o + 3; i < v.size(); i += 9) v[i] = (float)-lv; }
+    roadV.Reset(); roadCount = (int)(v.size() / 9);
+    if (v.empty()) return;
+    D3D11_BUFFER_DESC d{(UINT)(v.size() * 4), D3D11_USAGE_IMMUTABLE, D3D11_BIND_VERTEX_BUFFER};
+    D3D11_SUBRESOURCE_DATA s{v.data()};
+    dev->CreateBuffer(&d, &s, &roadV);
+}
+
 void Renderer::setPast(const Story* st, float pos) {
     const bool on = st && st->pastSteps > 0 && !rl.map.empty();
     const float at = on ? std::floor(pos / 5) * 5 : -2;
@@ -796,11 +825,7 @@ void Renderer::draw(View& v, Canvas& c) {
     }
     riverCount = 0;
     bool mapLayer = v.layer == LIVING || v.layer == RELIEF || v.layer == BIOME || v.layer == COUNTRY || v.layer == LANG || v.layer == POP || v.layer == ARRIVE;
-    if (rivV && v.rivers && v.chapter >= CH_PEOPLE && v.chapter <= CH_NOW && mapLayer && !(v.flags & F_DRAIN)) {
-        float dist = v.map ? std::fmax(v.eye.z, 0.02f) : std::fmax(length(v.eye) - 1, 0.02f);
-        float qmin = 9000 * std::pow(dist, 1.35f);             // 引くほど、大きな川だけにする
-        size_t k = std::lower_bound(riverQ.begin(), riverQ.end(), qmin, std::greater<float>()) - riverQ.begin();
-        riverCount = (int)k;
+    auto strokes = [&](ID3D11Buffer* from, UINT count) {                     // 川と街道の線
         ctx->OMSetDepthStencilState(dsRead.Get(), 0);
         ctx->OMSetBlendState(blAlpha.Get(), nullptr, ~0u);
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
@@ -812,12 +837,20 @@ void Renderer::draw(View& v, Canvas& c) {
             D3D11_BUFFER_DESC d{8, D3D11_USAGE_IMMUTABLE, D3D11_BIND_VERTEX_BUFFER};
             D3D11_SUBRESOURCE_DATA sd{off};
             dev->CreateBuffer(&d, &sd, &ob);
-            ID3D11Buffer* vb[] = {rivV.Get(), ob.Get()};
+            ID3D11Buffer* vb[] = {from, ob.Get()};
             UINT st[] = {36, 8}, of[] = {0, 0};
             ctx->IASetVertexBuffers(0, 2, vb, st, of);
-            ctx->DrawInstanced(4, (UINT)k * 6, 0, 0);
+            ctx->DrawInstanced(4, count, 0, 0);
         }
+    };
+    if (rivV && v.rivers && v.chapter >= CH_PEOPLE && v.chapter <= CH_NOW && mapLayer && !(v.flags & F_DRAIN)) {
+        float dist = v.map ? std::fmax(v.eye.z, 0.02f) : std::fmax(length(v.eye) - 1, 0.02f);
+        float qmin = 9000 * std::pow(dist, 1.35f);             // 引くほど、大きな川だけにする
+        size_t k = std::lower_bound(riverQ.begin(), riverQ.end(), qmin, std::greater<float>()) - riverQ.begin();
+        riverCount = (int)k;
+        strokes(rivV.Get(), (UINT)k * 6);
     }
+    if (roadV && roadCount && v.roads && (v.chapter == CH_NATION || (v.chapter == CH_NOW && v.sea == 0)) && mapLayer && !(v.flags & F_DRAIN)) strokes(roadV.Get(), (UINT)roadCount);
     // 仕上げ
     ctx->OMSetRenderTargets(0, nullptr, nullptr);
     ctx->ResolveSubresource(resolved.t.Get(), 0, msaa.t.Get(), 0, DXGI_FORMAT_R16G16B16A16_FLOAT);

@@ -88,7 +88,7 @@ bool Story::load(Planet& p) {
     months = opt({O(ev_mon), O(rg_fm), O(rg_tm), O(wr_fm), O(wr_tm), O(wr_na), O(wr_nd), O(pc_fm), O(pc_tm)});
     pn_cell = nullptr; pn_rate = nullptr; pastSteps = pastCells = 0;
     if (a->count("pn_rate") && a->count("pn_cell") && (*a)["pn_cell"].n && (*a)["pn_rate"].n % (*a)["pn_cell"].n == 0) { pn_cell = (*a)["pn_cell"].as<uint16_t>(); pn_rate = (*a)["pn_rate"].as<uint8_t>(); pastCells = (int)(*a)["pn_cell"].n; pastSteps = (int)((*a)["pn_rate"].n / pastCells); }
-    opt({O(sr_area)}); opt({O(ft_pope)}); opt({O(rg_yomi)}); opt({O(rt_yomi)});
+    opt({O(sr_area)}); opt({O(sr_road)}); opt({O(ft_pope)}); opt({O(rg_yomi)}); opt({O(rt_yomi)});
     if (opt({O(rt_state), O(rt_role), O(rt_from), O(rt_to), O(rt_birth), O(rt_name), O(rt_house), O(rt_gen), O(rt_folk), O(rt_lead), O(rt_att), O(rt_def), O(rt_cun), O(rt_adm), O(rt_dip), O(rt_amb), O(rt_loy), O(rt_exit), O(rt_king), O(rt_prev)})) { men = rows["rt_"]; index(rtAt, "rt_state", "rt_", count); }
     if (opt({O(hs_war), O(hs_state), O(hs_side), O(hs_from), O(hs_to)}) && opt({O(ar_t), O(ar_host), O(ar_cell), O(ar_men), O(ar_mode), O(ar_gen), O(ar_king)})) {
         hosts = rows["hs_"]; tracks = rows["ar_"];
@@ -125,6 +125,11 @@ bool Story::load(Planet& p) {
     if (a->count("pl_temp") && a->count("pl_rain") && a->count("pl_sea") && a->count("pl_res") && a->count("pl_reap") && (*a)["pl_temp"].n >= spot.size() * 12 && (*a)["pl_rain"].n >= spot.size() * 12 && std::min({(*a)["pl_sea"].n, (*a)["pl_res"].n, (*a)["pl_reap"].n}) >= spot.size()) {
         pl_temp = (*a)["pl_temp"].as<int16_t>(); pl_rain = small("pl_rain"); pl_sea = small("pl_sea"); pl_res = (*a)["pl_res"].as<uint8_t>(); pl_reap = (*a)["pl_reap"].as<uint8_t>();
     }
+    if (a->count("rd_at") && a->count("rd_edge") && a->count("rd_level") && a->count("rl_at") && a->count("rl_pos") && (*a)["rd_at"].n > 1 && (*a)["rl_at"].n > 1) {
+        rd_at = (*a)["rd_at"].as<uint32_t>(); rl_at = (*a)["rl_at"].as<uint32_t>(); rd_edge = small("rd_edge"); rd_level = (*a)["rd_level"].as<uint8_t>(); rl_pos = (*a)["rl_pos"].as<int16_t>();
+        roads = (int)(*a)["rl_at"].n - 1; roadYears = (int)(*a)["rd_at"].n - 1;
+        if (rd_at[roadYears] > std::min((*a)["rd_edge"].n, (*a)["rd_level"].n) || (size_t)rl_at[roads] * 3 > (*a)["rl_pos"].n) roads = roadYears = 0;
+    }
     if (opt({O(ps_faith), O(ps_from), O(ps_to), O(ps_cell), O(ps_kind)})) seats = rows["ps_"];
 #undef O
     for (int u = 1; u <= count; u++) { Span s = names(u); for (int i = s.a; i < s.b; i++) { auto& v = sameName[nm_text[i]]; if (v.empty() || v.back() != u) v.push_back(u); } }
@@ -141,7 +146,7 @@ bool Story::load(Planet& p) {
         {"即位", {"♔", 0xffc8d2e0, 1}}, {"幼君", {"♔", 0xffc8d2e0, 1}}, {"女王", {"♕", 0xffe6b8f0, 1}}, {"王朝交代", {"♛", 0xff5e9cf0, 1}}, {"断絶", {"♔", 0xff8f9bb0, 1}}, {"暗殺", {"♔", 0xff5e7ff0, 1}}, {"戦死", {"♔", 0xff5e7ff0, 1}}, {"継承法", {"♔", 0xffe0d0a0, 1}}, {"継承戦争", {"⚔", 0xff5e9cf0, 1}}, {"合同", {"♛", 0xffe6b8f0, 1}},
         {"宣戦", {"⚔", 0xff5e7ff0, 2}}, {"参戦", {"⚔", 0xff8f9bb0, 2}}, {"正当化", {"✎", 0xff5e9cf0, 2}}, {"断念", {"●", 0xff8f9bb0, 2}}, {"講和", {"⚐", 0xff9be08c, 2}}, {"白紙", {"⚐", 0xffc8d2e0, 2}}, {"首都陥落", {"✹", 0xff5e7ff0, 2}}, {"同盟", {"●", 0xff9be08c, 2}}, {"朝貢", {"●", 0xff6ed8ff, 2}}, {"属国", {"●", 0xff6ed8ff, 2}}, {"連合", {"⚔", 0xffe6b8f0, 2}},
         {"会戦", {"⚔", 0xff6ed8ff, 2}}, {"引き分け", {"⚔", 0xffc8d2e0, 2}}, {"寝返り", {"↔", 0xff5e7ff0, 2}}, {"占領", {"✹", 0xff5e9cf0, 2}}, {"仲裁", {"⚐", 0xffe6b8f0, 5}},
-        {"封土", {"♜", 0xff6ed8ff, 0}}, {"連合王国", {"♛", 0xffe6b8f0, 0}}, {"連邦", {"★", 0xffe8c890, 0}}, {"加盟", {"●", 0xffe8c890, 0}}, {"脱退", {"✹", 0xff5e9cf0, 0}},
+        {"封土", {"♜", 0xff6ed8ff, 0}}, {"街道", {"≡", 0xffe0d0a0, 0}}, {"連合王国", {"♛", 0xffe6b8f0, 0}}, {"連邦", {"★", 0xffe8c890, 0}}, {"加盟", {"●", 0xffe8c890, 0}}, {"脱退", {"✹", 0xff5e9cf0, 0}},
         {"教皇", {"◎", 0xffffffff, 5}}, {"寄進", {"◎", 0xff6ed8ff, 5}}, {"戴冠", {"♛", 0xffffffff, 5}}, {"不承認", {"♔", 0xff5e9cf0, 5}}, {"破門", {"✕", 0xff5e7ff0, 5}}, {"聖戦の呼びかけ", {"⚔", 0xffffffff, 5}}, {"対立教皇", {"◎", 0xff5e7ff0, 5}}, {"教皇の合一", {"◎", 0xff9be08c, 5}},
         {"大移動", {"➤", 0xfff0b464, 3}}, {"侵入", {"➤", 0xfff0b464, 3}}, {"民族分岐", {"↔", 0xfff0b464, 3}}, {"言語消滅", {"✕", 0xfff0b464, 3}}, {"宮廷語", {"✎", 0xfff0b464, 3}}, {"地名", {"✎", 0xfff0b464, 3}},
         {"破綻", {"▼", 0xff5e9cf0, 4}}, {"飢饉", {"▼", 0xff5e9cf0, 4}}, {"疫病", {"☠", 0xff9be08c, 4}}, {"冷害", {"❄", 0xffffc18f, 4}}, {"技術", {"✦", 0xff6ed8ff, 4}}, {"磁気嵐", {"✺", 0xffa090ff, 4}}, {"客星", {"★", 0xffffe8c8, 4}},
@@ -149,7 +154,7 @@ bool Story::load(Planet& p) {
     for (auto& k : kinds) { auto i = look.find(k); style.push_back(i == look.end() ? Kind{"●", 0xffc8d2e0, 0} : i->second); }
     for (int i = 0; i < events; i++) if (ev_kind[i] < 0 || ev_kind[i] >= (int)std::min(kinds.size(), says.size())) events = i;
     level.assign(events, 0);                                              // 時代ごとに、大きいものから選ぶ（人口の多い時代に偏らないように）
-    static const char* quiet[] = {"離脱", "離反", "白紙", "参戦", "同盟", "朝貢", "属国", "宣戦", "正当化", "断念", "独立戦", "即位", "幼君", "鎮圧", "継承法", "内乱終結", "宮廷語", "議会", "断絶", "磁気嵐", "客星", "引き分け", "寝返り", "占領", "加盟", "封土", "不承認"};       // 左下の一覧にはのせない
+    static const char* quiet[] = {"離脱", "離反", "白紙", "参戦", "同盟", "朝貢", "属国", "宣戦", "正当化", "断念", "独立戦", "即位", "幼君", "鎮圧", "継承法", "内乱終結", "宮廷語", "議会", "断絶", "磁気嵐", "客星", "引き分け", "寝返り", "占領", "加盟", "封土", "不承認", "街道"};       // 左下の一覧にはのせない
     std::vector<char> minor;
     for (auto& k : kinds) minor.push_back(std::any_of(std::begin(quiet), std::end(quiet), [&](const char* s) { return k == s; }));
     auto pick = [&](int span, int most, int each, uint8_t v) {

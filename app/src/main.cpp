@@ -203,7 +203,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
         if (opt.count(L"month")) a.pos[a.ch] = num(L"month", 0) / 12;
         if (opt.count(L"battle")) { const auto c = a.cam; a.openBattle((int)num(L"battle", 0)); a.battleAt = num(L"stage", 0); if (opt.count(L"lon")) a.goal = c; a.cam = a.goal; }
         if (opt.count(L"war")) { const auto c = a.cam; a.openWar((int)num(L"war", 0)); if (opt.count(L"pos")) a.pos[CH_NATION] = num(L"pos", 0); if (opt.count(L"lon")) a.goal = c; a.cam = a.goal; }
-        l.focus = num(L"focus", 0) > 0; l.held = num(L"held", 1) > 0; l.army = num(L"army", 1) > 0; a.finding = num(L"find", 0) > 0;
+        l.focus = num(L"focus", 0) > 0; l.held = num(L"held", 1) > 0; l.army = num(L"army", 1) > 0; l.roads = num(L"roads", 1) > 0; a.finding = num(L"find", 0) > 0;
         if (opt.count(L"place")) { a.spotAt = fromLonLat(a.cam.lon, a.cam.lat); a.hasSpot = true; }
         if (opt.count(L"export")) { tell(narrow(a.exportState((int)num(L"export", 1)))); tell(narrow(a.exportNames())); }
         if (opt.count(L"bench")) {

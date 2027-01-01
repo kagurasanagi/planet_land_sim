@@ -454,6 +454,7 @@ static void lookPanel(App& A) {
         float w = 150 * K;
         Checkbox("地名", &l.names); SameLine(w); Checkbox("都市", &l.cities);
         Checkbox("川", &l.rivers); SameLine(w); Checkbox("国境・言語境界", &l.border);
+        if (A.S.roads && (A.ch == CH_NATION || A.ch == CH_NOW)) { Checkbox("街道", &l.roads); tip("国が造った道。薄い線は、手入れをする国がなくなって荒れた道"); }
         Checkbox("自転軸", &l.axis); SameLine(w); Checkbox("経緯線", &l.grid);
         Checkbox("イベント", &l.marks); SameLine(w); Checkbox("プレート境界", &l.plateLine);
         Checkbox("極移動の軌跡", &l.path); tip("真の極移動による北極の軌跡（地殻変動のみ）");

@@ -16,6 +16,7 @@
   economy.py  人口と収容力、作柄と飢饉、疫病、税と国庫、技術、資源、都市
   armies.py   大きな戦争の、軍の位置、補給、会戦
   wars.py     国どうしの関係、外交の方針、宣戦、占領、講和と割譲、同盟、朝貢と属国
+  roads.py    街道の造営、手入れ、荒廃
   unions.py   公国と侯国、同君連合と連合王国、連邦と合衆国
   church.py   教皇と教皇領
   folk.py     民族の割合、同化、移住、大移動、分岐、民族意識
@@ -37,7 +38,7 @@ from .mesh import R_KM
 KINDS = ["建国", "滅亡", "即位", "幼君", "女王", "王朝交代", "共和制", "断絶", "暗殺", "戦死", "継承法", "継承戦争", "称帝", "政体", "遷都", "離反", "独立", "崩壊", "分割相続",
          "宣戦", "参戦", "講和", "首都陥落", "同盟", "朝貢", "属国", "併合", "合同", "連合", "破綻", "飢饉", "疫病", "冷害", "技術", "大移動", "民族分岐", "言語交替",
          "言語消滅", "宮廷語", "改名", "議会", "侵入", "鎮圧", "離脱", "内乱終結", "革命", "開教", "国教", "分派", "正当化", "断念", "会戦", "引き分け", "寝返り", "占領",
-         "封土", "連合王国", "連邦", "加盟", "脱退", "教皇", "寄進", "戴冠", "不承認", "破門", "仲裁", "聖戦の呼びかけ", "対立教皇", "教皇の合一"]
+         "封土", "連合王国", "連邦", "加盟", "脱退", "教皇", "寄進", "戴冠", "不承認", "破門", "仲裁", "聖戦の呼びかけ", "対立教皇", "教皇の合一", "街道"]
 KIND = {k: i for i, k in enumerate(KINDS)}
 
 CROWN = 120                                              # 皇帝を名のれる広さ（マス。約150万km2）。3分の1より小さくなると、王国に戻ることがある
@@ -54,6 +55,7 @@ class Nations:
         from .economy import Economy
         from .faith import Faith
         from .folk import Folk
+        from .roads import Roads
         from .rulers import Rulers
         from .season import Season
         from .unions import Unions
@@ -120,7 +122,7 @@ class Nations:
         self.parent = np.full(S, -1)
         self.free = list(range(S - 1, -1, -1))
         self.full = 0
-        self.dist = np.zeros(K)
+        self.dist, self.way = np.zeros(K), np.zeros(K)                         # 都からの距離と、街道で近くなる分を入れた道のり km
         self.events, self.log, self.series, self.states = [], [], [], {}
         self.whys, self.cause = [], Cause(self)                                # 出来事の理由（events と同じ並び）
         self.ev_at, self.quiet = 0, 6
@@ -138,6 +140,7 @@ class Nations:
         self.eco, self.folk = Economy(self, res), Folk(self, E, X, tree)
         self.court = Court(self)
         self.rulers, self.wars, self.faith = Rulers(self), Wars(self), Faith(self)
+        self.roads = Roads(self)
         self.armies = self.wars.armies = Armies(self)
         self.unions, self.church = Unions(self), Church(self)
         self.causes = {}
@@ -228,7 +231,7 @@ class Nations:
         r = self.states[int(self.uid[s])]
         r[1], r[4], r[5] = y, int(self.uid[by]) if by >= 0 else -1, int(self.top_n[s])
         self.alive[s], self.uid[s], self.n[s], self.cap[s] = False, -1, 0, -1
-        self.atwar[s] = False
+        self.atwar[s], self.roads.km[s] = False, 0
         self.free.append(s)
 
     def renew(self, s, y):
@@ -351,7 +354,8 @@ class Nations:
         self.pop_ = np.bincount(os, p, S)
         self.reach = 330 * (1 + 2.6 * self.bur + 0.6 * self.wri) * F_REACH[self.form] * (1 + 0.5 * y / self.start)
         self.dist[cs] = np.arccos(np.clip((self.pos[cs] * self.pos[self.cap[os]]).sum(1), -1, 1)) * R_KM
-        self.far = self.dist[cs] * self.rough[cs]
+        self.way[cs] = self.dist[cs] * self.roads.cut(os, cs)
+        self.far = self.way[cs] * self.rough[cs]
         dom = self.folk.dom[cs]
         self.alien = dom != self.rul[os]
         self.foreign = np.bincount(os, p * self.alien, S) / np.maximum(self.pop_, 1)
@@ -750,10 +754,10 @@ class Nations:
         self.ev_at = len(self.events)
         if y % 5 == 0:
             a = np.flatnonzero(self.alive & (self.n >= 3))
-            e = self.eco
+            e, c = self.eco, np.flatnonzero((self.own >= 0) & (self.own < self.S))
             self.series.append(np.stack([np.full(len(a), y), self.uid[a], self.n[a], self.pop_[a], e.gold[a], e.rev[a], self.wars.men[a], self.leg[a] * 100, self.unrest[a] * 100,
                                          self.wars.stance[a], self.rul[a], self.foreign[a] * 100, e.out[a], e.land[a], e.trade[a], e.mine[a], e.pay[a] / 5, e.army[a],
-                                         np.bincount(self.os, self.area[self.cs], self.S)[a]], 1).astype(np.float32))
+                                         np.bincount(self.own[c], self.area[c], self.S)[a], self.roads.km[a]], 1).astype(np.float32))
             e.pay[:] = 0
 
     def moved(self):
@@ -774,6 +778,7 @@ class Nations:
         self.tally(y)
         self.cause.snap()
         self.eco.year(y)
+        self.roads.year(y)
         self.court.year(y)
         self.rulers.year(y)
         self.govern(y)
@@ -806,7 +811,7 @@ class Nations:
         self.time, self.clocks = {}, []
         for name in ("activate", "tally", "quarrels", "govern", "traits", "skirmish", "breakup", "tidy", "record"):
             self._clock(self, name)
-        self._clock(self.eco, "year", "eco"), self._clock(self.rulers, "year", "rulers"), self._clock(self.court, "year", "court"), self._clock(self.wars, "year", "wars"), self._clock(self.wars, "month", "wars.month"), self._clock(self.armies, "month", "armies"), self._clock(self.unions, "year", "unions"), self._clock(self.church, "year", "church"), self._clock(self.folk, "year", "folk"), self._clock(self.faith, "year", "faith")
+        self._clock(self.eco, "year", "eco"), self._clock(self.roads, "year", "roads"), self._clock(self.rulers, "year", "rulers"), self._clock(self.court, "year", "court"), self._clock(self.wars, "year", "wars"), self._clock(self.wars, "month", "wars.month"), self._clock(self.armies, "month", "armies"), self._clock(self.unions, "year", "unions"), self._clock(self.church, "year", "church"), self._clock(self.folk, "year", "folk"), self._clock(self.faith, "year", "faith")
         t0 = time.time()
         for y in range(years or self.start + 1):
             self.step(y)
@@ -840,13 +845,13 @@ class Nations:
             self.states[int(self.uid[s])][5] = int(self.top_n[s])
         self.log_at = np.cumsum([0] + [len(x[0]) for x in self.log])
         self.log_cell, self.log_own, self.log_mon = (np.concatenate([x[k] for x in self.log]) for k in (0, 1, 2))
-        self.series = np.concatenate(self.series) if self.series else np.zeros((0, 19), np.float32)
+        self.series = np.concatenate(self.series) if self.series else np.zeros((0, 20), np.float32)
         self.dt = 1
         self.pol = np.full(self.L.m.n, -1)
         self.pol[self.cell] = self.own
 
     def report(self):
-        return self.armies.report()
+        return self.armies.report() | self.roads.report()
 
     def check(self):
         """こわれていないかの検査（試験と調整のとき）。"""
@@ -863,5 +868,6 @@ class Nations:
         assert (w.lord[l[l >= 0]] < 0).all() and a[l[l >= 0]].all(), "宗主の入れ子"
         assert np.allclose(self.folk.X.sum(1), 1, atol=1e-3)
         self.armies.check()
+        self.roads.check()
         k = self.occ >= 0
         assert a[self.occ[k]].all() and (w.war[self.occ[k], self.own[k]] > 0).all(), "終わった戦争の占領"
