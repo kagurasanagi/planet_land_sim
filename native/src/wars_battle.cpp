@@ -105,7 +105,8 @@ int64_t wars::begin(State& w, int64_t a, int64_t d, int64_t y, const std::string
                 w.atwar[t] = true;
                 if (w.n[t] < 8) continue;
                 const int64_t tie = lord[t] == lead ? w.wars_lordk[t] : 0;
-                nations::event(w, y, "参戦", {.a = t, .b = lead, .cell = w.cap[t], .hint = ally(t, lead) ? "同盟の約束" : tie == 4 ? "主君への務め" : tie == 3 ? "同じ君主をいただく国" : lord[t] == lead ? "属国のつとめ" : "従う国を守るため"});
+                nations::event(w, y, "参戦", {.a = t, .b = lead, .cell = w.cap[t],
+                               .hint = ally(t, lead) ? "同盟の約束" : tie == 4 ? "主君への務め" : tie == 3 ? "同じ君主をいただく国" : lord[t] == lead ? "属国のつとめ" : "従う国を守るため"});
             } else if (defend && p == p0 && ally(t, lead)) {        // 見捨てた
                 ally(t, lead) = ally(lead, t) = false;
                 pact(w, 0, t, lead, y, false);
@@ -115,7 +116,9 @@ int64_t wars::begin(State& w, int64_t a, int64_t d, int64_t y, const std::string
     }
     for (int64_t t : more) {                                        // 一緒に攻める国（連合、聖戦）
         const Ints &A = r().A, &B = r().B;
-        if (war(t, d) || has(A, t) || has(B, t) || std::any_of(A.begin(), A.end(), [&](int64_t e) { return war(t, e); }) || std::any_of(B.begin(), B.end(), [&](int64_t e) { return tied(t, e); })) continue;
+        if (war(t, d) || has(A, t) || has(B, t) ||
+            std::any_of(A.begin(), A.end(), [&](int64_t e) { return war(t, e); }) ||
+            std::any_of(B.begin(), B.end(), [&](int64_t e) { return tied(t, e); })) continue;
         r().A.push_back(t);
         link(w, k);
         w.atwar[t] = true;
@@ -349,7 +352,8 @@ void wars::finish(State& w, int64_t k, int64_t y, double score, int64_t gone) {
         for (int64_t i = 0, m = std::max<int64_t>(1, std::nearbyint(0.55 * got.size())); i < m && i < (int64_t)o.size(); i++) give.push_back(got[o[i]]);
         if (cb == TRIBUTE && score > 0) give.clear(), done = "朝貢";
     }
-    if (cb == SUCCESSION && score >= 0.3 && done != "併合" && w.alive[a] && w.alive[d] && w.wars_lord[a] < 0 && (w.wars_lord[d] < 0 || w.wars_lordk[d] == 1)) give.clear(), done = "合同";      // 攻めた側の君主が、相手の位も継ぐ
+    if (cb == SUCCESSION && score >= 0.3 && done != "併合" && w.alive[a] && w.alive[d] && w.wars_lord[a] < 0 && (w.wars_lord[d] < 0 || w.wars_lordk[d] == 1))
+        give.clear(), done = "合同";                                // 攻めた側の君主が、相手の位も継ぐ
     const bool whole = done == "併合" || done == "鎮圧" || done == "内乱終結";
     if (!whole) {                                                   // 1回に失うのは4割まで。都は残す
         std::map<int64_t, int64_t> lost;
@@ -369,7 +373,8 @@ void wars::finish(State& w, int64_t k, int64_t y, double score, int64_t gone) {
         w.eco_pay[lose] -= loot;
         const bool merged = done == "併合";
         if (whole && size >= 5 && cb != CIVIL)
-            nations::event(w, y, merged ? Kind("併合") : Kind("鎮圧"), {.a = win, .b = lose, .cell = w.cap[lose], .val = w.now() - r.y, .size = top, .hint = merged ? "戦争に勝ち、都と領土の半分以上を占領した" : "もとの国が反乱の土地を取り返した"});
+            nations::event(w, y, merged ? Kind("併合") : Kind("鎮圧"), {.a = win, .b = lose, .cell = w.cap[lose], .val = w.now() - r.y, .size = top,
+                            .hint = merged ? "戦争に勝ち、都と領土の半分以上を占領した" : "もとの国が反乱の土地を取り返した"});
         std::map<int64_t, Ints> to;
         for (int64_t c : give) {
             auto i = gw.find(c);

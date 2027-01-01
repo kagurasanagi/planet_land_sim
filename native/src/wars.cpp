@@ -210,7 +210,8 @@ void wars::year(State& w, int64_t y) {
         int64_t p = w.wars_pa[i], q = w.wars_pb[i], pq = p * S + q;
         int64_t cp = w.faith_sf[p], cq = w.faith_sf[q];
         float gr = std::max(w.wars_gr[pq], w.wars_gr[q * S + p]), fr = w.wars_fr[pq];
-        double goal = 0.35 * folk::near(w, w.rul[p], w.rul[q]) + 0.20 * faith::near(w, cp, cq) - 0.25 * faith::clash(w, cp, cq) + 0.4 * w.wars_ally[pq] + 0.2f * w.wars_trd[pq] + 0.3f * w.wars_kin[pq] - 0.8f * gr -
+        double goal = 0.35 * folk::near(w, w.rul[p], w.rul[q]) + 0.20 * faith::near(w, cp, cq) - 0.25 * faith::clash(w, cp, cq) +
+                      0.4 * w.wars_ally[pq] + 0.2f * w.wars_trd[pq] + 0.3f * w.wars_kin[pq] - 0.8f * gr -
                       0.15 * (w.wars_war[pq] > 0);
         f[i] = fr + 0.05 * (goal - fr);
         both(w, w.wars_fr, p, q, (float)f[i]);
@@ -236,7 +237,8 @@ void wars::year(State& w, int64_t y) {
         w.wars_tr[s] = clip(w.eco_gold[s] / rev[s], 0, 2);
         w.wars_mil[s] = arms[s];
         double afford = 0.60 * rev[s] / 5.0;
-        want[s] = 0.012 * w.pop_[s] * (0.4 + 1.2 * w.Ub[s]) * (w.atwar[s] ? 1.6 : 1.0) * (w.form[s] == KHAN ? 5.0 : w.form[s] == PAPAL ? 0.5 : 1.0) * (0.7 + 0.3 * w.unions_force[s]);      // 州の多い国は、中央に集まる兵が少ない
+        want[s] = 0.012 * w.pop_[s] * (0.4 + 1.2 * w.Ub[s]) * (w.atwar[s] ? 1.6 : 1.0) *
+                  (w.form[s] == KHAN ? 5.0 : w.form[s] == PAPAL ? 0.5 : 1.0) * (0.7 + 0.3 * w.unions_force[s]);      // 州の多い国は、中央に集まる兵が少ない
         want[s] = std::min(want[s], afford * (w.atwar[s] ? 1.5 : 1.0) + 0.1 * w.eco_gold[s] / 5);
     }
     for (int64_t s : a) w.wars_men[s] += 0.2 * (want[s] - w.wars_men[s]);
@@ -326,7 +328,8 @@ void wars::bonds(State& w, int64_t y, const Ints& a) {
     Rng& g = w.wars_rng;
     for (size_t i = 0; i < w.wars_pa.size(); i++) {
         int64_t s = w.wars_pa[i], t = w.wars_pb[i], st = s * S + t;
-        double p = 0.012 * (1 + 2 * w.wars_ally[st]) * (1 + 0.3f * std::min(std::max(eff(w, s, 2) + eff(w, t, 2), -2.0f), 2.0f)) * (w.wars_fr[st] > 0) * !elected(w.form[s]) * !elected(w.form[t]) * (w.wars_war[st] == 0);
+        double p = 0.012 * (1 + 2 * w.wars_ally[st]) * (1 + 0.3f * std::min(std::max(eff(w, s, 2) + eff(w, t, 2), -2.0f), 2.0f)) *
+                   (w.wars_fr[st] > 0) * !elected(w.form[s]) * !elected(w.form[t]) * (w.wars_war[st] == 0);
         if (g.random() < p) {
             both(w, w.wars_kin, s, t, std::min(1.0f, w.wars_kin[st] + 0.5f));
             both(w, w.wars_fr, s, t, w.wars_fr[st] + 0.15f);
@@ -504,12 +507,14 @@ void wars::declare(State& w, int64_t y) {
     Ints k;
     for (size_t i = 0; i < n; i++) {
         int64_t a = A[i], b = B[i], ab = a * S + b, la = w.wars_lord[a], lb = w.wars_lord[b], fa = w.faith_sf[a], fb = w.faith_sf[b];
-        u[i] = w.par_war + 1.1 * clip(std::log(r[i]), -2, 2) + 0.6 * std::log(std::max<int64_t>(w.n[a], 1) / 10.0) + 0.8f * eff(w, a, 3) + ST[w.wars_stance[a]] + 0.3 * w.wars_mom[a] + 1.0f * w.wars_gr[ab] -
+        u[i] = w.par_war + 1.1 * clip(std::log(r[i]), -2, 2) + 0.6 * std::log(std::max<int64_t>(w.n[a], 1) / 10.0) + 0.8f * eff(w, a, 3) + ST[w.wars_stance[a]] +
+               0.3 * w.wars_mom[a] + 1.0f * w.wars_gr[ab] -
                1.5f * w.wars_fr[ab] - 1.5f * w.wars_kin[ab] - 0.8f * w.wars_trd[ab] + 0.5 * (w.hand[b] >= y - 2 || w.civ[b] > 0) - 1.0 * (w.eco_fd[a] > 0.2) - 1.2 * w.atwar[a] -
                2.0 * (w.civ[a] > 0) + 0.15 * std::min(want[b], 3.0) + 0.4 * (w.form[a] == KHAN) -
                1.5 * (w.form[a] == PAPAL) - 2.5 * (w.form[b] == PAPAL && fa == fb) + 1.0 * w.unions_heir.has({w.uid[a], w.uid[b]}) +
                0.4 * faith::clash(w, fa, fb) * std::min(std::max(1 - 0.4f * eff(w, a, 4), 0.0f), 2.0f);
-        bool ban = w.n[a] <= 3 || (w.n[b] <= 3 && lb < 0 && hs[b] == 0) || w.wars_war[ab] > 0 || w.wars_truce[ab] >= (float)y || w.wars_ally[ab] || la == b || lb == a || (la >= 0 && (la == lb || w.wars_lordk[a] >= 2));
+        bool ban = w.n[a] <= 3 || (w.n[b] <= 3 && lb < 0 && hs[b] == 0) || w.wars_war[ab] > 0 || w.wars_truce[ab] >= (float)y ||
+                   w.wars_ally[ab] || la == b || lb == a || (la >= 0 && (la == lb || w.wars_lordk[a] >= 2));
         if (w.wars_rng.random() < sig(u[i]) && !ban) k.push_back(i);
     }
     std::set<int64_t> done;
