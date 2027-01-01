@@ -483,7 +483,7 @@ class Wars:
             return
         P = self.P
         tot = np.bincount(self.A, P[self.B], W.S)
-        H = a[(P[a] > 0.3 * (P[a] + tot[a])) & (self.grow[a] > 0.15) & (W.n[a] >= 25) & W.alive[a]]      # まわりの国を全部合わせた力の4割を超え、30年で15%以上広がった国
+        H = a[(P[a] > 0.3 * (P[a] + tot[a])) & (self.grow[a] > 0.15) & (W.n[a] >= 25) & W.alive[a]]      # まわりの国を全部合わせた力の3割を超え、30年で15%以上広がった国
         for h in H[g.random(len(H)) < 0.25]:
             W.later(h, "coalition", h)
 
@@ -873,7 +873,7 @@ class Wars:
                 give, done = give[:0], "朝貢"
         if cb == "継承" and score >= 0.3 and done != "併合" and W.alive[a] and W.alive[d] and self.lord[a] < 0 and (self.lord[d] < 0 or self.lordk[d] == 1):      # 攻めた側の君主が、相手の位も継ぐ
             give, done = give[:0], "合同"
-        if len(give) and done not in ("併合", "鎮圧", "内乱終結"):               # 1回に失うのは3分の1まで
+        if len(give) and done not in ("併合", "鎮圧", "内乱終結"):               # 1回に失うのは4割まで
             for s in np.unique(W.own[give]):
                 k = np.flatnonzero(W.own[give] == s)
                 lim = max(1, int(0.40 * W.n[s]))
@@ -927,7 +927,7 @@ class Wars:
 
     def close(self, y):
         for k, v in self.open.items():
-            self.pacts.append((k[0], k[1], k[2], v, y))
+            self.pacts.append((k[0], k[1], k[2], v, float(y)))
         self.open = {}
         for w, r in sorted(self.id.items()):                                  # いまも続いている戦争。終わりは計算の最後の月にしておく
             self.wlog.append((r["ua"], r["ud"], r["y"], self.W.now, r["cb"], r["bs"], r["na"], r["nd"], len(r["A"]) + len(r["B"]), 0, r["big"]))

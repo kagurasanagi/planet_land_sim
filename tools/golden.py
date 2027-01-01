@@ -24,6 +24,7 @@ import numpy as np
 ROOT = Path(__file__).parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 from planet import state as pack_state  # noqa: E402
+from planet.armies import Host  # noqa: E402
 from planet.state import TABLES, lengths, pack, rng as state, unpack  # noqa: E402
 
 
@@ -158,6 +159,8 @@ class Say:
             self.text.append(v)
         elif isinstance(v, np.ndarray) and v.ndim == 0 or np.isscalar(v):
             self.num.append(float(v))
+        elif isinstance(v, Host):                                            # 軍は、番号1つの一覧
+            self.put([v.id])
         elif isinstance(v, dict):
             self.num.append(float(len(v)))
             for k, x in v.items():

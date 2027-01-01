@@ -86,6 +86,7 @@ class Nations:
         self.walk = np.maximum(g(L.walk), 1.0)
         self.rough = np.sqrt(self.walk / 1.5)
         self.def_ = (1.1 * np.clip(g(L.relief) / 300, 0, 3) + 0.5 * np.clip(g(L.elev) / 1500, 0, 2) + 1.0 * g(L.wet)).astype(np.float32)
+        self.wet = np.asarray(g(L.wet), np.float64)                              # 湿地の割合
         self.coast, self.river = g(L.sea_near), g(L.q) > 400
         self.bigriver = g(L.q) > 1500
         self.port_ = self.coast | self.bigriver

@@ -5,6 +5,14 @@
 from __future__ import annotations
 
 
+def total(v):
+    """順に足す。Python の sum は、numpy の小数なら順に足し、ふつうの小数なら誤差を補うので、型で最後の桁が変わる。"""
+    r = 0.0
+    for x in v:
+        r += x
+    return r
+
+
 def dot3(a, b):
     """最後の軸（3つ）の内積。a, b のどちらかが1本でもよい。"""
     return a[..., 0] * b[..., 0] + a[..., 1] * b[..., 1] + a[..., 2] * b[..., 2]

@@ -214,6 +214,7 @@ std::unique_ptr<State> nations::begin(const Store& in) {
         w.walk[c] = std::max(at("walk", i), 1.0);
         w.rough[c] = std::sqrt(w.walk[c] / 1.5);
         w.def_[c] = (float)(1.1 * clip(at("relief", i) / 300, 0, 3) + 0.5 * clip(at("elev", i) / 1500, 0, 2) + 1.0 * at("wet", i));
+        w.wet[c] = at("wet", i);
         w.coast[c] = at("sea_near", i), w.river[c] = at("q", i) > 400, w.bigriver[c] = at("q", i) > 1500;
         w.port_[c] = w.coast[c] || w.bigriver[c];
         w.cap0[c] = std::max(at("dens", i) * at("area", i) * at("landf", i), 30.0);      // 工業化より前の、いっぱいまで増えた人口

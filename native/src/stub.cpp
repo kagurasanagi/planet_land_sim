@@ -8,40 +8,6 @@
 static Say none(State&, const std::string& name, const Say&) { throw std::runtime_error(name + " は、まだ C++ にない"); }
 Say (*on_outside)(State&, const std::string&, const Say&) = none;
 
-// ---- 組A ----
-namespace armies {
-void start_year(State& w, int64_t y) { outside(w, "armies.start_year", y); }
-void raise_(State& w, int64_t war) { outside(w, "armies.raise_", war); }
-void month(State& w, int64_t y, int64_t m) { outside(w, "armies.month", y, m); }
-void drop(State& w, int64_t war, int64_t k) { outside(w, "armies.drop", war, k); }
-void leave(State& w, int64_t war, int64_t s) { outside(w, "armies.leave", war, s); }
-std::string tell(const State& w, int64_t k) { return outside(const_cast<State&>(w), "armies.tell", k).s(); }
-void turned(State& w, int64_t s, int64_t lead, int64_t war, int64_t k) { outside(w, "armies.turned", s, lead, war, k); }
-void slain(State& w, int64_t s, int64_t u, int64_t row, int64_t k) { outside(w, "armies.slain", s, u, row, k); }
-void desert(State& w, int64_t t, int64_t l, int64_t k) { outside(w, "armies.desert", t, l, k); }
-}
-
-// ---- 組B ----
-namespace wars {
-void start(State& w, int64_t s, int64_t parent, int64_t y) { outside(w, "wars.start", s, parent, y); }
-void end_state(State& w, int64_t s, int64_t y) { outside(w, "wars.end_state", s, y); }
-void rename(State& w, int64_t old, int64_t now, int64_t y) { outside(w, "wars.rename", old, now, y); }
-void year(State& w, int64_t y) { outside(w, "wars.year", y); }
-void month(State& w, int64_t y, int64_t m) { outside(w, "wars.month", y, m); }
-void close(State& w, int64_t y) { outside(w, "wars.close", y); }
-int64_t begin(State& w, int64_t a, int64_t d, int64_t y, const std::string& cb, const Ints& goal, const std::string& why, const Ints& more) { return outside(w, "wars.begin", a, d, y, cb, goal, why, more).i(); }
-void finish(State& w, int64_t war, int64_t y, double score, int64_t gone) { outside(w, "wars.finish", war, y, score, opt(gone)); }
-void leave(State& w, int64_t war, int64_t s) { outside(w, "wars.leave", war, s); }
-void bind(State& w, int64_t s, int64_t lord, int64_t kind, int64_t y) { outside(w, "wars.bind", s, lord, kind, y); }
-void unbind(State& w, int64_t s, int64_t y) { outside(w, "wars.unbind", s, y); }
-void part_ways(State& w, int64_t a, int64_t b, int64_t y) { outside(w, "wars.part_ways", a, b, y); }
-void tie(State& w, int64_t s, int64_t l, int64_t k, double x, int64_t what, int64_t y) { outside(w, "wars.tie", s, l, k, x, what, y); }
-void submit(State& w, int64_t s, int64_t l, int64_t y) { outside(w, "wars.submit", s, l, y); }
-void befriend(State& w, int64_t a, int64_t b, int64_t y, const std::string& hint, int64_t least) { outside(w, "wars.befriend", a, b, y, hint, least); }
-void coalition(State& w, int64_t h, int64_t y) { outside(w, "wars.coalition", h, y); }
-void aim(State& w, int64_t a, int64_t d, int64_t y, double r) { outside(w, "wars.aim", a, d, y, r); }
-}
-
 // ---- 組C ----
 namespace economy {
 void start(State& w, int64_t s, int64_t parent, const Ints& c) { outside(w, "economy.start", s, parent, c); }

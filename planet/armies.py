@@ -20,7 +20,7 @@ import numpy as np
 
 from . import acts
 from .court import ATT, CUN, DEF, LEAD
-from .exact import dot3
+from .exact import dot3, total
 from .forms import ELECTED, F_ATT, F_DEF, KHAN
 from .mesh import R_KM
 
@@ -154,7 +154,7 @@ class Armies:
         r = self.hosts[h.id]
         r[4] = self.W.y * 12 + self.W.mon
         if self.W.alive[h.s]:
-            self.field[h.s] = max(self.field[h.s] - h.men + sum(m for _, m in h.allies), 0)
+            self.field[h.s] = max(self.field[h.s] - h.men + total(m for _, m in h.allies), 0)
 
     def leave(self, w, s):
         """国 s が、戦争 w から抜けた。"""
@@ -240,7 +240,7 @@ class Armies:
         men = W.wars.men
         mine = [h for v in self.at.values() for side in v for h in side]
         for h in mine:
-            f[h.s] += h.men - sum(m for _, m in h.allies)
+            f[h.s] += h.men - total(m for _, m in h.allies)
         for h in mine:
             k = 0.85 * men[h.s] / max(f[h.s], 1)
             if k < 1:
@@ -367,8 +367,8 @@ class Armies:
             lost = lost[side[W.occ[lost]] == foe]
         if h.side == 2 and len(lost):
             return pick(lost)
-        mine = sum(x.men for x in self.at[h.w][h.side - 1])
-        his = sum(x.men for x in foes) + 0.25 * W.wars.men[other]
+        mine = total(x.men for x in self.at[h.w][h.side - 1])
+        his = total(x.men for x in foes) + 0.25 * W.wars.men[other]
         if h.side == 2 and mine < 0.9 * his:                                   # 守る側は、狙われた土地の近くで待つ
             c = r["goal"][W.own[r["goal"]] == h.s]
             c = pick(c) if len(c) else int(W.cap[h.s])
@@ -429,7 +429,7 @@ class Armies:
         free = W.own[c] == h.s                                               # もとの自分の土地は、取り返しやすい
         mil = W.wars.mil
         need = self.pace * (0.25 * W.eco.N[c] + 2500) * (1 + 0.5 * float(W.def_[c]) * (1 - 0.3 * W.eco.T[c, 10])) * (4.0 if cap else 1.0) * (0.6 + 0.6 * self.home[o]) * (0.5 if free else 1) * (1 + 1.3 * mil[o]) / (1 + 1.3 * mil[h.s]) * F_DEF[W.form[o]] / F_ATT[W.form[h.s]]
-        need *= 1 + 2 * sum(f.men for f in inside) / max(h.men, 1)              # こもった軍が守る
+        need *= 1 + 2 * total(f.men for f in inside) / max(h.men, 1)              # こもった軍が守る
         h.prog += h.men * (0.4 + 0.6 * h.sup) * (1 + 0.12 * self.skill(h)[1]) * max(self.speed[m][c], 0.35) / max(float(need), 1.0)
         if h.prog >= 1:
             W.wars.soon[m].append((c, h.s, o, w))
@@ -557,16 +557,16 @@ class Armies:
         for i, h in enumerate((p, q)):                                         # 近くの味方も加わる
             X[i] += [o for o in self.at[w][h.side - 1] if o is not h and o.mode not in (RETREAT, REST, GATHER) and self.km(o.c, c) < NEAR]
         sk = [self.skill(p), self.skill(q)]
-        men0 = [sum(h.men for h in v) for v in X]
+        men0 = [total(h.men for h in v) for v in X]
         ally = [[[*a, h] for h in v for a in h.allies] + [[h.s, h.men, h] for h in v[1:] if h.s != v[0].s] for v in X]
-        cav = [sum(h.men * self.horse(h.s) for h in v) / max(n, 1) for v, n in zip(X, men0)]
-        rough, wet = float(W.def_[c]), float(W.L.wet[W.cell[c]]) if hasattr(W.L, "wet") else 0.0
+        cav = [total(h.men * self.horse(h.s) for h in v) / max(n, 1) for v, n in zip(X, men0)]
+        rough, wet = float(W.def_[c]), float(W.wet[c])
         land = 3 if wet > 0.3 else 2 if rough > 1.5 else 1 if rough > 0.5 else 4 if W.river[c] else 0
         plain = land in (0, 4)
         o = self.holder(c)
         home = 1 if 0 <= o < W.S and wars.side[w, o] == q.side else 0
         N = [float(n) for n in men0]
-        Q = [sum(h.men * self.quality(h) for h in v) / max(n, 1) * exp(0.16 * s[0] + 0.10 * s[1 if i == 0 else 2]) * (1 + (0.25 if plain else -0.1) * (x - 0.1)) for i, (v, n, s, x) in enumerate(zip(X, men0, sk, cav))]
+        Q = [total(h.men * self.quality(h) for h in v) / max(n, 1) * exp(0.16 * s[0] + 0.10 * s[1 if i == 0 else 2]) * (1 + (0.25 if plain else -0.1) * (x - 0.1)) for i, (v, n, s, x) in enumerate(zip(X, men0, sk, cav))]
         Q[1] *= 1 + 0.16 * min(rough, 3) + 0.08 * home + 0.12 * (land == 4)
         Q = [v * exp(g.normal(0, 0.30)) for v in Q]                          # 陣形、合図、兵の勢いなど、数えていないもの
         mor = [0.75 + 0.25 * min(h.mor for h in v) + 0.08 * (v[0].king >= 0) for v in X]
@@ -641,7 +641,7 @@ class Armies:
         self.mine[w][1].append(k)
         self.battles.append(dict(war=-1, t=y * 12 + m, cell=int(W.cell[c]), kind=kind, sky=sky, land=land, a=int(W.uid[L[0].s]), b=int(W.uid[L[1].s]), na=int(men0[0]), nb=int(men0[1]), la=int(men0[0] * loss[0]), lb=int(men0[1] * loss[1]),
                                  ga=who[0], gb=who[1], ka=L[0].king, kb=L[1].king, win=-1 if routed < 0 else 1 - routed, da=dead[0], db=dead[1], turn=int(W.uid[turn]) if turn >= 0 else -1, ca=int(100 * cav[0]), cb=int(100 * cav[1]),
-                                 oa=int(100 * sum(a[1] for a in ally[0]) / max(men0[0], 1)), ob=int(100 * sum(a[1] for a in ally[1]) / max(men0[1], 1)), steps=steps, calm=calm))
+                                 oa=int(100 * total(a[1] for a in ally[0]) / max(men0[0], 1)), ob=int(100 * total(a[1] for a in ally[1]) / max(men0[1], 1)), steps=steps, calm=calm))
         for i in (0, 1):
             for h in X[i]:
                 self.lose(h, loss[i] * h.men)

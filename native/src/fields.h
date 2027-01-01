@@ -17,6 +17,7 @@
     F(double, walk, "walk", K)                       \
     F(double, rough, "rough", K)                     \
     F(float, def_, "def_", K)                        \
+    F(double, wet, "wet", K)                         \
     F(bool, coast, "coast", K)                       \
     F(bool, river, "river", K)                       \
     F(bool, bigriver, "bigriver", K)                 \
