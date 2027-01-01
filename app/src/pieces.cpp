@@ -41,6 +41,13 @@ static std::pair<float, float> footing(App& A, const Shot& s, V3 d, float r) {
     return {hi, lo};
 }
 
+// 道の下の地面。まわり約25kmの9か所で一番高い所
+static float bedOf(App& A, const Shot& s, V3 d) {
+    const Spot p(d, View()); float hi = -1;
+    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) hi = std::fmax(hi, A.ground(p.dir({i * 0.0028f, j * 0.0028f}), s));
+    return hi;
+}
+
 // 軍の進んだ道を、なめらかな曲線にしたもの（Catmull-Rom スプライン。点の間隔の平方根で刻む形なので、間隔がばらばらでも輪にならない）
 struct Trail {
     std::vector<V3> p, in, out;                                               // 通る点と、そこに入る向き・出る向き（単位は、点の間を1とした速さ÷間隔の平方根）
@@ -184,7 +191,7 @@ void App::muster(const Shot& s, View& v, int h, float k) {
             fine.push_back(m.p);
             const V3 off = d - m.p; const float soft = std::fmax(length(off) * 3, 0.01f); float gone = 0;      // 重ならないようにずらした駒へ、道の終わりのほうを少しずつ寄せる
             for (size_t e = fine.size(); e-- > 0;) { const V3 was = fine[e]; fine[e] = normalize(was + off * ease(1 - gone / soft)); if (e) gone += length(was - fine[e - 1]); }
-            std::vector<Spot> sp; std::vector<float> up; for (V3 p : fine) { sp.emplace_back(p, v); up.push_back(footing(*this, s, p, 0.004f).first); }
+            std::vector<Spot> sp; std::vector<float> up; for (V3 p : fine) { sp.emplace_back(p, v); up.push_back(bedOf(*this, s, p)); }
             for (int lay = 0; lay < 2; lay++) for (size_t e = 0; e + 1 < fine.size(); e++) {
                 const V3 a = sp[e].o, b = sp[e + 1].o;
                 if (length(b - a) < 1e-7f || (v.map && std::fabs(a.x - b.x) > PI) || (!v.map && (dot(a, v.eye - a) < 0 || dot(b, v.eye - b) < 0))) continue;
