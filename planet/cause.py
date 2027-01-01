@@ -131,10 +131,10 @@ class Cause:
                      self.legit(b, 2.0), (1.6 * (s["civ"][b] > 0), "内乱の最中"), (1.4 * (W.faith.odd[W.cap[a]] > 0.3), "国教と違う教えの土地")], most=3)
 
     def _離反(self, y, a, b, c, v, h):
-        return self._breakaway(a, b, False) or (NONE, DICE)
+        return h or self._breakaway(a, b, False) or (NONE, DICE)
 
     def _独立(self, y, a, b, c, v, h):
-        if v == -2:
+        if v == -2 or h:
             return h or "鎮圧の戦争がつかないまま終わり、もとの国が認めた"
         return self._breakaway(a, b, True) or (NONE, DICE)
 
@@ -197,10 +197,9 @@ class Cause:
     _鎮圧 = _内乱終結 = _朝貢 = _属国 = _離脱 = _併合
 
     def _合同(self, y, a, b, c, v, h):
-        return "君主の家が絶え、婚姻でつながる国の君主が継いだ"
+        return h or "君主の家が絶え、婚姻でつながる国の君主が継いだ"
 
-    def _統一(self, y, a, b, c, v, h):
-        return "同じ君主をいただいて60年以上たち、国が一つになった"
+    _封土 = _連合王国 = _連邦 = _加盟 = _脱退 = _教皇 = _寄進 = _戴冠 = _不承認 = _破門 = _仲裁 = _聖戦の呼びかけ = _対立教皇 = _教皇の合一 = _併合
 
     def _同盟(self, y, a, b, c, v, h):
         return h or "同じ国をおそれていた"

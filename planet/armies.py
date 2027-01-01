@@ -7,7 +7,8 @@
   戦う    敵の軍と隣り合うと、両軍の見積もりから会戦になるかを決め、6つの段階に分けて計算する
 会戦の種類（包囲、待ち伏せ、奇襲）は、地形、天気、軍の分かれ方、両軍の将軍の能力がそろったときに起きる。勝ち負けを先に決めることはない。
 
-合わせた数字: 会戦の損害は、勝った側 約5%、負けた側 約14%（Krentz 1985、古代ギリシアの重装歩兵の会戦）。行軍の速さは、全軍で1日 約15〜25km（休みの日を除く）。
+目安にした数字: 会戦の損害は、勝った側 約5%、負けた側 約14%（Krentz 1985、古代ギリシアの重装歩兵の会戦。論文は読めておらず、ほかの文献の引用で確かめただけ）。
+行軍の速さは、全軍で1日 約13〜24km（休みの日を除く）。
 そのほかの率と重みは、ここで決めた値（出典なし）。
 """
 from __future__ import annotations
@@ -18,7 +19,7 @@ from math import acos, exp, log
 import numpy as np
 
 from .court import ATT, CUN, DEF, LEAD
-from .forms import EMPIRE, F_ATT, F_DEF, KHAN, KING
+from .forms import ELECTED, F_ATT, F_DEF, KHAN
 from .mesh import R_KM
 
 BIG = (10, 30)                                                           # 大きな戦争: 両国がこの広さ（マス）以上で、大きいほうがこの広さ以上
@@ -67,7 +68,8 @@ class Armies:
                     self.sea[x].append((z, d))
         self.hosts, self.track, self.battles, self.guards = [], [], [], []      # 記録
         self.after = []                                                  # 会戦のあとに起こすこと
-        self.pace = W.par.get("siege", 4.0)                                  # 1マスを落とすのにいる兵の、大きさ
+        self.fall_in = W.par.get("fall_in", 0.7)                            # 拠点が落ちたとき、まわりの土地が1つずつ従う割合
+        self.pace = W.par.get("siege", 1.6)                                  # 1マスを落とすのにいる兵の、大きさ
 
     def km(self, a, b):
         p, q = self.P3[a], self.P3[b]
@@ -125,7 +127,7 @@ class Armies:
 
     def with_king(self, h):
         W, R, s = self.W, self.W.rulers, h.s
-        if W.form[s] not in (KING, EMPIRE, KHAN) or not 16 <= R.age[s] <= 62 or R.row[s] < 0 or W.wars.lordk[s] == 3:
+        if W.form[s] in ELECTED or not 16 <= R.age[s] <= 62 or R.row[s] < 0 or W.wars.lordk[s] == 3:
             return
         p = clip(0.22 + 0.12 * float(R.ab[s, 1]) + 0.08 * float(R.ab[s, 3]) + 0.25 * (W.form[s] == KHAN), 0.03, 0.75) * (0.15 if R.sex[s] else 1)
         if self.rng.random() < p:
@@ -427,6 +429,10 @@ class Armies:
         h.prog += h.men * (0.4 + 0.6 * h.sup) * (1 + 0.12 * self.skill(h)[1]) * max(self.speed[m][c], 0.35) / max(float(need), 1.0)
         if h.prog >= 1:
             W.wars.soon[m].append((c, h.s, o, w))
+            p = self.fall_in * min(h.men / (0.10 * W.eco.N[c] + 1000), 1)     # 拠点が落ちると、守る軍のいないまわりの土地も従う
+            for q in W.nb[c].tolist():
+                if q >= 0 and q != W.cap[o] and self.holder(q) == o and W.eco.town[q] < 6e4 and not any(f.c == q and f.mode != RETREAT for f in foes) and self.rng.random() < p * (1 - 0.15 * min(float(W.def_[q]), 3)):
+                    W.wars.soon[m].append((q, h.s, o, w))
             h.prog, h.aim, h.mode = 0.0, -1, MARCH
             for f in inside:                                                # 落ちた都から逃げる
                 self.lose(f, 0.5 * f.men)

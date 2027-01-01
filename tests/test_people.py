@@ -162,7 +162,7 @@ def test_courtiers(history):
     assert len(was) > 50
     for r in was:
         p = C.people[r[19]]
-        assert p[17] in (OUT.index("君主になる"), OUT.index("離反に加わる")) and p[3] <= r[2] * 12 + r[17] + 1       # 小さな国は、3マスになってから君主の記録を残す
+        assert p[17] in (OUT.index("君主になる"), OUT.index("離反に加わる"), OUT.index("領地をもらう")) and p[3] <= r[2] * 12 + r[17] + 1       # 小さな国は、3マスになってから君主の記録を残す
     N = Chronicle(W, 1, lambda *a: None)
     for i, r in enumerate(R):
         if r[19] >= 0 and "世" not in N.rname[i][0]:
@@ -217,6 +217,106 @@ def test_battles_reach_the_app(history):
     assert k.sum() > 50 and (A["bt_t"][i] == A["ev_y"][k] * 12 + A["ev_mon"][k]).all() and (A["bt_name"][i] == A["ev_c"][k]).all()
     won = np.where(A["bt_win"][i] == 0, A["bt_a"][i], A["bt_b"][i])
     assert (won == A["ev_a"][k]).all() and not any("会戦#" in t for t in text)
+
+
+def test_forms_follow_size_and_lord(history):
+    """公国・侯国・封土・同君連合。王国でない小さな国は公国か侯国になり、封土は主君から離れるまで従う。"""
+    from planet.forms import DUCHY, EMPIRE, KING, MARCH, TITLES, UNITED, USA
+    from planet.nations import KINDS
+    from planet.wars import PACT
+    W = history
+    n = {k: sum(KINDS[e[1]] == k for e in W.events) for k in KINDS}
+    assert n["封土"] > 5 and n["合同"] > 5 and n["連合王国"] + n["連邦"] > 3 and n["政体"] > 20
+    a = W.alive & np.isin(W.form, (DUCHY, MARCH))
+    assert a.sum() > 5 and W.n[a].mean() < W.n[W.alive & np.isin(W.form, (KING, EMPIRE, UNITED))].mean()
+    king = [(u, y) for u, y, f in W.forms_log if f == KING and W.states[u][0] == y and W.states[u][5] < TITLES[1]]
+    assert len(king) < 0.2 * len(W.states)                                   # 小さな国が、はじめから王国を名のることは少ない
+    fief = [p for p in W.wars.pacts if p[0] == "封土"]
+    assert len(fief) >= n["封土"] and all(p[3] <= p[4] for p in fief) and set(p[0] for p in W.wars.pacts) <= set(PACT)
+    ten = [u for u, *_ in ((r[0], r[12]) for r in W.rulers.reign if r[12] == 10)]
+    assert len(ten) > 5 and all(W.states[u][2] >= 0 for u in ten)               # 封土の初代には、主君の国がある
+    assert not [1 for u, y, f in W.forms_log if f == USA and y < W.start - 1200]
+
+
+def test_units_of_unions(history):
+    """連合王国と連邦の州: マスは、その国のもの。州の記録は、国と時期がつながる。"""
+    from planet.forms import EMPIRE, LEAGUE, UNITED
+    W, U = history, history.unions
+    U.tidy(W.y)
+    assert len(U.units) > 10
+    c = np.flatnonzero(U.unit >= 0)
+    assert all(U.units[u][0] == W.uid[W.own[k]] and U.units[u][3] < 0 for k, u in zip(c, U.unit[c]))
+    for r in U.units:
+        assert W.states[r[0]][0] <= r[2] and (r[3] < 0 or r[2] <= r[3]) and set(r[5:]) <= {0, 1}
+    for s in np.flatnonzero(W.alive & np.isin(W.form, (*LEAGUE, UNITED))):
+        assert len(U.mine(s)) >= 2 and W.form[s] != EMPIRE and 0.3 < U.force[s] <= 1
+
+
+def test_occupation_and_area_reach_the_app(history):
+    """占領の移り変わりと、マスごとの広さを足した面積が、表に入る。"""
+    from planet.chronicle import Chronicle
+    W = history
+    _, A = Chronicle(W, 1, lambda *a: None).pack(np.array(sorted(W.states)))
+    assert A["oc_at"][-1] <= len(A["oc_t"]) == len(A["oc_cell"]) == len(A["oc_state"]) > 1000
+    assert (np.diff(A["oc_t"]) >= 0).all() and (A["oc_state"] == 0).sum() > 100
+    now = np.zeros(W.L.m.n, int)
+    now[A["oc_cell"]] = A["oc_state"]                                      # 同じマスは、後の行が残る
+    assert ((now[W.cell] > 0) == (W.occ >= 0)).all()
+    k = A["sr_y"] == W.y
+    assert k.any() and np.allclose(A["sr_area"][k] / A["sr_n"][k], W.area.mean(), rtol=0.5) and A["sr_area"][k].sum() > 0.5 * W.area[W.own >= 0].sum()
+
+
+def test_places_reach_the_app(history):
+    """マスごとの、月の気温と雨、海までの距離、近くで採れるものが、表に入る。"""
+    from planet.chronicle import Chronicle
+    from planet.economy import RES
+    W = history
+    meta, A = Chronicle(W, 1, lambda *a: None).pack(np.array(sorted(W.states)))
+    n = W.L.m.n
+    t = A["pl_temp"].reshape(n, 12)
+    assert t[W.cell].min() > -900 and t[W.cell].max() < 600 and np.ptp(t[W.cell], axis=1).max() > 50
+    assert len(A["pl_rain"]) == n * 12 and A["pl_sea"][W.cell[W.coast]].mean() < A["pl_sea"][W.cell[~W.coast]].mean()
+    assert meta["goods"] == RES and A["pl_res"].max() < 1 << len(RES) and (A["pl_res"] > 0).any() and set(np.unique(A["pl_reap"][W.cell])) <= set(range(1, 13))
+
+
+def test_dead_state_leaves_the_map():
+    """5年続かない持ち主でも、もとの国が滅びていれば、地図ではすぐに新しい持ち主になる。"""
+    from planet.realms import settle
+    H = np.full((20, 3), 1, np.uint16)
+    H[5:8, 0] = 2                                                          # 3年だけの反乱。もとの国は残っている
+    assert (settle(H.copy()) == 1).all()
+    H[10:, :] = 3                                                          # 1の国が滅びる
+    H[10:12, 1] = 2
+    D = settle(H.copy())
+    assert (D[10:] != 1).all() and D[10, 1] == 2 and D[19, 1] == 3 and (D[:10] == 1).all()
+
+
+def test_popes_are_chosen(history):
+    """教皇領の長は選ばれ、子は継がない。教皇の座は、その教えの土地にある。"""
+    from planet.forms import PAPAL
+    from planet.nations import KINDS
+    from planet.rulers import HOW
+    W, H = history, history.church
+    assert H.log and all(k < W.faith.count and (b < 0 or a <= b) for k, a, b, *_ in H.log)
+    assert any(KINDS[e[1]] == "教皇" for e in W.events)
+    land = {u for u, y, f in W.forms_log if f == PAPAL}
+    assert {HOW[r[12]] for r in W.rulers.reign if r[16] == PAPAL} <= {"選出", "簒奪", "建国"}
+    for k in np.flatnonzero(H.land >= 0):
+        assert int(H.land[k]) in land and W.faith.f[H.seat[k]] >= 0
+
+
+def test_unions_reach_the_app(history):
+    """州と教皇の座が、アプリに渡す表に入る。出来事の文に、埋まらないところがない。"""
+    from planet.chronicle import SAYS, Chronicle
+    C = Chronicle(history, 1, lambda *a: None)
+    meta, A = C.pack(np.array(sorted(C.sname)))
+    n = len(A["un_state"])
+    assert n > 10 and A["ul_unit"].max() <= n and len(A["ul_cell"]) == len(A["ul_unit"]) == A["ul_at"][-1]
+    assert len(A["ps_faith"]) == len(history.church.log) and len(A["ft_pope"]) == history.faith.count
+    assert len(meta["forms"]) == len(meta["titles"]) == len(meta["queens"]) == 12 and "封土" in meta["pacts"]
+    for e in C.events():
+        say = meta["says"][e[1]]
+        assert ("{A}" not in say or e[2] >= 0) and ("{B}" not in say or e[3] >= 0) and ("{C}" not in say or e[5]), (SAYS[e[1]], e)
 
 
 def test_same_seed_same_history():
@@ -376,6 +476,37 @@ def test_names_from_nouns(history, monkeypatch):
     text = bytes(B["text"]).decode("utf8").split("\n")
     revolt = B["ev_kind"] == mb["kinds"].index("離反")
     assert revolt.any() and {text[i] for i in B["ev_c"][revolt]} <= set(folk)
+
+
+def test_samurai_names(history, monkeypatch):
+    """人名だけを戦国武将風にしても、歴史も国の名も変わらない。通字を受けつぎ、実在の武将の名は使わず、同じ名の人はいない。"""
+    from planet import samurai as Z
+    from planet.chronicle import Chronicle
+    from planet.forms import ELECTED
+    from planet.setting import HERE
+    a = Chronicle(history, 1, lambda *a: None)
+    monkeypatch.setattr(HERE, "people", 1)
+    b = Chronicle(history, 1, lambda *a: None)
+    order = np.array(sorted(a.sname))
+    (ma, A), (_, B) = a.pack(order), b.pack(order)
+    for k in A:
+        if k not in ("text", "ev_why", "ev_c") and not k.endswith(("_name", "_house", "_yomi", "_text", "_mean", "_sect", "_who")) and A[k].dtype.kind in "iu" and k[:3] in ("st_", "fm_", "cp_", "sr_", "wr_", "pc_", "bt_", "hs_", "ar_", "rg_", "rt_"):
+            assert np.array_equal(A[k], B[k]), k
+    assert a.sname == b.sname and a.fname == b.fname
+    men, R = history.court.people, history.rulers.reign
+    n = [b.officer(i) for i, p in enumerate(men) if p[19] < 0]
+    assert len(n) > 1000 and len(set(n)) > 0.995 * len(n)
+    own = [b.rname[i][0] for i, r in enumerate(R) if r[19] < 0 and r[12] != 6]
+    assert len(set(own)) > 0.995 * len(own) and len(set(own) & set(n)) < 5
+    assert not {x for x in own + n} & Z.REAL and not {g for g, _ in b.oname} & Z.GIVEN and not {h for _, h in b.oname} & Z.CLANS
+    assert all(Z.HIRA.fullmatch(x) for x in b.ryomi + b.oyomi)
+    share = []
+    for u, rows in b.rows.items():                                             # 同じ王朝の続く2人が、同じ字を持つ割合
+        for i, j in zip(rows, rows[1:]):
+            if R[i][1] == R[j][1] and not R[i][5] and not R[j][5] and R[j][16] not in ELECTED and R[j][19] < 0 and R[i][16] not in ELECTED and b.rname[i][1] == b.rname[j][1]:
+                share.append(bool(set(b.rname[i][0][-2:]) & set(b.rname[j][0][-2:])))
+    assert len(share) > 200 and np.mean(share) > 0.5
+    assert b.N.people.gift
 
 
 def test_same_name_at_the_same_time_uses_directions(history, monkeypatch):

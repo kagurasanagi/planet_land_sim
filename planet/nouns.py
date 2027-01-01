@@ -119,6 +119,10 @@ def other(g, n, used, tries=60):
 
 
 class NounNamer(Namer):
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.yomi = {}                                                        # 人名に使った語の読み
+
     def noun(self, t, g, near=0.6):
         w, y = pick(g, t.near if g.random() < near else t.wide)
         return Name(w, y, "", "", "", "", t.id)
@@ -178,7 +182,9 @@ class NounNamer(Namer):
         return other(g, n, {*used, *living, *folks}, 400)
 
     def person(self, t, g, woman=False):
-        return pick(g, t.names if g.random() < 0.6 else t.more)[0], ""
+        w, y = pick(g, t.names if g.random() < 0.6 else t.more)
+        self.yomi[w] = y
+        return w, ""
 
     def keep(self, n, t, age=0.0):
         return n._replace(lang=t.id)                                          # 話す言葉が替わっても、残った名は音を変えない

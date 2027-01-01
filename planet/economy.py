@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .forms import EMPIRE, F_TAX, REPUBLIC
+from .forms import EMPIRE, F_TAX, REPUBLIC, USA
 
 #        名前      地球での年代  広がる速さ  収容力  前提              場所の条件
 TECH = [("青銅器", 5000, 0.040, 1.10, (), "銅"),
@@ -176,10 +176,10 @@ class Economy:
         self.eff = eff
         adm = W.rulers.eff[:, 0]
         land = np.bincount(os, eff * N[cs] * surplus * h[cs] * (1 - 0.6 * self.dmg[cs]), S) * self.tau * (1 + 0.12 * adm) * (0.75 + 0.25 * W.bur) \
-            * (1 - 0.2 * np.clip(self.elite - 1, 0, 2)) * np.where(W.civ > 0, 0.6, 1.0) * F_TAX[W.form] * np.where(W.con, 1.1, 1.0)
+            * (1 - 0.2 * np.clip(self.elite - 1, 0, 2)) * np.where(W.civ > 0, 0.6, 1.0) * F_TAX[W.form] * np.where(W.con, 1.1, 1.0) * (0.65 + 0.35 * W.unions.force)
         tr = np.where(self.T[:, T["羅針盤"]], 1.6, 1.0) * np.where(self.T[:, T["貨幣"]], 1.4, 1.0) * (0.6 + 0.8 * y / W.start)
         goods = (self.res[:, 0] * 0.4 + self.res[:, 1] * 2.0 + self.res[:, 4] * 0.8 + self.res[:, 6] * 1.5)
-        trade = np.bincount(os, (0.020 * self.town * (1 + 1.0 * W.port_) + 1500 * goods)[cs] * tr[cs], S) * (0.5 + 0.5 * self.coin) * (1 + 0.5 * (W.form == REPUBLIC)) * (1 + 0.5 * W.wars.tradesum)
+        trade = np.bincount(os, (0.020 * self.town * (1 + 1.0 * W.port_) + 1500 * goods)[cs] * tr[cs], S) * (0.5 + 0.5 * self.coin) * (1 + 0.5 * np.isin(W.form, (REPUBLIC, USA))) * (1 + 0.5 * W.wars.tradesum)
         mine = np.bincount(os, 9000.0 * self.res[cs, 3] * (0.4 + 0.6 * y / W.start), S)
         rev = (land + trade + mine)
         self.rev[A] = rev[A]

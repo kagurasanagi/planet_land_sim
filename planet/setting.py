@@ -20,9 +20,10 @@ class Setting:
     star: float = 1.0                # 目的の時代の恒星の明るさ（太陽を1とする）
     tilt: float = 23.44              # 自転軸の傾き 度
     naming: int = 0                  # 名前の付け方。0 = 言語の単語から、1 = 日本語の一般名詞から（乱数の種には入れないので、歴史は変わらない）
+    people: int = 0                  # 人名の付け方。0 = 国や町と同じ、1 = 戦国武将風（これも、歴史は変わらない）
 
     LIMITS = dict(total=(50, 3000), plates=(5, 30), continents=(0.10, 0.70), water=(0.2, 2.0), hotspots=(4, 80), erosion=(0.1, 5.0),
-                  stiff=(1.0, 100.0), star=(0.85, 1.15), tilt=(0.0, 60.0), naming=(0, 1))
+                  stiff=(1.0, 100.0), star=(0.85, 1.15), tilt=(0.0, 60.0), naming=(0, 1), people=(0, 1))
 
     @classmethod
     def of(cls, d: dict) -> "Setting":

@@ -10,12 +10,12 @@ from __future__ import annotations
 
 import numpy as np
 
-from .forms import EMPIRE, KHAN, KING, REPUBLIC, THEO
+from .forms import DUCHY, ELECTED, EMPIRE, KHAN, KING, MARCH, REPUBLIC
 
 SUCC = ["長子相続", "指名", "選挙", "年長者相続", "実力", "選挙"]            # 最後は共和国などの、終身の元首
 H0 = np.array([0.0060, 0.020, 0.032, 0.050, 0.040, 0.010])                 # 廃位の率（1年）
 CIVIL = np.array([0.04, 0.10, 0.12, 0.16, 0.30, 0.01])                    # 代替わりが争いになる率
-HOW = ["建国", "子", "兄弟", "一族", "選出", "簒奪", "合同", "娘", "独立", "内乱"]
+HOW = ["建国", "子", "兄弟", "一族", "選出", "簒奪", "合同", "娘", "独立", "内乱", "封土"]
 EXIT = ["", "病没", "戦死", "暗殺", "廃位", "滅亡", "老衰"]
 CAME = {1: "子が継いだ", 2: "兄弟が継いだ", 3: "一族の者が継いだ", 4: "選ばれて位についた", 5: "力ずくで位についた", 7: "男子がなく、娘が継いだ"}
 AB = ("adm", "mil", "dip", "amb", "tol", "lux")                            # 統治・軍事・外交、野心・寛容・ぜいたく
@@ -102,7 +102,7 @@ class Rulers:
         else:
             self.succ[s] = self.succ[like]
         f = self.W.form[s]
-        if f in (REPUBLIC, THEO):
+        if f in ELECTED:
             self.succ[s] = 5
         elif f == KHAN:
             self.succ[s] = 4
@@ -128,7 +128,7 @@ class Rulers:
         k = k[g.random(len(k)) < 1 / 14]
         if len(k):
             self.ab[k] = np.clip(g.normal(size=(len(k), 6)), -2.5, 2.5)
-            self.age[k], self.acc[k], self.how[k], W.hand[k] = g.normal(32, 8, len(k)), y, 3, W.now
+            self.age[k], self.acc[k], self.how[k], W.hand[k] = g.normal(32, 8, len(k)), y, np.where(np.isin(W.form[k], ELECTED), 4, 3), W.now
             self.regent[k] = False
             self.refresh(k)
         a = a[(W.n[a] >= 3) | (self.row[a] >= 0)]
@@ -152,7 +152,7 @@ class Rulers:
         # 継承のしきたりが変わる
         k = a[W.alive[a] & (y > 2500) & (W.wri[a] > 0.3) & (g.random(len(a)) < 0.0001 + 0.0008 * W.law[a])]
         for s in k:
-            if self.succ[s] in (2, 3) and W.form[s] in (0, KING, EMPIRE):
+            if self.succ[s] in (2, 3) and W.form[s] not in (*ELECTED, KHAN):
                 self.succ[s] = 1 if W.form[s] == EMPIRE or self.poly[s] else 0
                 W.later(s, lambda s=int(s): W.event(y, "継承法", s, val=int(self.succ[s])))
 
@@ -185,7 +185,7 @@ class Rulers:
                 C.purge(s)
             else:                                                            # 臣下が奪う
                 renew = False
-                if W.form[s] in (0, KING) and n <= 8 and g.random() < (0.25 if W.port[s] else 0.04):
+                if W.form[s] in (0, KING, DUCHY, MARCH) and n <= 8 and g.random() < (0.25 if W.port[s] else 0.04):
                     W.set_form(s, REPUBLIC, y)
                     self.succ[s] = sc = 5
                     ab, a2, how, sex = self.fresh(), g.normal(56, 8), 4, False
@@ -266,6 +266,8 @@ class Rulers:
                 fight = 1
             if a2 < 16:
                 W.leg[s] -= 0.08
+        if how in (3, 7) and not forced and W.unions.inherit(s, y, how):          # 婚姻でつながる国の君主が、位を兼ねる
+            return 0
         self.crown(s, y, ab, float(max(a2, 0)), how, sex, son=g.random() < np.clip((a2 - 18) / 22, 0, 0.75), who=who)
         for t in np.flatnonzero((W.wars.lord == s) & (W.wars.lordk == 3) & W.alive):
             self.share(int(t), y)

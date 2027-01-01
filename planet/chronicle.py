@@ -10,11 +10,13 @@ import re
 import numpy as np
 
 from . import nouns
+from .samurai import Samurai
 from .armies import LAND, MODE, SKY, TYPE
 from .court import OUT, ROLE
-from .economy import TECH
+from .economy import RES, TECH
 from .faith import KIND as CREED
-from .forms import CHIEF, EMPIRE, FORMS, KHAN, KING, REPUBLIC, THEO
+from .forms import CHIEF, DUCHY, ELECTED, EMPIRE, FED, FORMS, KHAN, KING, MARCH, PAPAL, REPUBLIC, THEO, UNITED, USA
+from .mesh import R_KM
 from .names import STAY, TEMPLE, Namer, number
 from .nations import KINDS
 from .setting import HERE
@@ -23,9 +25,10 @@ from .tongues import assign
 from .wars import CB, PACT, STANCE
 from .why import CHANCE, DICE
 
-SUFFIX = {CHIEF: "首長国", KING: "王国", EMPIRE: "帝国", REPUBLIC: "共和国", THEO: "教国", KHAN: "汗国"}
-TITLE = {CHIEF: "首長", KING: "国王", EMPIRE: "皇帝", REPUBLIC: "元首", THEO: "教主", KHAN: "汗"}
-QUEEN = {KING: "女王", EMPIRE: "女帝"}
+SUFFIX = {CHIEF: "首長国", KING: "王国", EMPIRE: "帝国", REPUBLIC: "共和国", THEO: "教国", KHAN: "汗国", DUCHY: "公国", MARCH: "侯国", PAPAL: "教皇領", FED: "連邦", USA: "合衆国", UNITED: "連合王国"}
+TITLE = {CHIEF: "首長", KING: "国王", EMPIRE: "皇帝", REPUBLIC: "元首", THEO: "教主", KHAN: "汗", DUCHY: "公", MARCH: "侯", PAPAL: "教皇", FED: "代表", USA: "大統領", UNITED: "国王"}
+QUEEN = {KING: "女王", EMPIRE: "女帝", DUCHY: "女公", MARCH: "女侯", UNITED: "女王"}
+POPE = ("法王", "大導師", "大祭司", "聖座", "大司教", "座主", "大教長", "聖父")      # 一般名詞から名を付けるときの、教皇の呼び名
 # 出来事の文。{A}{B}=国、{C}=そえる語、{N}=数
 SAY = dict(建国="{A}が建国される。都は{C}", 滅亡="{A}が滅びる（{N}年続いた）", 滅ぼす="{B}が{A}を滅ぼす（{N}年続いた）", 即位="{A}で{C}が即位", 幼君="{A}で幼い{C}が即位", 女王="{A}で{C}が女王になる", 王朝交代="{A}で{C}が位を奪う",
            共和制="{A}が共和国になる", 断絶="{A}の王家が絶える", 暗殺="{A}の{C}が暗殺される", 戦死="{A}の{C}が戦死", 継承法="{A}の継承が{C}に変わる", 継承戦争="{A}で継承戦争", 称帝="{A}の{C}が皇帝を名のる", 政体="{A}が{C}になる",
@@ -33,10 +36,15 @@ SAY = dict(建国="{A}が建国される。都は{C}", 滅亡="{A}が滅びる�
            参戦="{A}が{B}の側で参戦", 講和="{A}と{B}が講和。{A}が{N}地方を得る", 白紙="{A}と{B}が講和。境は変わらず", 首都陥落="{A}が{B}の都を落とす", 同盟="{A}と{B}が同盟", 朝貢="{A}が{B}に朝貢する", 属国="{A}が{B}の属国になる",
            併合="{A}が{B}を併合", 革命="{C}が{B}を倒し、{A}をおこす（{B}は{N}年続いた）", 合同="{A}の君主が{B}の位も継ぐ", 連合="{A}など{N}か国が{B}に対して連合", 破綻="{A}の財政が破綻", 飢饉="{A}で飢饉（人口の{N}%が死ぬ）", 疫病="疫病で{N}万人が死ぬ", 冷害="冷害で各地が不作", 技術="{C}が生まれる",
            大移動="{C}人が攻め込み、{A}を建てる", 侵入="{C}人が{B}に攻め込む", 民族分岐="{C}人がいくつかに分かれる", 言語消滅="{C}の話し手がいなくなる", 宮廷語="{A}の宮廷で{C}が話されるようになる", 改名="{C}が{A}と名を改める",
-           会戦="{A}が{C}で{B}を破る", 引き分け="{A}と{B}が{C}で戦い、引き分ける", 寝返り="{A}が{B}を裏切り、敵につく", 占領="{A}が{B}の都の{C}を占領する", 地名="{C}と呼ばれるようになる", 議会="{A}に議会ができる", 鎮圧="{A}が{B}の反乱を鎮める", 離脱="{A}が{B}の支配から離れる", 内乱終結="{A}の内乱が終わる", 統一="{A}が{B}との内戦に勝ち、国を一つにする",
-           開教="{C}が起こる", 国教="{A}が{C}を国教とする", 分派="{C}が分かれる", 正当化="{A}が{B}を攻める口実を作り始める（{C}）", 断念="{A}が{B}を攻める計画をやめる", 磁気嵐="低緯度の空が、夜どおし赤く光る（オーロラ）", 客星="昼も見える明るい星が現れる（超新星）")
+           会戦="{A}が{C}で{B}を破る", 引き分け="{A}と{B}が{C}で戦い、引き分ける", 寝返り="{A}が{B}を裏切り、敵につく", 占領="{A}が{B}の都の{C}を占領する", 地名="{C}と呼ばれるようになる", 議会="{A}に議会ができる", 鎮圧="{A}が{B}の反乱を鎮める", 離脱="{A}が{B}の支配から離れる", 内乱終結="{A}の内乱が終わる",
+           開教="{C}が起こる", 国教="{A}が{C}を国教とする", 分派="{C}が分かれる", 正当化="{A}が{B}を攻める口実を作り始める（{C}）", 断念="{A}が{B}を攻める計画をやめる", 磁気嵐="低緯度の空が、夜どおし赤く光る（オーロラ）", 客星="昼も見える明るい星が現れる（超新星）",
+           封土="{B}が、家臣に{A}を領地として任せる", 連合王国="{A}と{B}が、一つの国になる", 連邦="{N}{C}が集まり、{A}になる", 加盟="{B}が{A}に州として加わる", 脱退="{A}が{B}から抜ける",
+           教皇="{C}が初めて選ばれ、座を定める", 寄進="{A}が{C}に土地を贈り、{B}に加える", 戴冠="{C}が、{A}の皇帝の即位を認める", 不承認="{C}が、{A}の君主の即位を認めない", 破門="{A}の{C}が、教皇に破門される",
+           仲裁="{C}が、{A}と{B}の戦争を仲裁する", 聖戦の呼びかけ="{C}が{B}への聖戦を呼びかけ、{A}など{N}か国が応じる", 対立教皇="{A}が、もう1人の{C}を立てる", 教皇の合一="2人いた{C}が、1人に戻る")
 SAYS = list(SAY)
-WEIGHT = dict(同盟=0.25, 参戦=0.25, 講和=0.6, 白紙=0.3, 宣戦=0.5, 即位=0.8, 暗殺=0.7, 離脱=0.4, 朝貢=0.6, 幼君=0.8, 首都陥落=1.5, 滅亡=1.5, 滅ぼす=2.0, 称帝=2.5, 崩壊=2.0, 建国=1.5, 革命=2.5, 大移動=3, 疫病=2, 技術=3, 統一=2, 王朝交代=1.2, 改名=2, 地名=1, 開教=5, 分派=3, 国教=1.2, 正当化=0.35, 断念=0.2, 引き分け=0.5)
+WEIGHT = dict(同盟=0.25, 参戦=0.25, 講和=0.6, 白紙=0.3, 宣戦=0.5, 即位=0.8, 暗殺=0.7, 離脱=0.4, 朝貢=0.6, 幼君=0.8, 首都陥落=1.5, 滅亡=1.5, 滅ぼす=2.0, 称帝=2.5, 崩壊=2.0, 建国=1.5, 革命=2.5, 大移動=3, 疫病=2, 技術=3, 王朝交代=1.2, 改名=2, 地名=1, 開教=5, 分派=3, 国教=1.2, 正当化=0.35, 断念=0.2, 引き分け=0.5, 封土=0.5, 連合王国=3, 連邦=2, 加盟=0.6, 教皇=4, 寄進=1.5, 戴冠=0.7, 仲裁=0.8, 聖戦の呼びかけ=2, 対立教皇=2, 教皇の合一=1.5)
+
+JOIN = ("併合", "連合王国", "加盟")                                          # B の国が、A の一部になる出来事
 
 
 class Strings:
@@ -83,8 +91,16 @@ class Chronicle:
         self.folk_names()
         self.faith_names()
         self.state_names()
-        self.court_names()
-        self.ruler_names()
+        self.ryomi = self.oyomi = None                                         # 君主と家臣の名の読み（分からないものは空）
+        if HERE.people:                                                        # 人名だけを、戦国武将風にする
+            self.N.people = Samurai(self)
+            self.rows = {}
+            for i, r in enumerate(st.rulers.reign):
+                self.rows.setdefault(r[0], []).append(i)
+            self.rname, self.ryomi, self.oname, self.oyomi = self.N.people.run()
+        else:
+            self.court_names()
+            self.ruler_names()
         self.battle_names()
         say(f"名づけ: 言語 {sum(self.speak > 0)}（語族 {len(set(self.tree.root[self.speak > 0]))}）、民族 {int((self.size > 0).sum())}、国 {len(self.sname)}、君主 {len(self.rname)}")
 
@@ -147,6 +163,14 @@ class Chronicle:
         self.creed = [("土地の信仰", "")]
         for k in range(1, R.count):
             self.creed.append(self.N.faith(self.tongues[int(self.tongue[R.folk[k]])], self.N.rng(9, k), R.up[k] > 0))
+        self.pope = [""]                                                      # 教皇の呼び名。その教えが起こった土地の言葉で「日の人」「天の人」などと言う
+        for k in range(1, R.count):
+            t, g = self.tongues[int(self.tongue[R.folk[k]])], self.N.rng(12, k)
+            if self.plain:
+                self.pope.append(POPE[int(g.integers(len(POPE)))])
+                continue
+            a, b = ([c for c in q if c in t.words] for q in ("日天光火星山", "人父長"))
+            self.pope.append(kana_of(t, str(g.choice(a))) + kana_of(t, b[0]) if a and b else "教皇")
 
     # ---- 国 --------------------------------------------------------------
     def compass(self, k, others):
@@ -268,7 +292,7 @@ class Chronicle:
     # ---- 家臣 -----------------------------------------------------------
     def court_names(self):
         """oname: 家臣の行ごとの (名, 家名)。家名は家ごとに1つで、代々使う。同じ人の行は、同じ名になる。"""
-        C, self.oname, self.hname = self.st.court, [], {}
+        C, self.oname, self.hname, near = self.st.court, [], {}, {}
         for i, p in enumerate(C.people):
             if p[19] >= 0:                                                     # 国号が替わっても、同じ人
                 self.oname.append(self.oname[p[19]])
@@ -278,8 +302,10 @@ class Chronicle:
             for _ in range(20):
                 x, s = self.N.person(t, g)
                 x = x[len(s):]
-                if x != h:
+                if x != h and (h + x) not in near.get(p[0], ()):               # 同じ国の、ほぼ同じころの家臣と、同じ名にしない
                     break
+            near.setdefault(p[0], []).append(h + x)
+            del near[p[0]][:-12]
             self.oname.append((x, h))
 
     def house(self, h):
@@ -293,7 +319,18 @@ class Chronicle:
     def officer(self, i):
         """家臣の行 i の、画面に出す名。"""
         x, h = self.oname[i]
-        return f"{x}・{h}" if self.plain else h + x
+        return f"{x}・{h}" if self.plain and self.oyomi is None else h + x
+
+    def read(self, i, man=False):
+        """君主の行 i（man なら家臣の行 i）の名の読み。漢字のない名は、そのまま読めるので空にする。"""
+        if self.ryomi is not None:
+            return (self.oyomi if man else self.ryomi)[i]
+        if not self.plain:
+            return ""
+        x = self.officer(i) if man else self.rname[i][0]
+        k = re.search("[二三四五六七八九十]+世$", x)
+        w = [self.N.yomi.get(a, a) for a in (x[:k.start()] if k else x).split("・")]
+        return "・".join(w) + (k.group() if k else "")
 
     # ---- 君主 -----------------------------------------------------------
     def ruler_names(self):
@@ -301,7 +338,7 @@ class Chronicle:
         一般名詞の名では「名・家名」とし、家名は王朝の間ずっと同じで、王朝の名にもなる。選ばれた元首や教主は、人ごとに違う家名を持つ。"""
         R = self.st.rulers
         self.rname, self.rows = [], {}
-        count, first, sur, temple, line, houses, clan = {}, {}, {}, {}, {}, set(), {}
+        count, first, sur, temple, line, houses, clan, many, self.given = {}, {}, {}, {}, {}, set(), {}, {}, {}
         for i, r in enumerate(R.reign):
             u, dyn, y, y2, age, sex = r[:6]
             how, gen, e, form = r[12], r[14], r[15], r[16]
@@ -327,8 +364,16 @@ class Chronicle:
                 x, s = self.N.person(t, g, bool(sex))
             if t.style.sur and not (was and not s):
                 s0 = sur.setdefault(dyn, s)
-                x = (s0 + x[len(s):]) if form not in (REPUBLIC, THEO) else x
-            given, crown = x, form not in (REPUBLIC, THEO)
+                x = (s0 + x[len(s):]) if form not in ELECTED else x
+            if not was and not (t.style.sur and not self.plain):                # 同じ国で、前の2人と同じ名と、3度目になる名は避ける
+                near = [self.given[q] for q in self.rows[u][-3:-1] if q in self.given]
+                for _ in range(12):
+                    if x not in near and many.get((u, x), 0) < 2:
+                        break
+                    x = self.N.person(t, g, bool(sex))[0]
+            many[(u, x)] = many.get((u, x), 0) + 1
+            self.given[i] = x
+            given, crown = x, form not in ELECTED
             if self.plain:
                 c = clan.get(dyn) if crown else None
                 for _ in range(20):
@@ -343,7 +388,7 @@ class Chronicle:
                     clan[dyn] = c
                 x = f"{x}・{c}"
             new = dyn not in first
-            han = t.seat in ("中国語", "広東語", "韓国語", "ベトナム語") and form in (KING, EMPIRE) and not sex
+            han = t.seat in ("中国語", "広東語", "韓国語", "ベトナム語") and form in (KING, EMPIRE, UNITED) and not sex
             if han:
                 if new or dyn not in temple:
                     q = list(g.permutation(TEMPLE[1:]))
@@ -355,11 +400,11 @@ class Chronicle:
                 k = count[(u, x)] = count.get((u, x), 0) + 1
                 if not t.style.sur:
                     line.setdefault((u, "names"), []).append(given)
-                nm = x + (number(k) + "世" if k > 1 and form not in (REPUBLIC, THEO) and not t.style.sur else "")
+                nm = x + (number(k) + "世" if k > 1 and form not in ELECTED and not t.style.sur else "")
             if new:
                 first[dyn] = i
                 houses.add((u, sur.get(dyn) or clan.get(dyn, x)))
-                if form in (REPUBLIC, THEO):
+                if form in ELECTED:
                     house = ""
                 elif dyn in sur:
                     house = x[:len(sur[dyn])] + "氏"
@@ -408,10 +453,10 @@ class Chronicle:
         st, out = self.st, []
         known = self.sname
         ruler = lambda i: self.rname[i][0] if i >= 0 else "君主"
-        same = {(e[0], KINDS[e[1]], e[2 + (KINDS[e[1]] == "併合")]) for e in st.events if KINDS[e[1]] in ("王朝交代", "併合", "革命")}
+        same = {(e[0], KINDS[e[1]], e[2 + (KINDS[e[1]] in JOIN)]) for e in st.events if KINDS[e[1]] in ("王朝交代", "革命", *JOIN)}
         for (y, k, a, b, cell, val, size), why, mon in zip(st.events, st.whys, st.evm):
             k = KINDS[k]
-            if (k in ("即位", "幼君", "女王") and ((y, "王朝交代", a) in same or (y, "革命", a) in same)) or (k == "滅亡" and (y, "併合", a) in same):      # 同じことを2度書かない
+            if (k in ("即位", "幼君", "女王") and ((y, "王朝交代", a) in same or (y, "革命", a) in same)) or (k == "滅亡" and any((y, q, a) in same for q in JOIN)):      # 同じことを2度書かない
                 continue
             if (a >= 0 and a not in known) or (b >= 0 and b not in known):       # 都市国家が関わるものは、のせない
                 continue
@@ -450,6 +495,13 @@ class Chronicle:
                 n = round(val * 100)
             elif k == "疫病":
                 n = round(val / 1e4)
+            elif k == "連邦":
+                c, n = "か国" if val > 0 else "地方", abs(val)
+            elif k == "破門":
+                c = ruler(int(val))
+            elif k in ("教皇", "寄進", "戴冠", "不承認", "仲裁", "聖戦の呼びかけ", "対立教皇", "教皇の合一"):
+                n, q = divmod(int(val), 1000)
+                c = f"{self.creed[q][0]}の{self.pope[q]}"
             elif k == "技術":
                 c = TECH[int(val)][0]
             elif k in ("大移動", "侵入", "民族分岐"):
@@ -510,8 +562,8 @@ class Chronicle:
         R = st.rulers.reign
         rows = [i for u in map(int, order) for i in self.rows.get(u, ())]
         rgi = {i: q for q, i in enumerate(rows)}                              # 君主の記録の行 → 表の行
-        table("rg", ("state", "from", "to", "name", "house", "age", "sex", "adm", "mil", "dip", "amb", "tol", "lux", "how", "exit", "gen", "form", "folk", "fm", "tm"),
-              [(at[u], R[i][2], R[i][3], S(self.rname[i][0]), S(self.rname[i][1]), R[i][4], R[i][5], *R[i][6:12], R[i][12], R[i][13], R[i][14], R[i][16], R[i][15], R[i][17], R[i][18]) for i, u in ((i, R[i][0]) for i in rows)])
+        table("rg", ("state", "from", "to", "name", "house", "age", "sex", "adm", "mil", "dip", "amb", "tol", "lux", "how", "exit", "gen", "form", "folk", "fm", "tm", "yomi"),
+              [(at[u], R[i][2], R[i][3], S(self.rname[i][0]), S(self.rname[i][1]), R[i][4], R[i][5], *R[i][6:12], R[i][12], R[i][13], R[i][14], R[i][16], R[i][15], R[i][17], R[i][18], S(self.read(i))) for i, u in ((i, R[i][0]) for i in rows)])
         ser = st.series
         ser = ser[ser[:, 0] % 10 == 0]
         k = np.array([at.get(int(u), 0) for u in ser[:, 1]])
@@ -519,11 +571,14 @@ class Chronicle:
         o = o[k[o] > 0]
         ser, k = ser[o], k[o]
         A["sr_state"], A["sr_y"] = k.astype(np.int32), ser[:, 0].astype(np.int32)
-        for i, (c, m) in enumerate(zip(("n", "pop", "gold", "rev", "men", "leg", "unrest", "stance", "rul", "foreign", "out", "land", "trade", "mine", "pay", "army"),
-                                       (1, 1e-3, 1e-2, 1e-2, 1e-1, 1, 1, 1, 1, 1, 1e-2, 1e-2, 1e-2, 1e-2, 1e-2, 1e-2)), 2):        # 人口は千人、お金は百石、兵は十人の単位
+        for i, (c, m) in enumerate(zip(("n", "pop", "gold", "rev", "men", "leg", "unrest", "stance", "rul", "foreign", "out", "land", "trade", "mine", "pay", "army", "area"),
+                                       (1, 1e-3, 1e-2, 1e-2, 1e-1, 1, 1, 1, 1, 1, 1e-2, 1e-2, 1e-2, 1e-2, 1e-2, 1e-2, 1)), 2):        # 人口は千人、お金は百石、兵は十人、面積はkm2の単位
             A[f"sr_{c}"] = np.round(ser[:, i] * m).astype(np.int32)
         wri = {k: q for q, k in enumerate(k for k, w in enumerate(st.wars.wlog) if w[0] in at and w[1] in at)}
         self.pack_armies(table, A, S, at, rgi, wri)
+        self.pack_unions(table, A, S, at)
+        self.pack_places(A)
+        self.pack_past(A)
         fights = [SAYS.index(k) for k in ("会戦", "引き分け")]                       # この2つの「数」は、会戦の表の行
         ev = [(*e[:6], self.bti.get(e[6], -1), *e[7:]) if e[1] in fights else e for e in self.events()]
         table("ev", ("y", "kind", "a", "b", "cell", "c", "n", "why", "luck", "mon", "size"), [(y, q, at.get(a, 0), at.get(b, 0), c, S(t), n, S(h), l, m, z) for y, q, a, b, c, t, n, h, l, m, z in ev])
@@ -562,7 +617,7 @@ class Chronicle:
                         words=" ".join(f"{c}={kana_of(x, c)}" for c in "山川海水日人" if c in x.words)) for t, x, f in ((t, self.tongues[t], f) for t, f in zip(ids, fam))]
         meta = dict(start=st.start, end=self.end, tongues=tongues, families=[(self.family.get(r) or self.tongues[max(fams[r], key=lambda t: self.speak[t])].name[:-1]) + "語族" for r in fo],
                     says=list(self.say.values()), people=nouns.PEOPLE if self.plain else "人", kinds=SAYS, forms=[SUFFIX[i] for i in range(len(FORMS))], titles=[TITLE[i] for i in range(len(FORMS))], queens=[QUEEN.get(i, TITLE[i]) for i in range(len(FORMS))],
-                    roles=ROLE, leaves=OUT, modes=MODE, battles=TYPE, skies=SKY, lands=LAND, stance=STANCE, goals=CB, pacts=PACT, creeds=CREED, hows=HOW, exits=EXIT, strings=len(S.all))
+                    roles=ROLE, leaves=OUT, modes=MODE, battles=TYPE, skies=SKY, lands=LAND, goods=RES, stance=STANCE, goals=CB, pacts=PACT, creeds=CREED, hows=HOW, exits=EXIT, strings=len(S.all))
         A["text"] = np.frombuffer("\n".join(S.all).encode("utf8"), np.uint8)
         return meta, A
 
@@ -573,13 +628,16 @@ class Chronicle:
         rows = sorted((i for i, p in enumerate(P) if p[0] in at), key=lambda i: (at[P[i][0]], P[i][2], i))
         rti = {i: q for q, i in enumerate(rows)}
         who = lambda i: rti.get(i, -1)
-        table("rt", ("state", "role", "from", "to", "birth", "name", "house", "gen", "folk", "lead", "att", "def", "cun", "adm", "dip", "amb", "loy", "exit", "king", "prev"),
-              [(at[p[0]], p[1], p[2], p[3], p[4], S(self.officer(i)), S(self.oname[i][1]), p[6], p[8], *p[9:17], p[17], rgi.get(p[18], -1), who(p[19])) for i, p in ((i, P[i]) for i in rows)])
+        table("rt", ("state", "role", "from", "to", "birth", "name", "house", "gen", "folk", "lead", "att", "def", "cun", "adm", "dip", "amb", "loy", "exit", "king", "prev", "yomi"),
+              [(at[p[0]], p[1], p[2], p[3], p[4], S(self.officer(i)), S(self.oname[i][1]), p[6], p[8], *p[9:17], p[17], rgi.get(p[18], -1), who(p[19]), S(self.read(i, True))) for i, p in ((i, P[i]) for i in rows)])
         keep = [i for i, h in enumerate(M.hosts) if h[0] in wri and h[1] in at]
         hsi = {i: q for q, i in enumerate(keep)}
         table("hs", ("war", "state", "side", "from", "to"), [(wri[h[0]], at[h[1]], *h[2:5]) for h in (M.hosts[i] for i in keep)])
         tr = [r for r in M.track if r[0] in hsi]
         table("ar", ("t", "host", "cell", "men", "mode", "gen", "king"), [(t, hsi[h], c, n, k, who(g), rgi.get(q, -1)) for h, t, c, n, k, g, q in tr])      # men は10人の単位
+        y, c, u = (np.concatenate([np.zeros(0, np.int64), *v]) for v in (zip(*((np.full(len(r[1]), r[0]), r[1], r[2]) for r in st.held_log)) if st.held_log else ((), (), ())))
+        A["oc_at"] = np.searchsorted(y, np.arange(self.end + 1) * 12).astype(np.uint32)                                     # 占領: 1年ごとの始まりの行。oc_t は始まりからの月
+        A["oc_t"], A["oc_cell"], A["oc_state"] = y.astype(np.int32), c.astype(np.uint16), np.array([at.get(int(v), 0) for v in u], np.uint16)
         boss = lambda g: who(g) if g >= 0 else -2 - rgi[-2 - g] if g <= -2 and -2 - g in rgi else -1
         self.bti, rows = {}, []
         for i, b in enumerate(M.battles):
@@ -591,6 +649,46 @@ class Chronicle:
         table("bt", ("war", "t", "cell", "name", "kind", "sky", "land", "a", "b", "na", "nb", "la", "lb", "ga", "gb", "ka", "kb", "win", "da", "db", "turn", "ca", "cb", "oa", "ob", "calm", *(f"{x}{i}" for i in range(8) for x in "pq")), rows)
         A["gd_at"] = np.cumsum([0] + [len(c) for _, c, _ in M.guards]).astype(np.uint32)                                 # 10年ごと
         A["gd_cell"], A["gd_men"] = (np.concatenate([np.zeros(0, np.uint16)] + [g[k] for g in M.guards]).astype(np.uint16) for k in (1, 2))
+
+    def pack_unions(self, table, A, S, at):
+        """国の中の州と、教皇の座。"""
+        st, U = self.st, self.st.unions
+        keep = [i for i, r in enumerate(U.units) if r[0] in at]
+        uni = np.zeros(len(U.units) + 1, np.int64)                               # 州の番号 → 表の行 + 1。最後は「州でない」
+        uni[keep] = np.arange(len(keep)) + 1
+        name = lambda r: self.name_at(r[1], r[2]).text if r[1] in self.sname else self.town_at(st.back[r[4]], r[2]).text
+        table("un", ("state", "was", "from", "to", "cell", "law", "parl", "army", "name"), [(at[r[0]], at.get(r[1], 0), *r[2:8], S(name(r))) for r in (U.units[i] for i in keep)])
+        z = np.zeros(0, np.int64)
+        y, c, u = (np.concatenate([z, *v]) for v in (zip(*((np.full(len(r[1]), r[0]), r[1], r[2]) for r in U.log)) if U.log else ((), (), ())))
+        A["ul_at"] = np.searchsorted(y, np.arange(self.end // 10 + 2) * 10).astype(np.uint32)                                # 10年ごと
+        A["ul_cell"], A["ul_unit"] = c.astype(np.uint16), uni[u.astype(np.int64)].astype(np.uint16)
+        A["ft_pope"] = np.array([S(x) for x in self.pope], np.int32)
+        table("ps", ("faith", "from", "to", "cell", "kind"), st.church.log)
+
+    def pack_past(self, A):
+        """50年ごとの、マスの人口。最後の年との比を、16段で2倍になる数（128が同じ、0は人がいない）にする。"""
+        st = self.st
+        N = np.array(st.pop_log)
+        r = N / np.maximum(st.eco.N, 1e-3)
+        A["pn_cell"] = st.cell.astype(np.uint16)
+        A["pn_rate"] = np.where(N < 1, 0, np.clip(np.round(128 + 16 * np.log2(np.maximum(r, 1e-6))), 1, 255)).astype(np.uint8).ravel()
+
+    def pack_places(self, A):
+        """マスごとの、月の気温（0.1℃）と雨（mm）、海岸までの距離（km）、近くで採れるもの、おもな収穫の月。海のマスは0。"""
+        from scipy.spatial import cKDTree
+        st = self.st
+        m, c, se = st.L.m, st.cell, st.season
+        n = m.n
+        t, p = np.zeros((n, 12), np.int16), np.zeros((n, 12), np.uint16)
+        t[c], p[c] = np.round(se.T.T * 10), np.round(np.clip(se.P.T, 0, None) * 30.4)
+        far, sea = np.zeros(n, np.uint16), np.flatnonzero(~np.asarray(st.L.land, bool))
+        if len(sea):
+            d = cKDTree(m.pos_np[sea]).query(m.pos_np[c])[0]
+            far[c] = np.round(np.maximum(2 * np.arcsin(np.clip(d / 2, 0, 1)) * R_KM - 0.5 * np.sqrt(st.area.mean()), 0))
+        res, reap = np.zeros(n, np.uint8), np.zeros(n, np.uint8)
+        res[c] = (st.eco.res > 0).astype(np.uint8) @ (1 << np.arange(st.eco.res.shape[1])).astype(np.uint8)
+        reap[c] = se.reap + 1
+        A.update(pl_temp=t.ravel(), pl_rain=p.ravel(), pl_sea=far, pl_res=res, pl_reap=reap)
 
     def creed_colors(self):
         """宗教の色。起こった順に色あいを離し、分派はもとの教えに近い色にする。"""
