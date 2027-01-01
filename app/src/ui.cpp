@@ -419,7 +419,7 @@ static void lookPanel(App& A) {
     Look& l = A.look; static const Look def;
     const ImGuiTreeNodeFlags open = ImGuiTreeNodeFlags_DefaultOpen;
     if (CollapsingHeader("起伏", open)) {
-        knob("標高の強調", &l.exag, 1, 80, "×%.0f", def.exag, "標高と法線を強調。×1が実際の比率", 104, true);
+        knob("標高の強調", &l.tall(A.ch), 1, 80, "×%.0f", def.tall(A.ch), "標高と法線を強調。×1が実際の比率。国家変遷の値は、ほかの章とは別に持つ", 104, true);
         knob("細部の起伏", &l.detail, 0, 2, "%.2f", def.detail, "計算格子より細かい谷と尾根。表示用の装飾で、計算結果ではない");
         knob("陰影", &l.contrast, 0, 1.6f, "%.2f", def.contrast);
         knob("海の透明度", &l.clear, 0, 1, "%.2f", def.clear, "大きいほど海底地形が見える");
@@ -656,7 +656,7 @@ void App::ui() {
         SameLine(0, 4 * K); if (Button("+10年")) seek((int)pos[ch] + 10);
         PopItemFlag();
         SameLine(0, 16 * K); Checkbox("イベント", &look.marks);
-        if (this->S.hosts) { SameLine(0, 10 * K); Checkbox("軍", &look.army); tip("大きな戦争（両国が約12万km²以上、大きいほうが約37万km²以上）の軍と会戦。台の赤は攻めた側、青は守った側。駒の先は、進む方向か、近くの敵のほうを向く。大きさは、兵3千、1万、3万、10万人を境に5段階"); }
+        if (this->S.hosts) { SameLine(0, 10 * K); Checkbox("軍", &look.army); tip("大きな戦争（両国が約12万km²以上、大きいほうが約37万km²以上）の軍と会戦。進んだ道の赤は攻めた側、青は守った側。駒の先は、進む方向か、近くの敵のほうを向く。大きさは、兵3千、1万、3万、10万人を境に5段階"); }
         if (this->S.heldRows) { SameLine(0, 10 * K); Checkbox("占領", &look.held); tip("戦争の途中で占領されている土地を、占領した国の色に寄せる"); }
         SameLine(0, 10 * K); Checkbox("選択国を強調", &look.focus); tip("選んだ国だけを目立たせ、ほかの国の色を薄くする");
         SameLine(0, 10 * K); if (pill("検索", finding)) finding = !finding;

@@ -191,7 +191,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
         a.layerOf[a.ch] = (int)num(L"layer", (float)a.layerOf[a.ch]);
         if (a.ch == CH_EARTH && opt.count(L"t")) a.pos[a.ch] = a.frameAt(num(L"t", 0)); else a.pos[a.ch] = num(L"pos", 0);
         Look& l = a.look;
-        l.exag = num(L"exag", l.exag); l.detail = num(L"detail", l.detail); l.contrast = num(L"contrast", l.contrast); l.clear = num(L"clear", l.clear); l.sea = num(L"sea", 0);
+        l.exag = num(L"exag", l.exag); l.exagNation = num(L"exag", l.exagNation); l.detail = num(L"detail", l.detail); l.contrast = num(L"contrast", l.contrast); l.clear = num(L"clear", l.clear); l.sea = num(L"sea", 0);
         l.air = num(L"air", l.air); l.thick = num(L"thick", l.thick); l.hour = num(L"hour", l.hour); l.season = num(L"season", 0); l.kelvin = num(L"kelvin", l.kelvin); l.starSize = num(L"starsize", l.starSize); l.exposure = num(L"exposure", 1);
         l.glare = num(L"glare", l.glare); l.bloom = num(L"bloom", l.bloom);
         l.map = num(L"map", 0) > 0; l.star = num(L"star", 0) > 0; l.grid = num(L"grid", 0) > 0; l.drain = num(L"drain", 0) > 0; l.plateLine = num(L"plateline", 0) > 0; l.path = num(L"path", 0) > 0; l.names = num(L"names", 1) > 0;

@@ -14,7 +14,10 @@ struct Camera { float lon = 0, lat = 18, dist = 2.7f, pitch = 0, heading = 0; };
 struct Look {                                                // 見え方
     bool map = false, star = false, lockSun = true;          // 平面図、恒星の光で照らす、恒星を画面に対して止める
     bool border = true, rivers = true, roads = true, grid = false, shadow = true, plateLine = false, drain = false, names = true, cities = true, axis = true, marks = true, path = false;
-    float exag = 32, detail = 1, contrast = 1, clear = 0.7f, sea = 0;
+    float exag = 32, exagNation = 8;                         // 標高の強調。国家変遷では、軍や国境が見やすいように低くする
+    float& tall(int ch) { return ch == CH_NATION ? exagNation : exag; }
+    float tall(int ch) const { return ch == CH_NATION ? exagNation : exag; }
+    float detail = 1, contrast = 1, clear = 0.7f, sea = 0;
     float air = 0.7f, thick = 2.2f;
     float exposure = 1, bloom = 0.08f, stars = 1, lights = 1;
     bool army = true, held = true, month = true, focus = false; float fade = 10;      // 国の歴史: 軍、占領した土地、年代に月を付ける、選んだ国だけを目立たせる、色が移り終わるまでの年数

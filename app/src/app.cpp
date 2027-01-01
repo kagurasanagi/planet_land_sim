@@ -283,7 +283,7 @@ float App::ground(V3 d, const Shot& s) {
     uint32_t c[2];
     if (s.ch == CH_EARTH) { if (R.pickHistory(d, c)) h = (int16_t)(c[0] & 0xffff) * 2.0f; }
     else if (s.ch >= CH_PEOPLE && s.ch <= CH_NOW && R.world.n) h = R.world.z[R.world.at(d, R.world.n)] * 2.0f;
-    return std::fmax(h, s.look.drain ? -9000 : s.ch == CH_NOW ? s.look.sea : 0.0f) * s.look.exag / 6.371e6f;
+    return std::fmax(h, s.look.drain ? -9000 : s.ch == CH_NOW ? s.look.sea : 0.0f) * s.look.tall(s.ch) / 6.371e6f;
 }
 // d のまわり reach（ラジアン）の点を、地面に固定した約10kmおきの格子で順に渡す。視点が動いても、点の場所は変わらない
 template <class F> static void around(V3 d, float reach, F f) {
@@ -352,7 +352,7 @@ bool App::compose(const Shot& s, View& v, int w, int h, bool wait, float k) {
         if (s.ch == CH_NOW) { v.sea = l.sea; if (S.ready && !R.rl.steps) R.setNation(P, (float)S.end, COUNTRY, &S); if (S.ready && l.roads) R.setRoads(&S, S.end); }
     }
     v.map = l.map && s.ch != CH_BIRTH;
-    v.exag = v.birth ? l.exag * mixf(0.5f, 1, clampf((s.pos - 0.8f) / 0.18f, 0, 1)) : l.exag; v.detail = l.detail; v.contrast = l.contrast; v.clear = l.clear; v.exposure = l.exposure; v.bloom = l.bloom; v.stars = l.stars; v.lights = l.lights; v.rivers = l.rivers; v.roads = l.roads;
+    v.exag = v.birth ? l.exag * mixf(0.5f, 1, clampf((s.pos - 0.8f) / 0.18f, 0, 1)) : l.tall(s.ch); v.detail = l.detail; v.contrast = l.contrast; v.clear = l.clear; v.exposure = l.exposure; v.bloom = l.bloom; v.stars = l.stars; v.lights = l.lights; v.rivers = l.rivers; v.roads = l.roads;
     v.air = l.air * (v.birth ? birth.air : 1); v.thick = l.thick;
     v.flags = (l.border ? F_BORDER : 0) | (l.drain ? F_DRAIN : 0) | (l.grid ? F_GRID : 0) | (l.shadow ? F_SHADOW : 0) | (l.plateLine ? F_PLATE_LINE : 0);
     if (v.birth) v.flags = F_SHADOW;
