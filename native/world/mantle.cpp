@@ -182,7 +182,7 @@ PlateDrag::PlateDrag(const Mesh& mesh, double eta_low, double eta, double unit, 
     n_ = g.n;
     std::vector<F3> p(mesh.n);
     for (int64_t i = 0; i < mesh.n; i++) p[i] = {(float)mesh.pos[i * 3], (float)mesh.pos[i * 3 + 1], (float)mesh.pos[i * 3 + 2]};
-    at_ = g.locate(p).near();
+    at = g.locate(p).near();
     area_ = mesh.area;
     const float mean = np_mean(mesh.area);
     for (float& a : area_) a /= mean;
@@ -192,9 +192,9 @@ PlateDrag::PlateDrag(const Mesh& mesh, double eta_low, double eta, double unit, 
     slope_ = std::move(H.dY), turn_.resize(slope_.size());
     for (int64_t i = 0; i < n_; i++)
         for (int j = 0; j < count_; j++) {
-            auto at = [&](int d) { return (i * 3 + d) * count_ + j; };
-            const Vec3 t = cross(x[i], {slope_[at(0)], slope_[at(1)], slope_[at(2)]});
-            for (int d = 0; d < 3; d++) turn_[at(d)] = (float)t[d];
+            auto k = [&](int d) { return (i * 3 + d) * count_ + j; };
+            const Vec3 t = cross(x[i], {slope_[k(0)], slope_[k(1)], slope_[k(2)]});
+            for (int d = 0; d < 3; d++) turn_[k(d)] = (float)t[d];
         }
     const Resist r = resist(eta_low, eta, lmax);
     for (int l : H.deg) {
@@ -208,7 +208,7 @@ std::vector<double> PlateDrag::matrix(const std::vector<int32_t>& plate, const s
     std::vector<int> no(ids.back() + 1);
     for (int i = 0; i < k; i++) no[ids[i]] = i;
     std::vector<double> Q(n_ * k);                                            // 粗いマスごとの、各プレートの面積
-    for (size_t c = 0; c < plate.size(); c++) Q[(int64_t)at_[c] * k + no[plate[c]]] += area_[c];
+    for (size_t c = 0; c < plate.size(); c++) Q[(int64_t)at[c] * k + no[plate[c]]] += area_[c];
     std::vector<double> a(K * count_), b(K * count_), r(K * K);
     for (int64_t i = 0; i < n_; i++)                                          // ほとんどの粗いマスには、プレートが1つか2つしかない
         for (int p = 0; p < k; p++) {

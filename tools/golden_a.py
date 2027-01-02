@@ -35,13 +35,16 @@ def state(T):
     """Tectonics の全部の状態。"""
     M = T.mantle
     d = {"p_" + k: getattr(T.p, k).numpy() for k in FIELDS} | {k: getattr(T, k).numpy() for k in GRID}
-    d |= dict(own=T.own.numpy(), slab=T.slab.numpy(), left=T.left.numpy(), tow=T.tow.numpy(), heat=T.heat, warm=T.warm, g_w=T.g_w.numpy(), g_pol=T.g_pol.numpy(), g_young=T.g_young.numpy())
+    d |= dict(drag_at=T.under.at, own=T.own.numpy(), slab=T.slab.numpy(), left=T.left.numpy(), tow=T.tow.numpy(), heat=T.heat, warm=T.warm, g_w=T.g_w.numpy(), g_pol=T.g_pol.numpy(), g_young=T.g_young.numpy())
     d |= {k: np.array(getattr(T, k)) for k in "w pol young since born size csize stat hot_pos hot_flux hot_age hot_life hot_head t step_no sea old_ocean ice_km3 share gather super tpw tpw_rate".split()}
     d |= dict(loss=T.loss if hasattr(T, "loss") else np.zeros((NP, NP), np.int32), rng=rng_state(T.rng), rng_lip=rng_state(T.rng_lip))
     d |= {"m_" + k: np.array(getattr(M, k)) for k in "R hot warm I I_slab I_hot lag".split()}
     d |= dict(m_fossil=np.zeros((0, 3)) if M.fossil is None else M.fossil, m_slab_t=np.array([t for t, _ in M.slab]), m_slab=np.array([w for _, w in M.slab]).reshape(-1, M.m.n),
               m_track_t=np.array([t for t, _ in M.track]), m_track=np.array([n for _, n in M.track]).reshape(-1, 3))
     d |= dict(pull_t=np.array([e[0] for e in T.pull_log]), pull=np.array([[a, b] for _, a, b in T.pull_log]).reshape(-1, 2, 3, 3))
+    on, old = T.tpw_from is not None, T.tpw_old or (0.0, np.zeros((3, 3)), np.zeros((3, 3)))
+    d |= dict(nrm=T.nrm.numpy(), ev_x=np.array([np.full(3, np.nan) if e["x"] is None else e["x"] for e in T.events], float).reshape(-1, 3), tp=np.array([on, T.tpw_from or 0, T.tpw_to, T.tpw_gap, next((i for i, e in enumerate(T.events) if e is T.tpw_ev), -1), old[0]], float),
+              tp_old=np.array(old[1:]), tp_why=text(T.tpw_why))
     return d | dict(events=text(json.dumps(T.event_list(), ensure_ascii=False, default=float)))
 
 
@@ -54,7 +57,27 @@ def step(out, f, seed, **_):
             T.step()
         a = state(T)
         T.step()
-        save(out / f"tect_step_{f:03d}_{n:03d}.gold", seed=seed, f=f, **{"in/" + k: v for k, v in a.items()}, **{"out/" + k: v for k, v in state(T).items()})
+        pair(out / f"tect_step_{f:03d}_{n:03d}.gold", a, state(T), T)
+
+
+def pair(path, a, b, T):
+    save(path, seed=T.par.seed, f=T.par.f, **{"in/" + k: v for k, v in a.items()}, **{"out/" + k: v for k, v in b.items()})
+
+
+def event(out, f, seed, steps, **_):
+    """出来事（分裂、合体、沈み込みの開始、超大陸、極移動、巨大噴火）や、プレートの数の変化が起きたステップの前と後。種類ごとに2つずつ。"""
+    T, seen = Tectonics(TectParams(f=f, seed=seed)), {}
+    for _ in range(steps):
+        a, n, k = state(T), len(T.events), (T.size > 0).sum()
+        say = [e["text"] for e in T.events]
+        T.step()
+        kinds = {e["kind"] for e in T.events[n:]} | ({"plates"} if (T.size > 0).sum() != k else set()) | ({"text"} if say != [e["text"] for e in T.events[:n]] else set())
+        new = [q for q in kinds if seen.get(q, 0) < 2]
+        if new:
+            pair(out / f"tect_step_{f:03d}_s{seed}_{T.step_no:03d}.gold", a, state(T), T)
+        for q in new:
+            seen[q] = seen.get(q, 0) + 1
+    print(seed, seen, {k: sum(e["kind"] == k for e in T.events) for k in {e["kind"] for e in T.events}}, flush=True)
 
 
 def parts(out, **_):
@@ -72,7 +95,7 @@ def parts(out, **_):
     m = get_mesh(32)
     plate = (m.pos_np @ g.normal(size=(3, 9))).argmax(1)
     D = mantle.PlateDrag(m, 30.0, 4e20, 3e15)
-    d |= dict(plate=plate.astype(np.int32), drag=D.matrix(plate, np.unique(plate)))
+    d |= dict(plate=plate.astype(np.int32), drag_at=D.at, drag=D.matrix(plate, np.unique(plate)))
     M = mantle.Mantle()
     for t in range(200):                                   # 沈む場所が少しずつ動く
         c = np.array([np.cos(t / 40), np.sin(t / 40), 0.5]) + g.normal(0, 0.1, (30, 3))
@@ -153,5 +176,5 @@ if __name__ == "__main__":
     p.add_argument("--seed", type=int, default=2)
     p.add_argument("--steps", type=int, default=400)
     a = p.parse_args()
-    for k in a.parts or ["parts", "words", "step", "long"]:
-        dict(parts=parts, words=words, step=step, long=long)[k](ROOT / "out" / "golden", f=a.f, seed=a.seed, steps=a.steps)
+    for k in a.parts or ["parts", "words", "step", "event", "long"]:
+        dict(parts=parts, words=words, step=step, event=event, long=long)[k](ROOT / "out" / "golden", f=a.f, seed=a.seed, steps=a.steps)

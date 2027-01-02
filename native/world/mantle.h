@@ -81,6 +81,7 @@ struct Harmonics {
 // 次数ごとの抵抗（resist）をかけて、トルクに直す（Hager & O'Connell 1981 の考え方）。次数20（幅約2000km）まで数える
 class PlateDrag {
 public:
+    std::vector<int32_t> at;                     // マスごとの、一番近い粗いマス。2つの粗いマスのちょうど真ん中のマスは、丸めでどちらにもなる
     PlateDrag(const Mesh& mesh, double eta_low, double eta, double unit, int lmax = 20, int f = 16);
     // plate: マスごとのプレート番号、ids: 数えるプレート。返り値は 3k×3k で、回転の速さをかけるとトルクになる
     std::vector<double> matrix(const std::vector<int32_t>& plate, const std::vector<int>& ids) const;
@@ -88,7 +89,6 @@ public:
 private:
     int64_t n_;
     int count_;
-    std::vector<int32_t> at_;                    // マスごとの、一番近い粗いマス
     std::vector<float> area_, slope_, turn_;     // 粗いマス × 3 × 関数
     std::vector<double> pol_, tor_;
 };
