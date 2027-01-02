@@ -128,6 +128,8 @@ class Wars:
             a, b = (new if v == old else v for v in k[1:])
             self.open[(k[0], min(a, b), max(a, b)) if k[0] == 0 else (k[0], a, b)] = self.W.now
         self.pay = [tuple(new if i in (0, 2) and v == old else v for i, v in enumerate(p)) for p in self.pay]
+        for p in self.armies.taken:
+            p[0], p[2] = (new if v == old else v for v in (p[0], p[2]))
         self.lost[self.lost == old] = new
         for p in self.plot.values():
             for k in ("ua", "ud"):
@@ -326,6 +328,8 @@ class Wars:
     def month(self, y, m):
         if self.plot:
             self.scheme(y)
+        if self.armies.taken:
+            self.armies.captives()
         if self.id:
             if m % 3 == 0:
                 self.fight(y, m)

@@ -187,11 +187,29 @@ std::unique_ptr<State> nations::begin(const Store& in) {
     std::vector<double> there;
     for (int64_t c = 0; c < K; c++)
         if (ok[c] && at("sea_near", cell[c])) shore.push_back(c), there.insert(there.end(), &pos[c * 3], &pos[c * 3] + 3);
+    // 2つのマスのあいだが、ずっと海か。両端から70kmまでは、自分の岸とみなす
+    auto by_sea = [&](int64_t a, int64_t b, double km) {
+        int64_t at_ = cell[a];
+        auto near = [&](int64_t i, const double* p) { double s = 0; for (int k = 0; k < 3; k++) s += at("pos", i * 3 + k) * p[k]; return s; };
+        for (int s = 1; s < 25; s++) {
+            const double f = s / 25.0;
+            double p[3];
+            for (int k = 0; k < 3; k++) p[k] = pos[a * 3 + k] * (1 - f) + pos[b * 3 + k] * f;
+            for (bool go = true; go;) {                             // となりへ移りながら、一番近いマスを探す
+                go = false;
+                const int64_t from = at_;
+                for (int k = 0; k < 6; k++)
+                    if (int64_t j = (int64_t)at("nb", from * 6 + k); j >= 0 && near(j, p) > near(at_, p)) at_ = j, go = true;
+            }
+            if (km * std::min(f, 1 - f) > 70 && at("land", at_)) return false;
+        }
+        return true;
+    };
     for (auto [a, b] : near_pairs(there, COAST_KM / R_KM)) {
         double d[3];
         for (int k = 0; k < 3; k++) d[k] = there[a * 3 + k] - there[b * 3 + k];
         double km = std::sqrt(dot3(d, d)) * R_KM;
-        if (km > 200) SI.push_back((int32_t)shore[a]), SJ.push_back((int32_t)shore[b]), SD.push_back(km);
+        if (km > 200 && by_sea(shore[a], shore[b], km)) SI.push_back((int32_t)shore[a]), SJ.push_back((int32_t)shore[b]), SD.push_back(km);
     }
 
     auto made = std::make_unique<State>(K, (int64_t)at("seats", 0), (int64_t)EI.size(), (int64_t)SI.size());
@@ -207,6 +225,16 @@ std::unique_ptr<State> nations::begin(const Store& in) {
     std::copy(pos.begin(), pos.end(), w.pos), std::copy(nb.begin(), nb.end(), w.nb), std::copy(farm.begin(), farm.end(), w.farm), std::copy(crop.begin(), crop.end(), w.crop);
     std::copy(EI.begin(), EI.end(), w.EI), std::copy(EJ.begin(), EJ.end(), w.EJ);
     std::copy(SI.begin(), SI.end(), w.SI), std::copy(SJ.begin(), SJ.end(), w.SJ), std::copy(SD.begin(), SD.end(), w.SD);
+    for (int64_t c = 0; c < K; c++) {                              // だれも住めない荒れ地は、420km以内で一番近い、人の住める所の国の土地とみなす
+        w.host[c] = ok[c] || steppe[c] ? (int32_t)c : -1;
+        double near = 420 / R_KM;
+        for (int64_t i = 0; w.host[c] != c && i < K; i++)
+            if (ok[i] || steppe[i]) {
+                double d[3];
+                for (int k = 0; k < 3; k++) d[k] = pos[c * 3 + k] - pos[i * 3 + k];
+                if (double x = std::sqrt(dot3(d, d)); x < near) near = x, w.host[c] = (int32_t)i;
+            }
+    }
     std::vector<double> T(K * 12), P(K * 12);
     for (int64_t c = 0; c < K; c++) {
         const int64_t i = cell[c];

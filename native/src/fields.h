@@ -28,6 +28,7 @@
     F(int32_t, occ, "occ", K)                        \
     F(int32_t, occw, "occw", K)                      \
     F(int32_t, since, "since", K)                    \
+    F(int32_t, host, "host", K)                      \
     F(uint16_t, U, "U", K)                           \
     F(uint16_t, M, "M", K)                           \
     F(int32_t, EI, "EI", E)                          \

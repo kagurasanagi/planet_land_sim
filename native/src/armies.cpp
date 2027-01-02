@@ -12,10 +12,11 @@ namespace armies {
 }
 
 namespace {
-enum Mode { GATHER, ADVANCE, TAKE, SIEGE, WINTER, REST, RETREAT, GUARD, GONE };      // ADVANCE は Python の MARCH（政体の MARCH と名前が重なる）
+enum Mode { GATHER, ADVANCE, TAKE, SIEGE, WINTER, REST, RETREAT, GUARD, GONE, STUCK, BREAK };      // ADVANCE は Python の MARCH（政体の MARCH と名前が重なる）。BREAK は記録にだけ使う
 enum Type { FIELD, ROUND, AMBUSH, RAID, RELIEF };
 constexpr int64_t BIG[] = {10, 30}, OWN = 20, TWO = 90;
 constexpr double NEAR_KM = 190;
+constexpr double RANSOM = 10;                                           // 捕虜1人の身代金。兵1人の2年分の給料
 constexpr double TOWN = 6e4;                                            // この人数から上の町は、囲んで落とす
 const Ints GENERAL = {0, 1};                                            // 将軍を選ぶ能力（統率、攻め）
 
@@ -25,7 +26,7 @@ using Skill = std::array<double, 4>;                                    // 統�
 int64_t now(const State& w) { return w.y * 12 + w.mon; }
 const int8_t* sides(const State& w, int64_t war) { return w.wars_side + war * w.S; }
 bool of_side(const State& w, int64_t war, int64_t o, int64_t side) { return w.is_state(o) && sides(w, war)[o] == side; }
-int64_t holder(const State& w, int64_t c) { return w.occ[c] >= 0 ? w.occ[c] : w.own[c]; }
+using armies::holder, armies::land;
 double km(const State& w, int64_t a, int64_t b) { return arc_km(w.pos + a * 3, w.pos + b * 3); }
 double speed(const State& w, int64_t m, int64_t c) { return w.season_speed[m * w.K + c]; }
 double road(const State& w, int64_t c, int64_t j) {                     // となりのマスへの、街道による時間の倍率
@@ -50,11 +51,12 @@ template <class F> double total(const Hosts& v, F f) {
 double men_of(const Host& h) { return h.men; }
 
 // 軍のいる所の記録。動いたとき、することが変わったとき、半年ごとに書く
+int64_t doing(const Host& h) { return h.cut > 0 && h.mode == ADVANCE ? BREAK : h.mode; }
 void note(State& w, Host& h) {
     int64_t t = now(w);
-    Ints at = {h.c, h.mode};
+    Ints at = {h.c, doing(h)};
     if (at == h.seen && t - h.last < 6) return;
-    w.armies_track.add({h.id, t, w.cell[h.c], h.mode != GONE ? (int64_t)(h.men / 10 + 0.5) : 0, h.mode, h.gid, h.king});
+    w.armies_track.add({h.id, t, w.cell[h.c], h.mode != GONE ? (int64_t)(h.men / 10 + 0.5) : 0, at[1], h.gid, h.king});
     h.seen = at, h.last = t;
 }
 
@@ -120,7 +122,7 @@ double horse(const State& w, int64_t s) {
     return 0.04 + (0.05 * t[3] + 0.12 * t[5]) * w.eco_has[s * 3 + 2];
 }
 
-double force(const State& w, const Host& h) { return h.men * quality(w, h) * std::exp(0.16 * skill(w, h)[0]); }
+double force(const State& w, const Host& h) { return h.men * quality(w, h) * std::exp(0.16 * skill(w, h)[0]) * (h.cut > 0 ? 0.5 : 1); }
 
 // 将軍が指図しているか（君主より統率がよいか）
 bool leads(const State& w, const Host& h) { return h.gen >= 0 && (double)w.court_ab[(h.s * 9 + h.gen) * 7] > 0.8 * (double)w.rulers_ab[h.s * 6 + 1]; }
@@ -148,11 +150,11 @@ void lose(State& w, Host& h, double x) {
 }
 
 // ---- 動く ----
-// 国の席ごとの、軍が入れるか。1 自分の側と、同盟・主従の国、2 敵の国（占領しながら進む）、0 ほかの国、-1 敵の国（退くときは入れない）
+// 国の席ごとの、軍が入れるか。1 自分の側の国と同盟国、2 敵の国（占領しながら進む）、0 ほかの国、-1 敵の国（退くときは入れない）
 std::vector<int8_t> gate(const State& w, const Host& h, bool back) {
     const int8_t* side = sides(w, h.w);
     std::vector<int8_t> g(w.S);
-    for (int64_t o = 0; o < w.S; o++) g[o] = side[o] == h.side ? 1 : side[o] ? (back ? -1 : 2) : w.wars_ally[h.s * w.S + o] || w.wars_lord[o] == h.s || w.wars_lord[h.s] == o;
+    for (int64_t o = 0; o < w.S; o++) g[o] = side[o] == h.side ? 1 : side[o] ? (back ? -1 : 2) : w.wars_ally[h.s * w.S + o];
     return g;
 }
 
@@ -177,6 +179,8 @@ void back(const State& w, Host& h, size_t far) {
     if (p.empty()) p = way(w, h, -1, true);
     h.mode = p.empty() ? REST : RETREAT, h.aim = -1, h.prog = 0, h.left = 300, h.wary = 1, h.ring = 0;
     if (p.empty()) h.rest = 2;
+    const int64_t o = land(w, h.c);
+    h.cut = !p.empty() || (w.is_state(o) && gate(w, h, true)[o] == 1) ? 0 : std::max<int64_t>(h.cut, 1);
     if (p.size() > far) p.resize(far);
     h.path = p;
 }
@@ -230,9 +234,85 @@ int64_t target(State& w, const Host& h, const War& r) {
     return pick(c, 0.5);
 }
 
+// 軍が国 o に降伏し、捕虜になる
+void surrender(State& w, Host& h, War& r, int64_t o) {
+    double* men = w.wars_men;
+    nations::event(w, w.y, "降伏", {.a = h.s, .b = o, .cell = h.c, .val = (double)(int64_t)h.men, .size = (int64_t)clip(h.men / 1000, 5, 120),
+                    .hint = std::format("味方の土地へ戻る道を断たれて{}か月。{}人が武器を捨て、捕虜になった", h.cut, comma(h.men))});
+    std::vector<std::pair<int64_t, double>> all = {{h.s, std::max(h.men - allied(h), 0.0)}};
+    all.insert(all.end(), h.allies.begin(), h.allies.end());
+    for (auto& [s, n] : all)
+        if (w.alive[s] && n >= 1) {
+            w.armies_taken.push_back({w.uid[s], s, w.uid[o], o, n, now(w)});
+            men[s] = std::max(men[s] - n, 0.0);
+        }
+    if (h.gen >= 0) {
+        court::leave(w, h.s, h.gen, 11);
+        h.gen = h.gid = -1;
+    }
+    h.king = -1;
+    r.bs = clip(r.bs + (h.side == 1 ? -0.1 : 0.1), -0.6, 0.6);
+    std::erase_if(host_side(w, h.w, h.side), [&](auto& x) { return x.get() == &h; });
+    disband(w, h);
+}
+
+// 帰る道を断たれた軍の、この月にすること。断たれていなければ false
+bool cut_off(State& w, Host& h, War& r) {
+    Rng& g = w.armies_rng;
+    const int64_t o = land(w, h.c);
+    const int k = w.is_state(o) ? gate(w, h, false)[o] : 1;
+    if (k && h.cut <= 0) return false;
+    if (k == 1 && (o >= 0 || !way(w, h, w.cap[h.s], true).empty())) {    // 味方の土地か、都へ帰れる所まで来た
+        h.cut = 0;
+        return false;
+    }
+    if (k == 0) {                                                       // 足もとの土地が、独立や講和で他国のものになった。となりが味方か、だれのものでもない土地なら、そこへ下がる
+        const auto open = gate(w, h, true);
+        int64_t out = -1;
+        for (int i = 0; i < 6; i++)
+            if (int64_t j = w.nb[h.c * 6 + i]; j >= 0 && !armies::shut(w, open.data(), j) && (out < 0 || (holder(w, j) == h.s && holder(w, out) != h.s))) out = j;
+        if (out >= 0) {
+            h.path = {out}, h.mode = RETREAT, h.aim = -1, h.prog = h.ring = 0, h.rest = 0, h.cut = 0;
+            return true;
+        }
+        if (w.parent[o] == w.uid[h.s] && w.y - w.born[o] <= 1) {        // 自国から分かれたばかりの国。兵は、その国に付く
+            const double n = std::max(h.men - allied(h), 0.0);
+            w.wars_men[h.s] = std::max(w.wars_men[h.s] - n, 0.0);
+            w.wars_men[o] += n;
+            std::erase_if(host_side(w, h.w, h.side), [&](auto& x) { return x.get() == &h; });
+            disband(w, h);
+            return true;
+        }
+    }
+    h.cut++;
+    if (k == 0) {                                                       // 同盟国でない国の中。動けない
+        h.mode = STUCK, h.path.clear(), h.aim = -1, h.prog = h.left = 0, h.rest = 0;
+        if (g.random() < 0.08 * h.cut) surrender(w, h, r, o);
+        return true;
+    }
+    if (k == 2 && g.random() < 0.06 * h.cut * (1 - h.sup)) {
+        surrender(w, h, r, o);
+        return true;
+    }
+    const bool taking = h.mode == TAKE || h.mode == SIEGE;
+    if (h.rest > 0) {
+        h.rest--;
+        h.mode = taking ? h.mode : REST, h.path.clear();
+        return true;
+    }
+    if (of_side(w, h.w, holder(w, h.c), 3 - h.side)) {                  // 通り道の敵の土地を、落としてから進む
+        h.mode = taking ? h.mode : ADVANCE, h.path.clear();
+        return true;
+    }
+    h.path = way(w, h, -1);
+    h.mode = h.path.empty() ? GUARD : ADVANCE, h.aim = h.path.empty() ? -1 : h.path.back();
+    return true;
+}
+
 // この月に、どこへ向かって何をするか
-void order(State& w, Host& h, const War& r, int64_t m) {
+void order(State& w, Host& h, War& r, int64_t m) {
     h.wary *= 0.85;
+    if (cut_off(w, h, r)) return;
     if (h.mode == RETREAT && !h.path.empty()) return;
     if (h.rest > 0) {
         h.rest--;
@@ -247,7 +327,7 @@ void order(State& w, Host& h, const War& r, int64_t m) {
     double near = 1e9;
     Host* foe = nullptr;
     for (auto& f : host_side(w, h.w, 3 - h.side)) {
-        double d = km(w, h.c, f->c);
+        double d = f->mode != STUCK ? km(w, h.c, f->c) : 1e9;
         if (d < near) near = d, foe = f.get();
     }
     bool mine = of_side(w, h.w, holder(w, h.c), h.side);
@@ -296,9 +376,10 @@ void march(State& w, Host& h, int64_t m) {
     const Hosts& foes = host_side(w, h.w, 3 - h.side);
     const auto open = gate(w, h, h.mode == RETREAT);
     h.left = std::min(h.left + 300 * (1 - 0.3 * h.tired), 700.0);
+    const int64_t start = h.c;
     while (!h.path.empty()) {
         int64_t j = h.path[0];
-        if (armies::shut(w, open.data(), h.c, j)) {                     // 道を決めたあとで、持ち主が変わった
+        if (armies::shut(w, open.data(), j)) {                     // 道を決めたあとで、持ち主が変わった
             h.path.clear();
             break;
         }
@@ -312,6 +393,7 @@ void march(State& w, Host& h, int64_t m) {
         double need = d < NEAR_KM ? d * w.rough[j] * f / std::max(v + (1 - f) * (1 - v), 0.2) : 0.6 * d + 200;
         if (h.left < need) break;
         h.left -= need;
+        if (h.c != start) w.armies_track.add({h.id, now(w), w.cell[h.c], (int64_t)(h.men / 10 + 0.5), doing(h), h.gid, h.king});      // 1か月に何マスも進むときは、途中のマスも残す
         h.c = j, h.path.erase(h.path.begin());
         h.prog = h.ring = 0;
         if (h.mode != ADVANCE) continue;
@@ -432,7 +514,7 @@ static double stock(const State& w, int64_t c) { return w.armies_store * (w.port
 
 // いるマスが敵の土地なら、攻め落とす
 void take(State& w, Host& h, int64_t m) {
-    if (is_in(h.mode, {RETREAT, REST, WINTER, GATHER}) || h.rest > 0) return;
+    if (is_in(h.mode, {RETREAT, REST, WINTER, GATHER, STUCK}) || h.rest > 0) return;
     const int64_t c = h.c, war = h.w, o = holder(w, c);
     if (!of_side(w, war, o, 3 - h.side)) return;
     const Hosts& foes = host_side(w, war, 3 - h.side);
@@ -445,6 +527,7 @@ void take(State& w, Host& h, int64_t m) {
     bool free = w.own[c] == h.s;                                        // もとの自分の土地は、取り返しやすい
     const double* mil = w.wars_mil;
     double need = w.armies_pace * (0.25 * w.eco_N[c] + 2500) * (1 + 0.5 * (double)w.def_[c] * (1 - 0.3 * w.eco_T[c * 12 + 10])) * (cap ? 4.0 : 1.0) * (0.6 + 0.6 * w.armies_home[o]) * (free ? 0.5 : 1) * (1 + 1.3 * mil[o]) / (1 + 1.3 * mil[h.s]) * F_DEF[w.form[o]] / F_ATT[w.form[h.s]];
+    need *= h.cut > 0 ? 0.5 : 1;                                        // 帰る道をあけるだけで、先へ進む
     need *= 1 + 2 * total(inside, men_of) / std::max(h.men, 1.0);       // こもった軍が守る
     h.prog += h.men * (0.4 + 0.6 * h.sup) * (1 + 0.12 * skill(w, h)[1]) * std::max(speed(w, m, c), 0.35) / std::max(need, 1.0);
     bool hungry = false;
@@ -481,18 +564,21 @@ void feed(State& w, Host& h, int64_t m) {
     bool mine = of_side(w, h.w, holder(w, c), h.side);
     double line = std::exp(-km(w, w.cap[s], c) * roads::cut(w, s, c) / w.wars_D[s]) * (w.port_[c] ? 1.25 : 1);
     if (mine) line = std::max(line, 0.65);
+    if (h.cut > 0) line = 0;                                            // 国からの荷は届かない
     bool shut = false, hungry = false;                                  // 都にこもって、敵に囲まれているか。蓄えが尽きたか
     if (mine && w.cap[holder(w, c)] == c)
         for (auto& f : host_side(w, h.w, 3 - h.side))
             if (f->c == c && f->mode != RETREAT && f->mode != GATHER) shut = true, hungry |= f->ring > stock(w, c);
     float& food = w.season_food[c];
     double N = std::max(w.eco_N[c], 1.0);
-    h.sup = hungry ? 0.1 : clip(line + 0.12 * N * (double)food / std::max(h.men, 1.0), 0.05, 1);
+    h.sup = hungry || h.mode == STUCK ? 0.1 : clip(line + 0.12 * N * (double)food / std::max(h.men, 1.0), 0.05, 1);
     food = (float)std::max((double)food - (1.15 - std::min(line, 1.0)) * 2 * h.men / 12 / N, 0.0);
     if (!mine) w.eco_dmg[c] = std::min(w.eco_dmg[c] + 0.02f, 0.8f);
     lose(w, h, h.men * (0.008 + 0.06 * (1 - h.sup) + 0.012 * (1 - speed(w, m, c)) * !mine));
+    if (const int64_t o = land(w, c); h.cut > 0 && of_side(w, h.w, o, 3 - h.side))      // 敵の国に残った兵が、追い討ちをかける
+        lose(w, h, h.men * clip(0.06 * w.wars_men[o] * w.armies_home[o] / std::max(h.men, 1.0), 0, 0.2));
     double spare = w.wars_men[s] - w.armies_field[s];
-    if (!shut && h.men < h.full && h.sup > 0.55 && spare > 0.3 * w.wars_men[s]) {      // 国から兵を足す
+    if (!shut && h.cut <= 0 && h.men < h.full && h.sup > 0.55 && spare > 0.3 * w.wars_men[s]) {      // 国から兵を足す
         double add = std::min(0.06 * h.full, 0.2 * spare);
         h.men += add;
         w.armies_field[s] += add;
@@ -517,7 +603,7 @@ void battle(State& w, int64_t war, std::shared_ptr<Host> p, std::shared_ptr<Host
     for (int i : {0, 1}) {
         const Host& h = *X[i][0];
         for (auto& o : host_side(w, war, h.side))                       // 近くの味方も加わる
-            if (o.get() != &h && !is_in(o->mode, {RETREAT, REST, GATHER}) && km(w, o->c, c) < NEAR_KM) X[i].push_back(o);
+            if (o.get() != &h && !is_in(o->mode, {RETREAT, REST, GATHER, STUCK}) && km(w, o->c, c) < NEAR_KM) X[i].push_back(o);
         sk[i] = skill(w, h);
         men0[i] = total(X[i], men_of);
         for (auto& o : X[i]) ally[i].insert(ally[i].end(), o->allies.begin(), o->allies.end());
@@ -551,6 +637,8 @@ void battle(State& w, int64_t war, std::shared_ptr<Host> p, std::shared_ptr<Host
         hit[0] *= 2.2;
         mor[1] -= 0.2;
     }
+    for (int i : {0, 1})                                                // 帰る道を断たれた軍は、追い討ちで崩れやすい
+        if (X[i][0]->cut > 0) Q[i] *= 0.6, hit[1 - i] *= 2, mor[i] -= 0.2;
     Battle b;
     auto step = [&] {
         Two v;
@@ -646,6 +734,7 @@ void contact(State& w, int64_t war, int64_t y, int64_t m) {
     std::shared_ptr<Host> a, b;
     for (auto& i : A)
         for (auto& j : B) {
+            if (i->mode == STUCK || j->mode == STUCK) continue;
             double d = km(w, i->c, j->c);
             if (d < near) near = d, a = i, b = j;
         }
@@ -657,7 +746,7 @@ void contact(State& w, int64_t war, int64_t y, int64_t m) {
     const double ea = x + g.normal(0, 0.4 * std::exp(-0.25 * sa[3]));
     const double eb = -x + g.normal(0, 0.4 * std::exp(-0.25 * sb[3]));
     const int64_t sky = sky_of(w, a->c, m);
-    auto weak = [](const Host& h) { return h.mode == RETREAT || h.mode == REST; };
+    auto weak = [](const Host& h) { return h.mode == RETREAT || h.mode == REST || h.cut > 0; };
     for (int i : {0, 1}) {                                              // 奇襲と待ち伏せ: 弱い側が、天気や地形を使ってしかける
         auto &p = i ? b : a, &q = i ? a : b;
         const Skill &sp = i ? sb : sa, &sq = i ? sa : sb;
@@ -682,7 +771,7 @@ void contact(State& w, int64_t war, int64_t y, int64_t m) {
             return;
         }
         bool stuck = q->rest > 0 || q->mode == SIEGE;
-        if (g.random() > (stuck ? 0.35 : 0.12)) {                       // 弱いほうは戦いを避ける
+        if (q->cut <= 0 && g.random() > (stuck ? 0.35 : 0.12)) {                       // 弱いほうは戦いを避ける
             if (stuck || q->mode == RETREAT) return;
             if ((first ? eb : ea) < -0.8 || !of_side(w, war, holder(w, q->c), q->side))
                 back(w, *q, 3);
@@ -779,7 +868,7 @@ void month(State& w, int64_t y, int64_t m) {
             for (auto& h : Hosts(host_side(w, war, side))) {
                 check_people(w, *h);
                 order(w, *h, *w.wars_id.find(war), m);
-                march(w, *h, m);
+                if (h->mode != GONE) march(w, *h, m);
             }
         if (!host_side(w, war, 1).empty() && !host_side(w, war, 2).empty()) contact(w, war, y, m);
         for (int side : {1, 2})
@@ -801,6 +890,55 @@ void month(State& w, int64_t y, int64_t m) {
     std::vector<Act> todo;
     todo.swap(w.armies_after);
     for (auto& act : todo) run_act(w, y, act);
+}
+
+// 捕虜の行く末。交換か身代金で帰り、2年たっても帰れなければ奴隷にされる
+void captives(State& w) {
+    Rng& g = w.armies_rng;
+    const int64_t t = now(w);
+    auto lives = [&](int64_t u, int64_t s) { return w.alive[s] && w.uid[s] == u; };
+    auto size = [](double n) { return (int64_t)clip(n / 1000, 5, 120); };
+    auto home = [&](Captive& p, double n, const char* hint = nullptr) {
+        p.men -= n;
+        w.wars_men[p.s0] += 0.9 * n;
+        if (hint && n >= 1000) nations::event(w, w.y, "捕虜の帰国", {.a = p.s0, .b = p.s1, .cell = w.cap[p.s0], .val = (double)(int64_t)n, .size = size(n), .hint = std::format("{}、{}人が帰った", hint, comma(n))});
+    };
+    for (Captive& p : w.armies_taken) {
+        const int64_t a = p.s0, b = p.s1;
+        if (p.men < 1) continue;
+        if (!lives(p.u0, a)) {                                          // 帰る国がなくなった
+            p.men = 0;
+            continue;
+        }
+        if (!lives(p.u1, b)) {                                          // 捕らえていた国がなくなった
+            home(p, p.men);
+            continue;
+        }
+        for (Captive& q : w.armies_taken)
+            if (q.u0 == p.u1 && q.u1 == p.u0 && q.men >= 1 && p.men >= 1 && g.random() < 0.2) {
+                const double n = std::min(p.men, q.men);
+                home(p, n, "捕虜を交換し"), home(q, n);
+            }
+        if (p.men >= 1 && t - p.t >= 3 && g.random() < 0.12) {
+            const double n = std::min(p.men, 0.5 * w.eco_gold[a] / RANSOM);
+            if (n >= 0.3 * p.men) {
+                w.eco_gold[a] -= n * RANSOM, w.eco_gold[b] += n * RANSOM;
+                home(p, n, "身代金を払い");
+            }
+        }
+        if (p.men >= 1 && t - p.t >= 24 && g.random() < 0.1) {
+            const int64_t i = w.cap[a], j = w.cap[b];
+            double n = p.men;
+            if (n >= 1000) nations::event(w, w.y, "捕虜の奴隷化", {.a = a, .b = b, .cell = j, .val = (double)(int64_t)n, .size = size(n), .hint = std::format("交換も身代金もなく、{}人が奴隷にされた", comma(n))});
+            n = std::min(n, 0.05 * w.eco_N[i]);
+            w.eco_N[i] -= n, w.eco_N[j] += n;
+            folk::blend(w, {j}, {i}, {n / std::max(w.eco_N[j], 1.0)});
+            float& gr = w.wars_gr[a * w.S + b];
+            gr = std::min(gr + 0.25f, 1.0f);
+            p.men = 0;
+        }
+    }
+    std::erase_if(w.armies_taken, [](const Captive& p) { return p.men < 1; });
 }
 
 // 兵の数は年ごとに決め直される。軍のほうが多くなっていたら、軍を小さくする

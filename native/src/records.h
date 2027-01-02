@@ -196,7 +196,14 @@ struct Host {                                          // 遠征軍
     int64_t last = -99;
     double wary = 0;                                   // 用心。退くと1になり、少しずつ薄れる。高いほど、はっきり優勢でなければ打って出ない
     double ring = 0;                                   // いまの都を囲んでいる月数。兵が少なく、囲みきれない月は、1より少なく数える
-    EACH { X(id) X(s) X(w) X(side) X(c) X(men) X(full) X(gen) X(gid) X(king) X(mor) X(tired) X(sup) X(mode) X(path) X(aim) X(prog) X(allies) X(rest) X(left) X(seen) X(last) X(wary) X(ring) }
+    int64_t cut = 0;                                   // 帰る道を断たれてからの月数。0 なら断たれていない
+    EACH { X(id) X(s) X(w) X(side) X(c) X(men) X(full) X(gen) X(gid) X(king) X(mor) X(tired) X(sup) X(mode) X(path) X(aim) X(prog) X(allies) X(rest) X(left) X(seen) X(last) X(wary) X(ring) X(cut) }
+};
+struct Captive {                                       // 捕虜。もとの国の番号と席、捕らえた国の番号と席、人数、始まりの月
+    int64_t u0 = 0, s0 = 0, u1 = 0, s1 = 0;
+    double men = 0;
+    int64_t t = 0;
+    EACH { X(u0) X(s0) X(u1) X(s1) X(men) X(t) }
 };
 struct Mine {                                          // 戦争ごとの、軍の番号と会戦の番号
     Ints a, b;

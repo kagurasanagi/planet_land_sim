@@ -156,7 +156,7 @@ public:
 private:
     void buildLabels(); void dateLabels();
     struct Piece { int i, a, mode; bool own; V3 d; float up, r, men; int siege = 0; bool shut = false; };      // siege: 包囲の何か月目か（0 = 包囲でない）。shut: 城にこもっている軍
-    struct Fate { V3 d; float up; bool fell; }; std::vector<Fate> fates;                                            // 終わったばかりの包囲。fell: 落ちた
+    struct Fate { V3 d; float up; int how; }; std::vector<Fate> fates;                                            // 終わったばかりの包囲と降伏。how: 0 囲みが解けた、1 落ちた、2 軍が降伏した
                     // 軍の駒: 軍の番号、記録の行、場所、高さ、画面での半径
     std::vector<Piece> pieces; std::vector<Box> blocks; std::map<int, int> tagSide;                                 // blocks: 画面で駒のある所
     void gather(const Shot& s);                                                         // この月にいる軍を liveHosts に集める

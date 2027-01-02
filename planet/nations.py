@@ -40,7 +40,7 @@ from .mesh import R_KM
 KINDS = ["建国", "滅亡", "即位", "幼君", "女王", "王朝交代", "共和制", "断絶", "暗殺", "戦死", "継承法", "継承戦争", "称帝", "政体", "遷都", "離反", "独立", "崩壊", "分割相続",
          "宣戦", "参戦", "講和", "首都陥落", "同盟", "朝貢", "属国", "併合", "合同", "連合", "破綻", "飢饉", "疫病", "冷害", "技術", "大移動", "民族分岐", "言語交替",
          "言語消滅", "宮廷語", "改名", "議会", "侵入", "鎮圧", "離脱", "内乱終結", "革命", "開教", "国教", "分派", "正当化", "断念", "会戦", "引き分け", "寝返り", "占領",
-         "封土", "連合王国", "連邦", "加盟", "脱退", "教皇", "寄進", "戴冠", "不承認", "破門", "仲裁", "聖戦の呼びかけ", "対立教皇", "教皇の合一", "街道"]
+         "封土", "連合王国", "連邦", "加盟", "脱退", "教皇", "寄進", "戴冠", "不承認", "破門", "仲裁", "聖戦の呼びかけ", "対立教皇", "教皇の合一", "街道", "降伏", "捕虜の帰国", "捕虜の奴隷化"]
 KIND = {k: i for i, k in enumerate(KINDS)}
 
 CROWN = 120                                              # 皇帝を名のれる広さ（マス。約150万km2）。3分の1より小さくなると、王国に戻ることがある
@@ -49,6 +49,16 @@ SPHERE = np.cos(3000 / 6371)                             # 都どうしがこの
 # 政体の移り変わり（Nations.turn）。TURN: それぞれ、前の政体がこのどれかのときだけ起きる
 CROWNED, EMPEROR, SETTLED, SHRUNK, LORDED, PRIEST, LAYMAN, MERCHANT = range(8)
 TURN = ((CHIEF,), (KING,), (KHAN,), (EMPIRE,), (REPUBLIC,), (CHIEF, KING, DUCHY, MARCH), (THEO,), (CHIEF, KING, DUCHY, MARCH))
+
+
+def by_sea(L, a, b, d):
+    """岸の組 a、b（距離 d km）のうち、あいだがずっと海のもの。両端から70kmまでは、自分の岸とみなす。"""
+    from scipy.spatial import cKDTree
+    near, land, ok = cKDTree(L.m.pos_np), np.asarray(L.land, bool), np.ones(len(d), bool)
+    for f in np.arange(1, 25) / 25:
+        p = a * (1 - f) + b * f
+        ok &= ~((d * min(f, 1 - f) > 70) & land[near.query(p / np.linalg.norm(p, axis=1)[:, None])[1]])
+    return ok
 
 
 class Nations:
@@ -97,13 +107,18 @@ class Nations:
         self.since = np.zeros(K, np.int32)
         self.U = np.zeros(K, np.uint16)
         self.M = np.zeros(K, np.uint16)
+        from scipy.spatial import cKDTree
         can = self.ok | self.steppe
+        self.host = np.arange(K, dtype=np.int32)                                 # どのマスの持ち主の土地とみなすか。だれも住めない荒れ地は、420km以内で一番近い、人の住める所。なければ -1
+        a, b = np.flatnonzero(~can), np.flatnonzero(can)
+        if len(a) and len(b):
+            d, k = cKDTree(self.pos[b]).query(self.pos[a])
+            self.host[a] = np.where(d * R_KM < 420, b[k], -1)
         i, k = np.nonzero((self.nb >= 0) & can[:, None])
         j = self.nb[i, k]
         q = (i < j) & can[j]
         self.EI, self.EJ = i[q].astype(np.int32), j[q].astype(np.int32)
         # 海ごしの近い岸どうし
-        from scipy.spatial import cKDTree
         co = np.flatnonzero(self.coast & self.ok)
         self.SI = self.SJ = np.zeros(0, np.int32)
         self.SD = np.zeros(0)
@@ -111,6 +126,7 @@ class Nations:
             pr = cKDTree(self.pos[co]).query_pairs(800 / R_KM, output_type="ndarray")
             d = np.linalg.norm(self.pos[co[pr[:, 0]]] - self.pos[co[pr[:, 1]]], axis=1) * R_KM
             q = d > 200
+            q &= by_sea(L, self.pos[co[pr[:, 0]]], self.pos[co[pr[:, 1]]], d)
             self.SI, self.SJ, self.SD = co[pr[q, 0]].astype(np.int32), co[pr[q, 1]].astype(np.int32), d[q]
         self.season = Season(self)
         self.ease = self.season.ease

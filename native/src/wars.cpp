@@ -129,6 +129,7 @@ void wars::rename(State& w, int64_t old, int64_t now, int64_t y) {
         w.wars_open[k] = w.now();
     }
     for (Pay& p : w.wars_pay) fix(p.u0), fix(p.u1);
+    for (Captive& p : w.armies_taken) fix(p.u0), fix(p.u1);
     std::replace(w.wars_lost, w.wars_lost + w.K, old, now);
     for (auto& [a, p] : w.wars_plot.items) fix(p.ua), fix(p.ud);
     Dict<Two, double> claim;
@@ -279,6 +280,7 @@ void wars::year(State& w, int64_t y) {
 
 void wars::month(State& w, int64_t y, int64_t m) {
     if (w.wars_plot.size()) scheme(w, y);
+    if (!w.armies_taken.empty()) armies::captives(w);
     if (!w.wars_id.size()) return;
     if (m % 3 == 0) fight(w, y, m);
     armies::month(w, y, m);

@@ -151,7 +151,7 @@ class Acts:
 
 class Hosts:
     """戦争の番号 → [攻めた側の軍, 守った側の軍]。軍ごとの記録を、順に並べる。"""
-    of = Records(id="i", s="i", w="i", side="i", c="i", men="x", full="x", gen="i", gid="i", king="i", mor="x", tired="x", sup="x", mode="i", path="I", aim="i", prog="x", allies="IF", rest="i", left="x", seen="I", last="i", wary="x", ring="x")
+    of = Records(id="i", s="i", w="i", side="i", c="i", men="x", full="x", gen="i", gid="i", king="i", mor="x", tired="x", sup="x", mode="i", path="I", aim="i", prog="x", allies="IF", rest="i", left="x", seen="I", last="i", wary="x", ring="x", cut="i")
     def put(s, v, n, d):
         d[n + ".key"] = column("i", list(v), n)
         s.of.put([{f: (getattr(h, f) or ()) if f == "seen" else getattr(h, f) for f in s.of.fields} for q in v.values() for side in q for h in side], n, d)
@@ -210,7 +210,7 @@ TABLES = {
     "wars.plot": Table(d="i", ua="i", ud="i", cb="i", y="f", due="f", known="b", king="f"), "wars.claim": Map("ii", "f"),
     "faith.log": Logs("i", I4, np.int16), "faith.slog": Rows("iii"),
     "roads.work": Map("i", "iiix", list), "roads.log": Logs("i", I4, np.int8), "roads.stat": Rows("iffff"),
-    "armies.at": Hosts(), "armies.mine": Pairs(), "armies.hosts": Rows("iiiii", list), "armies.track": Rows("iiiiiii"), "armies.after": Acts(), "armies.guards": Logs("i", I4, np.uint16),
+    "armies.at": Hosts(), "armies.mine": Pairs(), "armies.hosts": Rows("iiiii", list), "armies.track": Rows("iiiiiii"), "armies.taken": Rows("iiiixi", list), "armies.after": Acts(), "armies.guards": Logs("i", I4, np.uint16),
     "armies.battles": Records(**{k: "i" for k in "war t cell kind sky land a b na nb la lb ga gb ka kb win da db turn ca cb oa ob".split()}, steps="II", calm="b"),
     "unions.units": Rows("i" * 8, list), "unions.log": Logs("i", I4, I4), "unions.heir": Map("ii", "i"), "unions.freed": Rows("iii"),
     "church.ban": Map("ii", "i"), "church.log": Rows("iiiii", list), "cause.b": Arrays(),

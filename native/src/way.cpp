@@ -18,10 +18,14 @@ void sea_links(State& w) {
     }
 }
 
-bool armies::shut(const State& w, const int8_t* gate, int64_t c, int64_t j) {
-    auto of = [&](int64_t i) { int64_t o = w.occ[i] >= 0 ? w.occ[i] : w.own[i]; return w.is_state(o) ? gate[o] : 9; };
-    const int k = of(j);
-    return k < 0 || (k == 0 && of(c) != 0);
+int64_t armies::holder(const State& w, int64_t c) { return w.occ[c] >= 0 ? w.occ[c] : w.own[c]; }
+int64_t armies::land(const State& w, int64_t c) {
+    const int64_t o = holder(w, c), h = w.host[c];
+    return o >= 0 || h < 0 ? o : holder(w, h);
+}
+bool armies::shut(const State& w, const int8_t* gate, int64_t c) {
+    const int64_t o = land(w, c);
+    return w.is_state(o) && gate[o] <= 0;
 }
 
 int armies::way(const State& w, const int8_t* gate, int from, int goal, int most, int32_t* out) {
@@ -43,7 +47,7 @@ int armies::way(const State& w, const int8_t* gate, int from, int goal, int most
         const double *p = w.pos + a * 3, *q = w.pos + goal * 3;
         return std::acos(clip(p[0] * q[0] + p[1] * q[1] + p[2] * q[2], -1, 1)) * R_KM;
     };
-    auto in = [&](int64_t i) { int64_t o = w.occ[i] >= 0 ? w.occ[i] : w.own[i]; return w.is_state(o) ? (int)gate[o] : 9; };
+    auto in = [&](int64_t i) { int64_t o = land(w, i); return w.is_state(o) ? (int)gate[o] : 9; };
     const double reach = 250 + 0.12 * w.y;
     heap.push_back({0.0, from});
     node[from] = {0.0, -1, turn, false};
@@ -62,7 +66,7 @@ int armies::way(const State& w, const int8_t* gate, int from, int goal, int most
         node[c].done = true, done++;
         const double g = node[c].cost;
         auto step = [&](int j, double road, double d) {
-            if (shut(w, gate, c, j)) return;
+            if (shut(w, gate, j)) return;
             const int p = in(j);
             double k = p == 9 ? 1.5 : p == 1 ? 1.0 : p == 2 ? 2.5 : 3.0;
             double v = g + (d != 0 ? 0.6 * d + 250 : 125 * w.rough[j] * k * road);

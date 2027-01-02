@@ -102,7 +102,10 @@ void slain(State& w, int64_t s, int64_t u, int64_t row, int64_t k);
 void desert(State& w, int64_t t, int64_t l, int64_t k);
 // 軍の道（A*）。gate: 国の席ごとの、軍が入れるか（planet/armies.py の gate）。goal が -1 なら、入れる国の一番近いマスへ。out に入るマスの数を返す
 int way(const State& w, const int8_t* gate, int from, int goal, int most, int32_t* out);
-bool shut(const State& w, const int8_t* gate, int64_t c, int64_t j);      // マス c からとなりの j へ入れないか
+int64_t holder(const State& w, int64_t c);                                 // マス c の持ち主（占領している国、なければ領土としている国）
+int64_t land(const State& w, int64_t c);                                   // マス c がどの国の土地か。だれも住めない荒れ地は、地図と同じく、近くの国の土地とみなす
+bool shut(const State& w, const int8_t* gate, int64_t c);                  // マス c へ入れないか
+void captives(State& w);                                                   // 捕虜の行く末。1か月に1度
 }
 
 // ---- 組B: 外交と戦争（wars.py） ----

@@ -480,6 +480,9 @@ class People:
         size = np.bincount(self.cell[self.cell >= 0], minlength=S.m.n)
         self.host = np.where(ruled, np.arange(S.m.n), -1)                       # マス → 領土を決めるマス
         self.host[key[o] // S.m.n] = np.where(n[o] > 0.35 * size[key[o] // S.m.n], key[o] % S.m.n, -1)
+        k = np.flatnonzero(~ruled[st.cell])                                    # 国の計算と同じ決め方にそろえる（armies.py の land）
+        h = np.where(st.host[k] >= 0, st.cell[np.maximum(st.host[k], 0)], -1)
+        self.host[st.cell[k]] = np.where((h >= 0) & ruled[h], h, -1)
         # 国の番号をつけ直す（マス2つ以上を国とする）
         a = np.flatnonzero(st.alive & (st.n >= 2) & (st.pop_ > 60000))
         a = a[np.argsort(-st.pop_[a], kind="stable")]

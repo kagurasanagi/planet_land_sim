@@ -112,7 +112,7 @@ void App::tread(const Shot& s) {
         for (int o : S.hostsIn(w)) if (S.hs_side[o] != S.hs_side[i] && std::find(foes.begin(), foes.end(), S.hs_state[o]) == foes.end()) foes.push_back(S.hs_state[o]);
         const Story::Span r = S.track(i);
         int j = r.a; while (j + 1 < r.b && S.ar_t[S.trackRow(j + 1)] <= T) j++;
-        if (j >= r.b || S.ar_t[S.trackRow(j)] > T || S.ar_mode[S.trackRow(j)] >= 8) continue;
+        if (j >= r.b || S.ar_t[S.trackRow(j)] > T || S.ar_mode[S.trackRow(j)] == 8) continue;
         for (int e = j; e >= r.a;) {
             int f = e; while (f > r.a && S.ar_cell[S.trackRow(f - 1)] == S.ar_cell[S.trackRow(e)]) f--;      // f〜e: 同じマスにいた行
             const float gone = e == j ? 0 : now - S.ar_t[S.trackRow(e + 1)];
@@ -147,7 +147,7 @@ void App::muster(const Shot& s, View& v, int h, float k) {
     auto pixel = [&](V3 p) { return ray * std::sqrt(dist * length(v.eye - p)); };                       // 1画素ぶんの長さ。遠くの駒が小さくなりすぎないように、手前と平均する
 
     // ---- 居場所と、進む向き ----
-    struct Unit { int i, a, j, mode, since, here, dest; Story::Span r; V3 p, leg, was, came; bool own; float men, z; Trail road; float x; float face = 0; V3 d; float room = 0; int camp = -1; };      // road, x: 進んだ道と、いまの区間のどこにいるか
+    struct Unit { int i, a, j, mode, since, here, dest; Story::Span r; V3 p, leg, was, came; bool own; float men, z; Trail road; int seg; float x; float face = 0; V3 d; float room = 0; int camp = -1; };      // road, x: 進んだ道と、いまの区間のどこにいるか
     std::vector<Unit> units;
     auto legAt = [&](Story::Span r, int t) {                                  // t の月に進む区間。止まっていれば、最後に進んだ区間（まだなら、これから進む区間）
         auto leg = [&](int e) { return ok(cell(e)) && ok(cell(e + 1)) ? S.spot[cell(e + 1)] - S.spot[cell(e)] : V3{0, 0, 0}; };
@@ -163,7 +163,7 @@ void App::muster(const Shot& s, View& v, int h, float k) {
         int j = r.a; while (j + 1 < r.b && S.ar_t[S.trackRow(j + 1)] <= T) j++;
         if (j >= r.b || S.ar_t[S.trackRow(j)] > T) continue;
         const int a = S.trackRow(j);
-        if (!ok(S.ar_cell[a]) || S.ar_mode[a] >= 8) continue;
+        if (!ok(S.ar_cell[a]) || S.ar_mode[a] == 8) continue;
         Trail road; std::vector<bool> stay; int came_ = 0;
         for (int e = r.a; e < r.b; e++) {
             const int c = ok(cell(e)) ? cell(e) : -1; const bool same = e > r.a && (c < 0 || (!road.p.empty() && length(S.spot[c] - road.p.back()) < 1e-6f));
@@ -172,14 +172,19 @@ void App::muster(const Shot& s, View& v, int h, float k) {
             if (!stay.empty() && (e + 1 < r.b ? S.ar_t[S.trackRow(e + 1)] : S.hs_to[i]) - came_ >= 3) stay.back() = true;      // 3か月いた所は、動かさない
         }
         road.smooth(stay);
-        const int here = road.at[j - r.a];
-        const float x = j + 1 < r.b && road.at[j + 1 - r.a] > here ? clampf(now - (S.ar_t[S.trackRow(j + 1)] - 1), 0, 1) : 0;
+        int here = road.at[j - r.a], next = j; while (next + 1 < r.b && S.ar_t[S.trackRow(next + 1)] == T + 1) next++;      // この月のうちに進む所。何マスも進むときは、途中のマスの行もある
+        float x = 0;
+        if (const int goal = road.at[next - r.a]; goal > here) {
+            float all = 0; for (int e = here; e < goal; e++) all += length(road.p[e + 1] - road.p[e]);
+            float gone = all * clampf(now - T, 0, 1);
+            for (;; here++) { const float l = length(road.p[here + 1] - road.p[here]); if (gone <= l || here + 1 == goal) { x = clampf(gone / std::fmax(l, 1e-9f), 0, 1); break; } gone -= l; }
+        }
         const V3 p = road.point(here, x);
         int since = j; while (since > r.a && cell(since - 1) == cell(since)) since--;
         const V3 leg = legAt(r, T), came = since > r.a && ok(cell(since - 1)) ? S.spot[cell(since)] - S.spot[cell(since - 1)] : leg;
         const float men = S.ar_men[a] * 10.0f, before = j > r.a ? S.ar_men[S.trackRow(j - 1)] * 10.0f : men;      // 段階が変わるときは、月の初めに大きさを移す
         const bool own = war >= 0 || (sel && S.hs_state[i] == sel);
-        units.push_back({i, a, j, S.ar_mode[a], S.ar_t[S.trackRow(since)], cell(j), j + 1 < r.b && S.ar_t[S.trackRow(j + 1)] == T + 1 ? cell(j + 1) : cell(j), r, p, leg, legAt(r, T - 1), came, own, men, mixf(bigness(before), bigness(men), ease((now - S.ar_t[a]) * 3)) * (own ? 1.08f : 1) * far_ * 11.5f * k, road, x});
+        units.push_back({i, a, j, S.ar_mode[a], S.ar_t[S.trackRow(since)], cell(j), cell(next), r, p, leg, legAt(r, T - 1), came, own, men, mixf(bigness(before), bigness(men), ease((now - S.ar_t[a]) * 3)) * (own ? 1.08f : 1) * far_ * 11.5f * k, road, here, x});
     }
 
     units.erase(std::remove_if(units.begin(), units.end(), [&](const Unit& m) { return !v.map && dot(m.p, v.eye - m.p) <= 0; }), units.end());      // 惑星の裏側
@@ -224,6 +229,13 @@ void App::muster(const Shot& s, View& v, int h, float k) {
             fates.push_back({S.spot[c], ground(S.spot[c], s) + 0.002f, fell}); break;
         }
     }
+    static const std::string YIELD = "降伏";                                  // 直前の3か月に降伏した軍
+    for (int e = (int)(std::lower_bound(S.ev_y, S.ev_y + S.events, T / 12 - 1) - S.ev_y); e < S.events && S.ev_y[e] * 12 <= T; e++) {
+        const int t = S.ev_y[e] * 12 + (S.months ? S.ev_mon[e] : 0), c = S.ev_cell[e];
+        if (t > T || t <= T - 3 || !ok(c) || S.kinds[S.ev_kind[e]] != YIELD || (!v.map && dot(S.spot[c], v.eye - S.spot[c]) <= 0)) continue;
+        if (war >= 0) { const auto A = sidesOf(war, 1), B = sidesOf(war, 2); auto in = [&](const std::vector<int>& q) { return std::find(q.begin(), q.end(), S.ev_a[e]) != q.end(); }; if (!in(A) && !in(B)) continue; }
+        fates.push_back({S.spot[c], ground(S.spot[c], s) + 0.002f, 2});
+    }
     for (Unit& m : units) {
         if (m.camp >= 0) { m.d = m.p; continue; }
         const Spot g(m.p, v);
@@ -231,7 +243,7 @@ void App::muster(const Shot& s, View& v, int h, float k) {
         // ---- 向き ---- 進む方へ。約380km以内に敵がいれば、そちらへ
         float face = 0; P2 push;
         auto angle = [&](V3 d, float& o) { const P2 q = g.flat(m.p, m.p + d); if (std::hypot(q.x, q.y) < 1e-6f) return false; o = std::atan2(q.x, q.y); return true; };
-        const int now_ = m.road.at[m.j - m.r.a];
+        const int now_ = m.seg;
         float old = 0; if (angle(m.road.way(now_, m.x), face) && angle(m.road.in[now_], old)) face = turn(old, face, m.x > 0 ? ease(m.x * 3) : 0);      // 曲線の向き。引き返す所だけは、少しずつ向きを変える
         const Unit *foe = nullptr, *next = nullptr; float gap = 1, gap2 = 1;      // 一番近い敵と、2番目に近い敵
         for (const Unit& o : units) if (S.hs_war[o.i] == S.hs_war[m.i] && S.hs_side[o.i] != S.hs_side[m.i]) { const float a = length(o.p - m.p); if (a < gap) { gap2 = gap; next = foe; gap = a; foe = &o; } else if (a < gap2) { gap2 = a; next = &o; } }
@@ -308,13 +320,13 @@ void App::muster(const Shot& s, View& v, int h, float k) {
     };
     for (const Unit& m : units) {
         const V3 d = m.d;
-        const uint32_t flag = S.hs_side[m.i] == 1 ? 0xff3a46e0 : 0xffe08a30, grey = 0xff74706c; const bool dull = m.mode == 4 || m.mode == 5;      // 冬営と休養は、くすんだ色
+        const uint32_t flag = S.hs_side[m.i] == 1 ? 0xff3a46e0 : 0xffe08a30, grey = 0xff74706c; const bool dull = m.mode == 4 || m.mode == 5 || m.mode == 9;      // 冬営と休養と孤立は、くすんだ色
         const uint32_t body = dull ? blend(tint(S.hs_state[m.i]), grey, 0.55f) : blend(tint(S.hs_state[m.i]), 0xffffffff, 0.06f);
 
         // ---- 進む予定の矢印 ---- つぎに長くとどまる所（包囲、会戦、守り）までの道に、先の広がる帯を引く。まだ動きださない軍の矢印は、3か月前から薄く出す
         if (m.camp < 0 && (m.own || dist < 1.6f)) {
             auto when = [&](int e) { return S.ar_t[S.trackRow(e)]; }; auto kind = [&](int e) { return S.ar_mode[S.trackRow(e)]; };
-            const bool flee = m.mode == 6; const int here = m.road.at[m.j - m.r.a]; int end = m.j, at_ = m.j, was_ = m.j, starts = -1; float span_ = 0;
+            const bool flee = m.mode == 6; const int here = m.seg; int end = m.j, at_ = m.j, was_ = m.j, starts = -1; float span_ = 0;
             for (int e = m.j + 1; e < m.r.b; e++) {
                 if (kind(e) == 8 || (kind(e) == 6) != flee) break;
                 if (cell(e) == cell(at_)) { if (end != m.j && when(e) - when(at_) >= 4) break; continue; }
@@ -349,7 +361,7 @@ void App::muster(const Shot& s, View& v, int h, float k) {
         // ---- 進んだ道 ----
         if (war >= 0) {
             int from = m.r.a; while (from < m.j && S.ar_t[S.trackRow(from)] < T - 12) from++;
-            const int here = m.road.at[m.j - m.r.a];
+            const int here = m.seg;
             std::vector<V3> fine; std::vector<float> ink;                      // ink: 道の濃さ。1年かけて消える
             std::vector<int> when(m.road.p.size(), T); for (int e = m.r.b - 1; e >= m.r.a; e--) when[m.road.at[e - m.r.a]] = S.ar_t[S.trackRow(e)];
             auto inkAt = [&](float t) { return 0.55f * (1 - clampf((now - t - 2) / 10, 0, 1)); };

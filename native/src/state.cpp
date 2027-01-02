@@ -331,7 +331,7 @@ template <class W, class IO> void tables(W& w, IO& io) {
     io.rows("wars.wlog", w.wars_wlog), io.rows("wars.pacts", w.wars_pacts), io.dict("wars.open", w.wars_open), io.table("wars.plot", w.wars_plot);
     io.runs("faith.log", w.faith_log), io.rows("faith.slog", w.faith_slog);
     io.dict("roads.work", w.roads_work), io.runs("roads.log", w.roads_log), io.rows("roads.stat", w.roads_stat);
-    io.hosts("armies.at", w.armies_at), io.table("armies.mine", w.armies_mine), io.rows("armies.hosts", w.armies_hosts), io.rows("armies.track", w.armies_track), io.acts("armies.after", w.armies_after);
+    io.hosts("armies.at", w.armies_at), io.table("armies.mine", w.armies_mine), io.rows("armies.hosts", w.armies_hosts), io.rows("armies.track", w.armies_track), io.rows("armies.taken", w.armies_taken), io.acts("armies.after", w.armies_after);
     io.runs("armies.guards", w.armies_guards), io.records("armies.battles", w.armies_battles);
     io.rows("unions.units", w.unions_units), io.runs("unions.log", w.unions_log), io.dict("unions.heir", w.unions_heir), io.rows("unions.freed", w.unions_freed);
     io.dict("church.ban", w.church_ban), io.rows("church.log", w.church_log);

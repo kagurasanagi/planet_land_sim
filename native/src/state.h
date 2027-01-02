@@ -74,6 +74,7 @@ struct State {
     Dict<int64_t, Mine> armies_mine;
     std::vector<std::array<int64_t, 5>> armies_hosts;
     Log<Track> armies_track;
+    std::vector<Captive> armies_taken;
     std::vector<Act> armies_after;
     Runs<1, int32_t, uint16_t> armies_guards;
     std::vector<Battle> armies_battles;

@@ -82,7 +82,7 @@ class History:
 
 # ---- 部品 --------------------------------------------------------------------
 # 差しかえた部品が使う配列
-WAY = "nb pos rough SI SJ SD own occ roads.q roads.eid".split()
+WAY = "nb pos rough SI SJ SD own occ host roads.q roads.eid".split()
 ROADS = WAY + """EI EJ cap alive made civ hold n atwar dist reach bur area eco.dmg eco.N eco.town eco.gold eco.out eco.paid eco.rev wars.trd rulers.eff
     roads.len roads.time roads.cost roads.level roads.keep roads.ease roads.of roads.made roads.hub roads.km""".split()
 
