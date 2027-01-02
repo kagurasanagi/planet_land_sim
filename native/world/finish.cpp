@@ -169,13 +169,19 @@ void finish(Writer& out, const Store& tect, const Store& climate, const Store& w
     // 最後に話されている言語（番号の小さい順）
     std::map<int64_t, int32_t> tongue;
     for (int64_t k = 0; k < st.K; k++) tongue[st.folk_tongue[st.folk_dom[k]]] = 0;
+    std::map<int64_t, std::string> called;            // 語族の呼び名（年表と同じ）
+    const Json &tongues = *story.find("tongues"), &families = *story.find("families");
+    Ints every;                                       // 年表の言語は、番号の小さい順に並ぶ
+    for (auto& x : C.tongues.items) every.push_back(x.first);
+    std::sort(every.begin(), every.end());
+    for (size_t i = 0; i < every.size(); i++) called[C.tree.root[every[i]]] = families.arr[(size_t)tongues.arr[i].find("family")->number()].s;
     std::vector<uint16_t> family;
     Json langs = Json::array();
     for (auto& [l, no] : tongue) {
         no = (int32_t)family.size();
         family.push_back((uint16_t)C.tree.root[l]);
         Json o = Json::object();
-        o["kana"] = C.tongues.find(l)->name, o["family"] = C.family.at(C.tree.root[l]), o["speakers"] = C.speak[l], o["age"] = std::nearbyint(C.tree.age[C.tree.root[l]]);
+        o["kana"] = C.tongues.find(l)->name, o["family"] = called.at(C.tree.root[l]), o["speakers"] = C.speak[l], o["age"] = std::nearbyint(C.tree.age[C.tree.root[l]]);
         langs.push(std::move(o));
     }
     Json countries = Json::array();
