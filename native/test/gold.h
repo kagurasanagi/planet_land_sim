@@ -81,3 +81,13 @@ struct Part {
     static std::vector<std::pair<std::string, Run>>& all();
 };
 void test_part(Check& c, const std::string& name, const Part::Run& run);
+
+// それぞれの試験のファイルに1行書くと、core_test の名前になる: static Test t("mesh", [](Check& c) { … });
+struct Test {
+    using Run = std::function<void(Check&)>;
+    Test(const char* name, Run run) { all().push_back({name, std::move(run)}); }
+    static std::vector<std::pair<std::string, Run>>& all() {
+        static std::vector<std::pair<std::string, Run>> v;
+        return v;
+    }
+};

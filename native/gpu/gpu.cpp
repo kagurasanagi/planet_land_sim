@@ -31,6 +31,8 @@ extern const Shader SHADERS[];                        // ビルドのときに�
 namespace {
 constexpr uint32_t SLOTS = 28, NUMS = 31;             // 1つの計算に渡せる配列の数と、数（PARAMS）を受け取る番号（CMakeLists.txt の -fvk-b-shift と同じ）
 constexpr uint64_t RING = 1 << 20;                   // 計算に渡す数の置き場所
+constexpr uint32_t ROW = 65535;                      // 1列に並べる組（64個ずつ）の数の上限。common.hlsli の TID と同じ
+constexpr uint64_t LOAD = 300'000'000;               // これだけの点の計算がたまったら、いちど送る。1回の計算が長いと、Windows が GPU を止めることがある
 
 void ok(VkResult r, const char* what) {
     if (r == VK_SUCCESS) return;
@@ -126,7 +128,7 @@ struct Gpu::Impl {
     std::map<std::string, VkPipeline> pipes;
     std::vector<std::shared_ptr<void>> keep;         // まだ終わっていない計算が使っているもの
     std::shared_ptr<Mem> ring;
-    uint64_t at = 0, step = 256;
+    uint64_t at = 0, step = 256, load = 0;
     std::string name;
 
     ~Impl() {
@@ -156,7 +158,7 @@ struct Gpu::Impl {
         ok(d->vkWaitForFences(d->dev, 1, &fence, VK_TRUE, UINT64_MAX), "計算");
         ok(d->vkResetFences(d->dev, 1, &fence), "合図");
         keep.clear();
-        at = 0;
+        at = load = 0;
         ok(d->vkResetCommandPool(d->dev, pool, 0), "命令の置き場所");
         begin();
     }
@@ -285,9 +287,12 @@ Gpu::Buf Gpu::buffer(uint64_t bytes, const void* init) {
 void Gpu::run(const std::string& k, uint32_t n, const std::vector<Buf>& bufs, const std::vector<Num>& nums) {
     auto& m = *m_;
     if (bufs.size() > SLOTS) throw std::runtime_error("GPU: " + k + " の配列が多すぎます");
-    if (n > 65535u * 64) throw std::runtime_error("GPU: " + k + " の数が多すぎます");
+    if (!n) return;
+    for (auto& b : bufs)
+        if (!b) throw std::runtime_error("GPU: " + k + " に、まだ作っていない配列を渡しました");
     const uint64_t size = 4 * (nums.size() + 1), need = (size + 15) / 16 * 16, move = (need + m.step - 1) / m.step * m.step;
-    if (m.at + move > RING) m.wait();
+    if (m.at + move > RING || m.load > LOAD) m.wait();
+    m.load += n;
     memcpy(m.ring->map + m.at, &n, 4);
     if (!nums.empty()) memcpy(m.ring->map + m.at + 4, nums.data(), 4 * nums.size());
     VkDescriptorBufferInfo b[SLOTS + 1];
@@ -306,8 +311,42 @@ void Gpu::run(const std::string& k, uint32_t n, const std::vector<Buf>& bufs, co
     m.at += move;
     m.d->vkCmdBindPipeline(m.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m.pipe(k));
     m.d->vkCmdPushDescriptorSetKHR(m.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m.layout, 0, c, w);
-    m.d->vkCmdDispatch(m.cmd, (n + 63) / 64, 1, 1);
+    const uint32_t groups = (n + 63) / 64;
+    m.d->vkCmdDispatch(m.cmd, std::min(groups, ROW), (groups + ROW - 1) / ROW, 1);
     m.barrier();
+}
+
+void Gpu::copy(const Buf& to, const Buf& from) {
+    if (to.bytes != from.bytes) throw std::runtime_error("GPU: 大きさの違う配列は写せません");
+    if (!to.bytes || to.hold == from.hold) return;
+    auto& m = *m_;
+    VkBufferCopy c{0, 0, mem(to).size};
+    m.d->vkCmdCopyBuffer(m.cmd, mem(from).buf, mem(to).buf, 1, &c);
+    m.barrier();
+    m.keep.push_back(to.hold), m.keep.push_back(from.hold);
+}
+
+void Gpu::fill(const Buf& b, uint32_t word) {
+    auto& m = *m_;
+    m.d->vkCmdFillBuffer(m.cmd, mem(b).buf, 0, VK_WHOLE_SIZE, word);
+    m.barrier();
+    m.keep.push_back(b.hold);
+}
+
+void Gpu::write(const Buf& b, const void* data) {
+    if (!b.bytes) return;
+    auto& m = *m_;
+    auto up = make(m.d, b.bytes, HOST);
+    memcpy(up->map, data, b.bytes);
+    VkBufferCopy c{0, 0, up->size};
+    m.d->vkCmdCopyBuffer(m.cmd, up->buf, mem(b).buf, 1, &c);
+    m.barrier();
+    m.keep.push_back(up), m.keep.push_back(b.hold);
+}
+
+Gpu& gpu() {
+    static Gpu g;
+    return g;
 }
 
 void Gpu::read(const Buf& b, void* out) {

@@ -12,6 +12,7 @@ C++ の側は native/test/test_nations.cpp のように Part を1行書くと、
 from __future__ import annotations
 
 import argparse
+import contextlib
 import inspect
 import struct
 import sys
@@ -332,11 +333,11 @@ def nations(out, parts, world="", seed=3, years=600, every=50, most=24, first=0,
 GPU = ("k_move", "k_bucket", "k_own", "k_overlap", "k_remove", "k_trap")
 
 
-def gpu(out, f=64, steps=12, kernels=GPU, **_):
-    """プレートの計算を動かし、最後の2ステップで、選んだカーネルの入る前と出た後の配列と、Warp での時間を取る。"""
+@contextlib.contextmanager
+def record(out, tag, kernels, ready=lambda: True):
+    """この中で呼ばれた Warp のカーネルの、入る前と出た後の配列と、かかった時間を、それぞれ1回だけ out/gpu_{tag}_{カーネル}.gold に書く。
+    比べるのは core_test gpu。ほかの計算の見本も、with record(...): で包めば取れる"""
     import warp as wp
-    from planet.pipeline import make_tectonics
-    T = make_tectonics(f, 2, float(steps), run_in=0)
     real, seen = wp.launch, {}
 
     def flat(a, v):
@@ -347,39 +348,62 @@ def gpu(out, f=64, steps=12, kernels=GPU, **_):
             return {f"{a.label}_{k}": getattr(v, k) for k in v._cls.vars}, []
         return {}, np.asarray(v, float).ravel().tolist()
 
-    def launch(k, dim, inputs=(), *a, **kw):
+    def launch(k, dim, inputs=(), outputs=(), **kw):
         name = k.func.__name__
-        if T.step_no < steps - 2 or name not in kernels or name in seen:
-            return real(k, dim, inputs, *a, **kw)
+        if name not in kernels or name in seen or not ready():
+            return real(k, dim, inputs, outputs, **kw)
         arrays, nums = {}, []
-        for var, v in zip(k.adj.args, inputs):
+        for var, v in zip(k.adj.args, [*inputs, *outputs]):
             x, y = flat(var, v)
             arrays.update(x)
             nums += y
         num = lambda a: a.numpy().copy()
         before = {n: num(a) for n, a in arrays.items()}
-        real(k, dim, inputs, *a, **kw)
+        real(k, dim, inputs, outputs, **kw)
         after = {n: num(a) for n, a in arrays.items()}
         wp.synchronize()
         ms = 1e9                                                         # core_test と同じ測り方
         for _ in range(8):
             t = time.perf_counter()
             for _ in range(30):
-                real(k, dim, inputs, *a, **kw)
+                real(k, dim, inputs, outputs, **kw)
             wp.synchronize()
             ms = min(ms, (time.perf_counter() - t) / 30 * 1e3)
         for n, a in arrays.items():
             a.assign(after[n])
         seen[name] = dim
         b = lambda s: np.frombuffer("\n".join(s).encode(), np.uint8)
-        save(out / f"gpu_{f:03d}_{name}.gold", kernel=b([name]), names=b(arrays), nums=np.array(nums), n=np.array([dim]), ms=np.array([ms]), **{"in/" + n: v for n, v in before.items()}, **{"out/" + n: v for n, v in after.items()})
+        save(out / f"gpu_{tag}_{name}.gold", kernel=b([name]), names=b(arrays), nums=np.array(nums), n=np.array([int(np.prod(dim))]), ms=np.array([ms]), **{"in/" + n: v for n, v in before.items()}, **{"out/" + n: v for n, v in after.items()})
     wp.launch = launch
     try:
-        for _ in range(steps):
-            T.step()
+        yield seen
     finally:
         wp.launch = real
-    print(f"GPU f={f}: {seen}")
+        print(f"GPU {tag}: {seen}", flush=True)
+
+
+def gpu(out, f=64, steps=12, kernels=GPU, **_):
+    """プレートの計算を動かし、最後の2ステップで、選んだカーネルの見本を取る。"""
+    from planet.pipeline import make_tectonics
+    T = make_tectonics(f, 2, float(steps), run_in=0)
+    with record(out, f"{f:03d}", kernels, lambda: T.step_no >= steps - 2):
+        for _ in range(steps):
+            T.step()
+
+
+def mesh(out, fs=(8, 64), **_):
+    """格子の番号、座標、面積と、点を囲む三角形、細かい格子や粗い格子への写し。"""
+    from planet.mesh import downsample, get_mesh, upsample
+    rng = np.random.default_rng(0)
+    for f in fs:
+        m = get_mesh(f)
+        pts = rng.normal(size=(200000, 3))
+        pts = (pts / np.linalg.norm(pts, axis=1, keepdims=True)).astype(np.float32)
+        tri, wt = m.locate(pts)
+        a = np.sin(m.pos_np @ [3.0, 5.0, -2.0]).astype(np.float32)
+        val = rng.normal(size=m.n).astype(np.float32)
+        out.mkdir(parents=True, exist_ok=True)
+        np.savez(out / f"mesh_{f:03d}.npz", f=f, pos=m.pos_np, nb=m.nb_np, area=m.area_np, wid=m.wid.numpy(), lat=m.lat, lon=m.lon, pts=pts, linear=(a[tri] * wt).sum(1), val=val, up=upsample(val, f, 2 * f), upn=upsample(val, f, 2 * f, nearest=True), down=downsample(val, f, f // 4))
 
 
 def main():
@@ -395,8 +419,8 @@ def main():
     p.add_argument("--from", dest="start", help="途中の状態のファイル（.npz）。その次の年から計算する")
     p.add_argument("--f", type=int, default=64, help="GPU の見本の、格子の細かさ")
     a = p.parse_args()
-    parts = a.parts or ["rng", "graph", "near", "num", "begin", "state", "roads.year", "way", "gpu"]
-    for k, f in dict(rng=rng, graph=graph, near=near, num=num).items():
+    parts = a.parts or ["rng", "graph", "near", "num", "begin", "state", "roads.year", "way", "mesh", "gpu"]
+    for k, f in dict(rng=rng, graph=graph, near=near, num=num, mesh=mesh).items():
         if k in parts:
             f(a.out)
     if "gpu" in parts:

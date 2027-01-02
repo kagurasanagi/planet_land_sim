@@ -44,6 +44,7 @@ find_program(SPIRV_VAL spirv-val PATHS ${VK}/Bin NO_DEFAULT_PATH REQUIRED)
 set(SH ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 file(MAKE_DIRECTORY ${SH})
 file(GLOB HLSL CONFIGURE_DEPENDS gpu/shaders/*.hlsl)
+file(GLOB HLSLI CONFIGURE_DEPENDS gpu/shaders/*.hlsli)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${HLSL})
 set(INCS "#include <cstddef>\n#include <cstdint>\nstruct Shader { const char* name; const uint32_t* code; size_t size; };\n")
 set(ROWS "")
@@ -57,7 +58,7 @@ foreach(f ${HLSL})
       COMMAND ${DXC_VK} ${VKARGS} -Fo ${SH}/${k}.spv ${f}
       COMMAND ${SPIRV_VAL} --target-env vulkan1.2 --scalar-block-layout ${SH}/${k}.spv
       COMMAND ${CMAKE_COMMAND} -DIN=${SH}/${k}.spv -DOUT=${SH}/${k}.h -DNAME=sh_${k} -P ${CMAKE_CURRENT_SOURCE_DIR}/gpu/embed.cmake
-      DEPENDS ${f} ${CMAKE_CURRENT_SOURCE_DIR}/gpu/shaders/common.hlsli ${CMAKE_CURRENT_SOURCE_DIR}/gpu/embed.cmake VERBATIM)
+      DEPENDS ${f} ${HLSLI} ${CMAKE_CURRENT_SOURCE_DIR}/gpu/embed.cmake VERBATIM)
     list(APPEND SHADERS ${SH}/${k}.h)
     string(APPEND INCS "#include \"${k}.h\"\n")
     string(APPEND ROWS "    {\"${k}\", sh_${k}, sizeof sh_${k}},\n")
@@ -67,4 +68,13 @@ file(CONFIGURE OUTPUT ${SH}/shaders.cpp CONTENT "${INCS}extern const Shader SHAD
 
 add_library(coregpu STATIC gpu/gpu.cpp ${SH}/shaders.cpp ${SHADERS})
 target_include_directories(coregpu PUBLIC gpu PRIVATE ${SH} ${VK}/Include)
-target_link_libraries(core_test PRIVATE coregpu)
+
+# ---- 惑星の計算 ----
+# world/*.cpp は、planet/*.py の計算を移したもの。GPU も使う。1つの .py を、同じ名前の .cpp と .h にする
+add_library(miniz STATIC third_party/miniz/miniz.c)
+target_include_directories(miniz PUBLIC third_party/miniz)
+file(GLOB WORLD CONFIGURE_DEPENDS world/*.cpp)
+add_library(world STATIC ${WORLD})
+target_include_directories(world PUBLIC world)
+target_link_libraries(world PUBLIC corelib coregpu miniz)
+target_link_libraries(core_test PRIVATE world)
