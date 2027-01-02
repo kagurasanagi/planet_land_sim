@@ -1,4 +1,4 @@
-// JSON の書き出し。Python の dict と同じく、入れた順を保つ
+// JSON の読み書き。Python の dict と同じく、入れた順を保つ
 #pragma once
 #include <concepts>
 #include <cstdint>
@@ -28,5 +28,7 @@ struct Json {
     void push(Json v) { type = Arr, arr.push_back(std::move(v)); }
     Json& operator[](const std::string& k);                           // なければ、最後に足す
     const Json* find(const std::string& k) const;
+    double number(double other = 0) const { return type == Real ? d : type == Int || type == Bool ? (double)i : other; }
+    static Json parse(const std::string& s);                           // 読めなければ std::runtime_error
     std::string dump() const;                                         // 小数は、読み直すと同じ値になる一番短い形。NaN と無限大は null
 };
