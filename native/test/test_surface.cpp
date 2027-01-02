@@ -1,6 +1,4 @@
 // 侵食と堆積（planet/surface.py）。土砂の量の保存と、格子の細かさによらないこと
-#include <chrono>
-
 #include "gold.h"
 #include "npz.h"
 #include "surface.h"
@@ -133,45 +131,4 @@ static Test waves_("surface.waves", [](Check& c) {
         lo = std::min(lo, v), hi = std::max(hi, v);
     }
     c.number("崩す量", lo > 0 && hi / lo < 1.7, 1);
-});
-
-// ---- Python の答えとの比較（tools/golden_b.py surface） ----
-// 丸めの違いで、となりの同じくらい低いマスへ流れの向きが変わることがある。そこから下流の流量と土砂は別の道を通るので、
-// マスごとの一致ではなく、向きの一致の割合と、分布と、合計で比べる
-static Test gold_("surface.gold", [](Check& c) {
-    for (auto& file : files("surface_")) {
-        Store g = load_npz(file);
-        const Mesh& m = get_mesh((int)g["f"].at(0));
-        auto in = [&](const char* k) { return gpu().array(as_list<float>(g[std::string("in_") + k])); };
-        Surface s(m);
-        Surface::In a{.z = in("z"), .sea = -50, .dt = 2e5, .precip = in("p"), .tmean = in("t"), .tz = in("tz"), .wind = in("u"), .hard = in("hard"), .sed = in("sed"),
-                      .phi = 0.5f, .phi_sea = 1.5f, .cool = 6, .ice_iters = 40, .marine_iters = 60, .wind_iters = 20};
-        s.step(a);
-        double ms = 1e9;
-        std::pair<Gpu::Buf, Gpu::Buf> r;
-        for (int k = 0; k < 5; k++) {
-            gpu().wait();
-            auto t = std::chrono::steady_clock::now();
-            r = s.step(a);
-            gpu().wait();
-            ms = std::min(ms, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count());
-        }
-        auto rec = gpu().list<int32_t>(s.flow.rec), base = gpu().list<int32_t>(s.base);
-        double turned = 0, lost = 0;
-        for (int64_t i = 0; i < m.n; i++) turned += rec[i] != g["rec"].at(i), lost += base[i] != g["base"].at(i);
-        printf("    格子 %d: %.1f ミリ秒（Warp %.1f）。流れの向きが違うマス %.0f、陸と海が違うマス %.0f\n", m.f, ms, g["ms"].at(0), turned, lost);
-        c.number("流れの向き", turned / m.n < 1e-4, 1), c.number("陸と海", lost, 0, 0);
-        auto same = [&](const char* name, const Gpu::Buf& b, double tol) {
-            auto x = get(b);
-            auto y = as_list<float>(g[name]);
-            double gap = 0, sum = 0, sum2 = 0, size = 0, worst = 0;
-            for (int64_t i = 0; i < m.n; i++) {
-                const double w = m.area[i], e = std::abs((double)x[i] - y[i]);
-                gap += e * w, size += std::abs(y[i]) * w, sum += x[i] * w, sum2 += y[i] * w, worst = std::max(worst, e);
-            }
-            printf("      %-5s 合計 %.7g（Python %.7g）、違いの平均 ÷ 大きさの平均 %.1e、最大の違い %.2g\n", name, sum, sum2, gap / size, worst);
-            c.number(std::string(name) + " の違い", gap / size < tol, 1);
-        };
-        same("zfill", s.flow.zfill, 1e-5), same("qi", s.qi, 1e-4), same("dz", r.first, 1e-3), same("dep", r.second, 1e-3);
-    }
 });

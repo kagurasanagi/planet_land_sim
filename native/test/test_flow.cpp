@@ -1,13 +1,11 @@
-// つながった領域、格子の変換、川の流れと侵食。見本は tools/golden_b.py
+// つながった領域、格子の変換、川の流れと侵食
 #include <queue>
 
 #include "gold.h"
 #include "npz.h"
 #include "terrain.h"
-#define Say WorldSay                  // gold.h にも Say があるので、world/say.h のほうの名前を変えて読む
 #include "label.h"
 #include "refine.h"
-#undef Say
 
 static Test label_("label", [](Check& c) {
     const Mesh& m = get_mesh(64);

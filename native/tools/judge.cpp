@@ -26,7 +26,10 @@ int wmain(int argc, wchar_t** argv) {
         };
         for (int i = 1; i < argc; i++) {
             const std::wstring a = argv[i];
-            auto value = [&] { return i + 1 < argc ? std::wstring(argv[++i]) : throw std::runtime_error("値がありません: " + text(argv[i])); };
+            auto value = [&] {
+                if (i + 1 >= argc) throw std::runtime_error("値がありません: " + text(argv[i]));
+                return std::wstring(argv[++i]);
+            };
             if (a == L"--years") o.years = std::stoi(value());
             else if (a == L"--jobs") o.jobs = std::stoi(value());
             else if (a == L"--f") o.f = std::stoi(value());

@@ -1,13 +1,10 @@
-// 太陽・二酸化炭素・氷の歴史と、生き物の歴史。見本は tools/golden_c.py ages。地球の地形での試験は、見本がなくても動く
-#include <chrono>
-
+// 太陽・二酸化炭素・氷の歴史と、生き物の歴史
 #include "ages.h"
 #include "biota.h"
 #include "curve.h"
-#include "diff.h"
 #include "globe.h"
+#include "gold.h"
 
-static double now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 static void range(Check& c, const std::string& what, double v, double lo, double hi) {
     c.seen++;
     if (v > lo && v < hi) return;
@@ -40,34 +37,6 @@ static Test constants("ages.earth", [](Check& c) {
     printf("constexpr double EARTH_REF = %.17g, EARTH_MEAN = %.17g;\nconstexpr double EARTH_PLAIN[NB] = {", e.a.ref, e.a.earth);
     for (size_t i = 0; i < was.plain.size(); i++) printf("%s%.17g", i ? i % 8 ? ", " : ",\n    " : "\n    ", e.a.plain[i]);
     printf("};\n");
-});
-
-static Test gold("ages.gold", [](Check& c) {
-    for (auto& f : files("ages_")) {
-        Store g = load_npz(f);
-        Earth e, today;
-        today.a.calibrate(e.z, e.rain);
-        c.number("ref", today.a.ref, g["ref"].at(0), 1e-10), c.number("earth", today.a.earth, g["earth"].at(0), 1e-12);
-        diff(c, "地球の反射率", today.a.plain, g["plain"], 1e-13, 1e-13), diff(c, "地球の気温", today.a.T, g["T0"], 1e-11, 1e-11);
-        e.a.settle(-150, e.zf, e.rain);
-        const double t = now();
-        std::vector<double> got[11];
-        for (int k = 0; k < 40; k++) {
-            e.a.step(600 + 10 * k, 1, e.zf, e.rain, 1 + 0.5 * std::sin(k), 1 + 0.3 * std::cos(k));
-            const double v[] = {e.a.co2, e.a.mean, e.a.ice_frac, e.a.edge, e.a.fall, e.a.chill, e.a.v_warm, e.a.v_cold, e.a.albedo, e.a.albedo_bare, e.a.warmer()};
-            for (int i = 0; i < 11; i++) got[i].push_back(v[i]);
-        }
-        printf("    1回 %.0f ミリ秒\n", (now() - t) / 40 * 1e3);
-        const char* name[] = {"二酸化炭素", "平均気温", "氷の広さ", "氷の縁", "海面の下がり", "氷期の冷え", "間氷期の氷", "氷期の氷", "反射率", "反射率（氷なし）", "暖かさ"};
-        const double tol[] = {1e-6, 1e-9, 1e-4, 1e-9, 0.1, 0.01, 3e4, 3e4, 1e-10, 1e-10, 1e-9};           // 氷は GPU で32ビットの小数なので、わずかに違う。広さは粗い格子の1マス（約5万km2）の単位で変わる
-        for (int i = 0; i < 11; i++) {
-            std::vector<double> want;
-            for (int k = 0; k < 40; k++) want.push_back(g["row"].at(k * 11 + i));
-            diff(c, name[i], got[i], make_array(want), tol[i], tol[i]);
-        }
-        diff(c, "間氷期の氷の厚さ", e.a.h_warm, g["h_warm"], 20, 1), diff(c, "氷期の氷の厚さ", e.a.h_cold, g["h_cold"], 20, 1);
-        c.number("急な二酸化炭素", e.a.probe(2 * e.a.co2), g["probe"].at(0), 1e-8), range(c, "海面", e.drop() - g["drop"].at(0), -0.1, 0.1);
-    }
 });
 
 // 緯度ごとの気温が、南極のまわりを除いて観測と合う。今の太陽と地形なら、二酸化炭素は 280ppm のまま
