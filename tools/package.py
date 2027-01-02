@@ -70,6 +70,8 @@ def main():
         sys.exit("core.dll がないか、ソースより古いものです。先に native\\build.bat を実行してください")
     name = f"planet_land_sim-{v}"
     top = ROOT / "out/release" / name
+    if any((top / "out").glob("*")):                          # アプリで生成した惑星を、作り直しで消さない
+        sys.exit(f"{top / 'out'} に、生成した惑星があります。別の場所へ移してから、もう一度実行してください")
     if top.exists():
         shutil.rmtree(top)
     copy(exe, top / "planet.exe")

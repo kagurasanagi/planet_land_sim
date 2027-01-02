@@ -157,29 +157,30 @@ float3 seaBed(float3 wp, float3 flatN, float3 V, float3 d0, float depth, float m
 }
 
 // ---- 生きた地表の色 ----
-float npp(float T, float P) { return min(3000 / (1 + exp(1.315 - 0.119 * T)), 3000 * (1 - exp(-0.664 * P))); }
+// 雨の足り方。ケッペンの気候区分の乾燥限界 20(T+7) mm/年 を1とする。0.5より下は砂漠、1までは草原と低木、上は森（planet/life.py の wetness と同じ式）
+float wetness(float T, float P) { return P / (0.02 * max(T + 7, 3)); }
 // 植物が地面をおおう割合。低く湿った土地から、乾いた土地と高い土地へ少しずつ広がる（planet/life.py の green と同じ式）
 float greenOf(float T, float P, float z, float ago) {
     static const float WHEN[5] = {470, 430, 385, 365, 300};
     static const float3 HOW[5] = {{0, 1.2, 150}, {0.25, 0.8, 400}, {0.60, 0.45, 1000}, {0.80, 0.25, 1700}, {1, -0.5, 4500}};   // おおう割合の上限、雨の下限、高さの目安
     float3 k = HOW[0];
     [unroll] for (int i = 0; i < 4; i++) k = lerp(k, HOW[i + 1], saturate((WHEN[i] - ago) / (WHEN[i] - WHEN[i + 1])));
-    return k.x * saturate(npp(T, P) / 1300) * saturate((P - k.y) / 0.5) * saturate(1.5 - z / k.z);
+    return k.x * saturate((wetness(T, P) - 0.15) / 0.75) * saturate((T + 17) / 7) * saturate((P - k.y) / 0.5) * saturate(1.5 - z / k.z);
 }
 float3 living(float h, float T, float P, float steep, float n1, float n2, float ago, out float snow) {
     P *= 1 + 0.28 * n1; T += 1.2 * n2;
-    float dry = saturate(1 - P / 0.9);
+    float W = wetness(T, P), dry = 1 - smoothstep(0.3, 1.1, W);
     float3 sand = lerp(lin(214, 178, 124), lin(196, 128, 82), saturate(0.45 + n1 * 0.7 + n2 * 0.4));               // 砂と、鉄をふくむ赤い土
     float3 c = lerp(lin(104, 88, 76), sand, dry);
     c = lerp(c, lin(128, 112, 102), saturate((h - 1800) / 2500) * 0.8);
-    float g = greenOf(T, P, h, ago), lush = saturate(npp(T, P) / 2000);
-    float3 leaf = lerp(lin(150, 146, 78), lerp(lin(52, 92, 40), lin(18, 58, 26), saturate(lush * 1.5 - 0.5)), saturate(lush * 1.4));
+    float g = greenOf(T, P, h, ago);
+    float3 leaf = lerp(lin(150, 146, 82), lerp(lin(70, 102, 46), lin(18, 58, 26), saturate((W - 1.5) / 1.8)), saturate((W - 0.45) / 1.3));     // 枯れ草の色から、森の濃い緑へ
     leaf = lerp(leaf, lin(44, 70, 48), saturate((8 - T) / 8) * 0.8);                                   // 針葉樹の暗い緑
+    leaf = lerp(leaf, lin(112, 110, 74), saturate((-3 - T) / 6));                                       // ツンドラの、こけと草
     c = lerp(c, leaf, saturate(g * 1.2 * (1 + 0.35 * n1)));
-    c = lerp(c, lin(134, 126, 98), saturate((2 - T) / 8) * 0.65);
-    c = lerp(c, lerp(lin(112, 98, 88), lin(150, 122, 98), dry), saturate((steep - 0.10) * 6) * (1 - 0.55 * g));  // 急な斜面は岩
-    snow = saturate((-3.5 - T) / 3.5 - max(steep - 0.16, 0) * 3.5);
-    return lerp(c, float3(0.86, 0.90, 0.95), snow);
+    c = lerp(c, lerp(lin(112, 98, 88), lin(150, 122, 98), dry), saturate((steep - 0.10) * 6) * (1 - 0.75 * g));  // 急な斜面は岩
+    snow = saturate((lerp(-9, -3.5, saturate((h - 1000) / 2500)) - T) / 3.5 - max(steep - 0.16, 0) * 3.5);
+    return lerp(c, float3(0.86, 0.90, 0.95), snow);                                                    // 低い土地は夏に雪がとけるので、高山より寒くないと白くしない
 }
 
 // 人の住む土地は、森や草原の一部が畑と町になる（表示用。広さは人口の密度から決める）
