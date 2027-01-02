@@ -82,6 +82,7 @@ struct Maker {
     Chronicle& C;
     const State& st;
     Set used;
+    int gifts = 0;
     std::map<Key, House> home;
     std::set<std::pair<int64_t, std::string>> taken;              // 国ごとの、使った名字
     std::vector<Sign> front, back;
@@ -137,6 +138,7 @@ struct Maker {
         }
         used.insert(m.sur + x);
         m.given = x, m.yomi = a.yomi + b.yomi, m.signs = {a, b}, m.set = true;
+        gifts += gift && (a.text == gift->text || b.text == gift->text);
     }
     // 女性の名と、僧の名。同じ名がもうあれば、ほかを探す
     void other(Man& m, Rng& g, const std::vector<Sign>& A, const std::vector<Sign>& B) {
@@ -234,6 +236,7 @@ struct Maker {
 People::People(Chronicle& C) {
     Maker M(C);
     M.run();
+    gifts = M.gifts;
     for (size_t i = 0; i < M.row.size(); i++) {
         const Man& m = M.row[i];
         const Reign& r = M.st.rulers_reign[i];

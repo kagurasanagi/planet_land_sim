@@ -17,6 +17,7 @@ extern const Set CLANS, GIVEN, REAL;                            // 使わない�
 struct People {
     std::vector<Chronicle::Crowned> rulers, men;                  // 君主の記録の行ごとの (名, 王朝の名)、家臣の記録の行ごとの (名, 家名)
     Texts ruler_yomi, man_yomi;
+    int gifts = 0;                                                // 主君から1字をもらった人の数
     explicit People(Chronicle& C);                                // C の町と言語の名が決まった後に呼ぶ
 };
 }
