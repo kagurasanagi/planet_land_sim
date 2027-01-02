@@ -5,8 +5,8 @@
   3. 席のない言語は、一番近い席の言語から、規則的な音の変化で作る（分かれて間もなければ「東タミル語」、古ければ自分たちの言葉で付けた名）
   4. 地球の語族が足りない小さな語族は、架空の言語にする
 
-単語は data/words.json（公開の語彙データから作ったもの。出典は tools/make_words.py）と、data/hand.txt（手書き）。
-都市や国の名の語尾と人名は data/names.txt（手書き。記憶で書いたもので、資料とは照らし合わせていない）。
+単語は native/data/words.json（公開の語彙データから作ったもの。出典は tools/make_words.py）と、native/data/hand.txt（手書き）。
+都市や国の名の語尾と人名は native/data/names.txt（手書き。記憶で書いたもので、資料とは照らし合わせていない）。
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from scipy.optimize import linear_sum_assignment
 
 from .language import RULES, Lang, apply_all, kana
 
-DATA = Path(__file__).parent / "data"
+DATA = Path(__file__).parents[1] / "native/data"
 MUST = ("日本", "シナ・チベット", "朝鮮", "ドラヴィダ")                      # 必ず出す語族
 KNOWN = MUST + ("印欧", "アフロ・アジア", "テュルク", "オーストロネシア", "ニジェール・コンゴ", "タイ・カダイ", "オーストロアジア", "モンゴル", "ウラル", "マヤ", "ケチュア", "ツングース")     # 話し手の多い語族は、ここでも大きくなりやすくする
 AGE = {"日本": 2200, "朝鮮": 1500, "シナ・チベット": 7200, "ドラヴィダ": 4500, "印欧": 6500, "アフロ・アジア": 9000, "オーストロネシア": 5200, "ニジェール・コンゴ": 7500, "テュルク": 2100,

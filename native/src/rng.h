@@ -27,6 +27,7 @@ public:
     double exponential(double scale = 1);
     double gamma(double shape, double scale = 1);
     double lognormal(double mean, double sd);
+    double gumbel(double loc, double scale);
     int64_t poisson(double lam);
     int64_t geometric(double p);
     int64_t binomial(int64_t n, double p);

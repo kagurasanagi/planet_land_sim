@@ -1,18 +1,17 @@
 """名前づけの別の方式: 日本語の一般名詞から、民族・国・町・地形・君主・宗教の名を作る（初期設定の naming = 1）。
 
-表は data/nouns.txt（手書き）と data/japan.txt（日本の旧国名・都道府県名・市区町村名。大分類の1つ「日本の地名」になる）。語族に大分類（食べ物、日用品、…）、言語に小分類（和食、文房具、…）を割り当てる。
+表は native/data/nouns.txt（手書き）と native/data/japan.txt（日本の旧国名・都道府県名・市区町村名。大分類の1つ「日本の地名」になる）。語族に大分類（食べ物、日用品、…）、言語に小分類（和食、文房具、…）を割り当てる。
 君主の名は、国の名とは別の大分類から選ぶ。歯ブラシ帝国で、コロッケが即位する。
 名前は歴史の計算の後で付けるので、どちらの方式でも、同じ惑星の同じ歴史になる。
 """
 from __future__ import annotations
 
 from functools import lru_cache
-from pathlib import Path
 
 import numpy as np
 
 from .names import AVOID as REAL, FAMOUS, Name, Namer
-from .tongues import Style, Tongue
+from .tongues import DATA, Style, Tongue
 
 PLACE = "日本の地名"                                                           # この大分類は、君主の名には使わない
 PEOPLE = "民族"                                                               # 民族の名の後ろに付ける語（ふつうの方式では「人」）
@@ -31,7 +30,7 @@ LATER = range(5, 10)                                                         # �
 def table():
     """{大分類: {小分類: [(語, よみ)]}}。漢字のない語のよみは空。"""
     out = {}
-    for line in [x for f in ("nouns.txt", "japan.txt") for x in (Path(__file__).parent / "data" / f).read_text(encoding="utf8").splitlines()]:
+    for line in [x for f in ("nouns.txt", "japan.txt") for x in (DATA / f).read_text(encoding="utf8").splitlines()]:
         if line.startswith("["):
             big = out[line.strip("[]")] = {}
         elif line and line[0] != "#":
