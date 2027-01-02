@@ -20,7 +20,7 @@ from planet.earth import earth_topo  # noqa: E402
 from planet.mesh import get_mesh  # noqa: E402
 
 OUT = golden.ROOT / "out" / "golden"
-RENAME = dict(k_smooth="k_air_smooth")                                       # C++ では、名前が重なるので変えたカーネル
+RENAME = dict(k_smooth="k_air_smooth", k_sum="k_ice_top")                                       # C++ では、名前が重なるので変えたカーネル
 TOL = dict(k_wind=1e-5)                                                       # 差を許す大きさ。風は、となりとの気圧のわずかな差から求めるので、桁落ちする
 plain_save = golden.save
 
@@ -108,8 +108,26 @@ def climate():
         np.savez(OUT / f"coarse_{f:03d}.npz", z=z, warm=1.5, t=T, p=P, u=U)
 
 
+def ages():
+    """地球の地形で、較正の答えと、暗い太陽の時代から100万年ずつ進めた気温・二酸化炭素・氷。"""
+    from planet.pipeline import earth_ages
+    d = np.load(golden.ROOT / "data" / "earth_climate.npz")
+    z, rain = d["z"].astype(np.float32), d["rain"].astype(np.float64)
+    with record("ages", ("k_massbal_year", "k_sia_d", "k_sia"), skip=300):
+        earth_ages(1000.0).step(1000.0, 5.0, z, rain)
+    A = earth_ages(1000.0)
+    out = dict(plain=A.plain, ref=A.ref, earth=A.earth, T0=A.T)
+    A.settle(-150.0, z, rain)
+    row, t0 = [], time.time()
+    for k in range(40):
+        A.step(600.0 + 10 * k, 1.0, z, rain, 1 + 0.5 * np.sin(k), 1 + 0.3 * np.cos(k))
+        row.append([A.co2, A.mean, A.ice_frac, A.edge, A.fall, A.chill, A.v_warm, A.v_cold, A.albedo, A.albedo_bare, A.warmer])
+    print(f"大地の歴史の気候 1回 {(time.time() - t0) / 40 * 1e3:.0f} ミリ秒")
+    np.savez(OUT / "ages_0.npz", **out, row=np.array(row), T=A.T, h_warm=A.h_warm, h_cold=A.h_cold, probe=A.probe(2 * A.co2), drop=A.drop(A.m.area_np, z <= 0))
+
+
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    parts = dict(climate=climate)
+    parts = dict(climate=climate, ages=ages)
     for k in sys.argv[1:] or parts:
         parts[k]()
