@@ -200,7 +200,7 @@ void Places::seas() {
     Ints shore, seeds;
     for (int64_t c = 0; c < n; c++) {
         bool near = false;
-        for (int k = 0; k < 6; k++) near |= L->land[std::max(g.nb[c * 6 + k], 0)];
+        for (int k = 0; k < 6; k++) near = near || L->land[std::max(g.nb[c * 6 + k], 0)];
         if (sea[c] && near) shore.push_back(c);
     }
     d = shortest(w.g, w.w, shore).d;

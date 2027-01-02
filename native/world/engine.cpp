@@ -1,19 +1,21 @@
 #include "engine.h"
 
-#include <windows.h>
-
 #include <atomic>
 #include <cstdio>
 #include <fstream>
 #include <iostream>
 
 #include "cube.h"
+#include "curve.h"
 #include "finish.h"
 #include "history.h"
+#include "motion.h"
 #include "refine.h"
 #include "setting.h"
 #include "world.h"
 #include "writer.h"
+
+#include <windows.h>      // near などの名前を変えてしまうので、最後に読む
 
 namespace fs = std::filesystem;
 namespace {
@@ -66,7 +68,7 @@ private:
         return [this](const std::string& s) { printf("[%5.0fs] %s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0_).count(), s.c_str()), fflush(stdout); };
     }
     void grid(int f, int n);
-    void frame(Tectonics& T, Motion& mot);
+    void frame(History& H, Motion& mot);
     Store tectonics(uint32_t seed);
     void ice_frame(Refiner& r, const std::string& label, double cool, double sea);
 };
@@ -107,7 +109,77 @@ void Engine::grid(int f, int n) {
     w.add("GRID", std::move(meta), {column("a", p[0]), column("b", p[1]), column("c", p[2]), column("wa", wt[0]), column("wb", wt[1])});
 }
 
-//FRAME
+// 大地の歴史の1コマ
+void Engine::frame(History& H, Motion& mot) {
+    Tectonics& T = H.T;
+    const int64_t n = T.m.n, nc = H.clim.m.n;
+    fetch(T.z, T.kind, T.hc, T.sed, T.plate, T.btype, T.age, T.prov);
+    std::vector<int16_t> z(n), temp(nc);
+    std::vector<uint8_t> plate(n), kind(n), age(n), crust(n), prov(n), rain(nc), deep[3];
+    for (int64_t i = 0; i < n; i++) {
+        z[i] = height(T.z.cpu[i] - (float)T.sea), plate[i] = (uint8_t)T.plate.cpu[i], kind[i] = (uint8_t)(T.kind.cpu[i] + 2 * T.btype.cpu[i]);
+        age[i] = u8(T.age.cpu[i]), crust[i] = u8(T.hc.cpu[i] + T.sed.cpu[i], 3.0f), prov[i] = (uint8_t)T.prov.cpu[i];
+    }
+    for (int64_t i = 0; i < nc; i++) {
+        temp[i] = temp16((float)(H.t0[i] + (curve::interp(std::sin(H.clim.m.lat[i]), H.ages.x, H.ages.T) - H.zonal[i])));
+        rain[i] = rain8(H.rain[i] * clip(1 + 0.025 * (H.ages.mean - 15), 0.05, 2));
+    }
+    const auto under = T.mantle.fields(T.t);
+    for (int k = 0; auto* v : {&under.slab, &under.deep, &under.hot}) deep[k++] = each(*v, [](double x) { return u8(x, 255.0); });
+    const Json list = T.event_list();
+    Json meta = Json::object(), path = Json::array(), marks = Json::array(), now = Json::array(), rows = Json::array();
+    for (auto& [k, v] : H.stats().obj) meta[k] = v.type == Json::Real ? Json(rounded(v.d, 5)) : v;
+    const auto track = T.mantle.path(60);
+    for (size_t i = 0; i < track.size(); i += 3) path.push(rounded(std::atan2(track[i].y, track[i].x) * (180 / M_PI), 1)), path.push(rounded(std::asin(clip(track[i].z, -1, 1)) * (180 / M_PI), 1));
+    for (const Json& e : list.arr) {
+        if (const Json* lon = e.find("lon"); lon && T.t - e.find("t")->number() < 60) marks.push(*e.find("id")), marks.push(*lon), marks.push(*e.find("lat"));
+        const Json* then = e.find("then");
+        now.push(*e.find("text")), now.push(then ? *then : Json());
+        Json r = Json::object();
+        for (const char* k : {"id", "t", "kind", "text", "lon", "lat", "why", "luck", "then", "rate", "size"})
+            if (const Json* v = e.find(k)) r[k] = *v;
+        rows.push(std::move(r));
+    }
+    meta["path"] = std::move(path), meta["marks"] = std::move(marks), meta["ago"] = T.par.t_total - T.t;
+    H.perils.jolt = H.perils.puff = 0;                // 次の記録までの、一番大きい変化を測り直す
+    if (std::string s = now.dump(); s != events_) {   // 増えたか、続いていた極移動が終わった
+        events_ = std::move(s);
+        Json j = Json::object();
+        j["events"] = std::move(rows);
+        w.add("EVNT", std::move(j));
+    }
+    const Motion::Turn turn = mot.take();
+    w.add("FRAM", std::move(meta), {column("z", z), column("plate", plate, false), column("kind", kind, false), column("age", age), column("crust", crust), column("prov", prov, false), column("temp", temp), column("rain", rain),
+                                    column("slab", deep[0]), column("deep", deep[1]), column("hot", deep[2]), column("rot_new", turn.rot_new), column("rot_old", turn.rot_old), column("rot_sum", turn.rot_sum)});
+}
+
+// 大地の歴史。慣らし期間（時刻が負）も記録する。はじめの大陸がどう動き出したかを見られるように
+Store Engine::tectonics(uint32_t seed) {
+    std::unique_ptr<Motion> mot;
+    Start how;
+    how.begin = [&](History& H) {
+        grid(o.f, o.f >= 256 ? CUBE_T : 2 * o.f), grid(64, CUBE_C);
+        mot = std::make_unique<Motion>(H.T), frame(H, *mot);
+    };
+    how.watch = [&](History& H) {
+        check();
+        if ((int)H.T.t % 5 == 0) note(H.T.t < 0 ? "プレートの沈み込みを計算中…" : "");
+        mot->step();
+        if (H.T.step_no % o.every == 0) frame(H, *mot);
+    };
+    note("計算を準備中…");
+    const double total = HERE.total;
+    auto H = make_tectonics(o.f, seed, total, how);
+    note("");
+    while (H->T.t < total) {
+        check();
+        H->step(), mot->step();
+        if (H->T.step_no % o.every == 0 || H->T.t >= total) frame(*H, *mot);      // 最後のコマは必ず残す
+    }
+    Store r = H->save();
+    mot.reset();                                      // H の中の関数を使っているので、先に消す
+    return r;
+}
 
 // 氷期と間氷期の、途中の地形
 void Engine::ice_frame(Refiner& r, const std::string& label, double cool, double sea) {
@@ -154,7 +226,7 @@ void Engine::run() {
             Store terrain;
             if (!load("terrain.npz", terrain)) {
                 note("氷河期と細かい地形を計算中…");
-                terrain = run_terrain(tect, seed, o.fine, 0.31, say(), [this](auto&... a) { ice_frame(a...); });
+                terrain = run_terrain(tect, seed, o.fine, 0.31, say(), [this](auto&&... a) { ice_frame(a...); });
                 save("terrain.npz", terrain);
             }
             check();

@@ -44,7 +44,7 @@ std::vector<uint8_t> pastel(const std::vector<int32_t>& ids, const Mesh& m, int6
 }
 
 // 番号の図。海のマスの番号のない所は、となりの番号で埋めておく（海岸線のすき間を防ぐ）
-std::vector<uint16_t> names(const Cube& C, const Fine& w, std::vector<int32_t> a) {
+std::vector<uint16_t> numbers(const Cube& C, const Fine& w, std::vector<int32_t> a) {
     for (int64_t i = 0; i < w.m.n; i++) if (a[i] < 0 && w.sea[i]) a[i] = -2;
     for (int step = 0; step < 3; step++) {
         std::vector<std::pair<int64_t, int32_t>> put;
@@ -146,12 +146,12 @@ void finish(Writer& out, const Store& tect, const Store& climate, const Store& w
 
     // ---- 国の移り変わりと年表 ----
     Ints uids;
-    for (auto& [u, names] : C.sname) uids.push_back(u);
+    for (auto& [u, h] : C.sname) uids.push_back(u);
     const Territory T = territory(st, P.S.m, P.keep, P.host, uids);
     auto [story, arrays] = C.pack(T.order);
     arrays.merge(roadmap(P));
     Json decades = Json::array();
-    for (const Decade& d : st.eco_world) {
+    for (Decade d : st.eco_world.rows) {
         Json r = Json::array();
         d.each([&](const char*, auto v) { r.push(digits((double)v, 4)); });
         decades.push(std::move(r));
@@ -229,7 +229,7 @@ void finish(Writer& out, const Store& tect, const Store& climate, const Store& w
         column("z", each(big.linear([&](int64_t i) { return w.z[i]; }), height)),
         column("sea", part([&](int64_t i) { return w.sea[i]; })), column("ice", part([&](int64_t i) { return w.ice[i] > 0; })), column("lake", part([&](int64_t i) { return w.lake[i] > 0 && !w.sea[i]; })),
         column("salt", big.nearest([&](int64_t i) { return (uint8_t)(w.salt[i] ? 255 : 0); })), column("wet", part([&](int64_t i) { return w.wet[i] && !w.sea[i] && w.lake[i] <= 0; })),
-        plain("biome", big.nearest([&](int64_t i) { return w.biome[i]; })), plain("country", names(big, w, P.country)), plain("lang", names(big, w, lang)),
+        plain("biome", big.nearest([&](int64_t i) { return w.biome[i]; })), plain("country", numbers(big, w, P.country)), plain("lang", numbers(big, w, lang)),
         plain("plate", ground.nearest([&](int64_t i) { return (uint16_t)(plate[i] + 1); })),
         column("dens", each(big.linear([&](int64_t i) { return w.dens[i]; }), [](float v) { return u8(std::sqrt(std::max(v, 0.0f)), 50.0f); })),
         column("temp", each(sky.linear([&](int64_t i) { return warm[i]; }), temp16)), column("rain", each(sky.linear([&](int64_t i) { return rain[i] * 0.365f; }), rain8<float>)),
@@ -238,7 +238,7 @@ void finish(Writer& out, const Store& tect, const Store& climate, const Store& w
 
     meta = Json::object();
     meta["steps"] = T.states.size(), meta["dt"] = 1, meta["start"] = *story.find("start"), meta["cells"] = P.S.m.n, meta["cube"] = n;
-    out.add("HIST", std::move(meta), {plain("map", names(big, w, P.cell)), plain("at", T.at), plain("cell", T.cell), plain("own", T.own), plain("mon", T.mon), plain("rgb", T.rgb), plain("states", T.states), plain("cities", T.cities), plain("top", T.top)});
+    out.add("HIST", std::move(meta), {plain("map", numbers(big, w, P.cell)), plain("at", T.at), plain("cell", T.cell), plain("own", T.own), plain("mon", T.mon), plain("rgb", T.rgb), plain("states", T.states), plain("cities", T.cities), plain("top", T.top)});
 
     // 全球のマスごとに、町を置く場所の向き（単位ベクトルの32767倍）。町のないマスは、マスの中心
     std::vector<int16_t> spot;
