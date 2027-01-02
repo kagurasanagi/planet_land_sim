@@ -61,7 +61,7 @@ static Test gold_("refine.gold", [](Check& c) {
         get_mesh(f), get_mesh(512);
         auto t = std::chrono::steady_clock::now();
         auto sec = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count(); };
-        Store r = run_terrain(d, (uint32_t)g["seed"].at(0), f, 0.31, [&](const std::string& s) { printf("    [%5.1f秒] %s\n", sec(), s.c_str()); },
+        Store r = run_terrain(d, (uint32_t)g["seed"].at(0), f, g["land"].at(0), [&](const std::string& s) { printf("    [%5.1f秒] %s\n", sec(), s.c_str()); },
                               [&](Refiner& r, const std::string& head, double cool, double sea) {
             heads += (k ? "\n" : "") + head;
             c.number("寒さ", cool, g["frames"].at(k * 3), 1e-9), c.number("海面", sea, g["frames"].at(k * 3 + 1), 1e-9);
