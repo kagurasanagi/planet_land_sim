@@ -49,7 +49,7 @@ void strike(State& w, int64_t y, int64_t c, double M, double harsh, double wave,
     if (!w.is_state(s) || !(dead >= 1500 || (M >= 7.8 && dead >= 300))) return;
     char size[16];
     std::snprintf(size, sizeof size, "%.1f", M);
-    nations::event(w, y, "地震", {.a = s, .cell = c, .val = dead, .size = (int64_t)(8 + dead / 1500),
+    nations::event(w, y, "地震", {.a = s, .cell = c, .val = dead, .size = (int64_t)(8 + dead / 300),
                                 .hint = std::string(KIND[w.quake_kind[c]]) + "の近くで起きた、マグニチュード" + size + "の地震" + (sea ? "。津波が海岸をおそった" : "") + (seat ? "。都も大きな被害を受けた" : ""), .mon = mon});
 }
 }  // namespace

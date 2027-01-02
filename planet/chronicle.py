@@ -516,7 +516,7 @@ class Chronicle:
             elif k == "飢饉":
                 n = round(val * 100)
             elif k == "地震":
-                c, n = self.town_at(st.back[cell], y).text, int(float(f"{val:.1e}"))
+                c, n = self.town_at(st.back[cell], y).text, int(round(val, -4)) if val >= 1e4 else int(float(f"{val:.1e}"))
             elif k == "疫病":
                 n = round(val / 1e4)
             elif k == "連邦":

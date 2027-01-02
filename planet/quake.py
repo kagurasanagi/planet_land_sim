@@ -109,5 +109,5 @@ class Quake:
             W.unrest[s] += min(4 * lost[s] / max(float(W.pop_[s]), 1.0), 0.15)
         s = int(W.own[c])
         if 0 <= s < W.S and (dead >= 1500 or M >= 7.8 and dead >= 300):
-            W.event(y, "地震", s, cell=c, val=dead, size=int(8 + dead / 1500), mon=mon,
+            W.event(y, "地震", s, cell=c, val=dead, size=int(8 + dead / 300), mon=mon,
                     hint=f"{KIND[int(self.kind[c])]}の近くで起きた、マグニチュード{M:.1f}の地震" + ("。津波が海岸をおそった" if sea else "") + ("。都も大きな被害を受けた" if seat else ""))
