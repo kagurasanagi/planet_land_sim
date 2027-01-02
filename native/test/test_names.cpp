@@ -151,6 +151,7 @@ Test follow("names", [](Check& c) {
 // 一般名詞の表: 重なりがなく、漢字の語にはよみがあり、使わない名が入っていない
 Test table("nouns.table", [](Check& c) {
     Ask ok{c};
+    ok(names::AVOID.count("日本") && names::SECTS.count("イエス") && names::FAMOUS.count("ナポレオン") && samurai::CLANS.count("織田") && samurai::GIVEN.count("信長"), "使わない名の一覧");
     auto& T = nouns::table();
     Set J, all;
     for (auto& [k, v] : T.find(nouns::PLACE)->items)
