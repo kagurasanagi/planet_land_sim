@@ -38,7 +38,7 @@ def test_closed_sea_keeps_its_sediment(deep):
     d = np.arccos(np.clip(m.pos_np[:, 2], -1, 1)) * R_KM
     sea, inner = d < 500, d < 1800
     z = np.where(sea, deep, np.where(inner, 100 + d - 500, np.where(d < 2200, 1400 - 3 * (d - 1800), -4000.0))).astype(np.float32)
-    s = Surface(m, SurfaceParams(chem=0.0, carbonate=0.0, wind=0.0, wave=0.0, min_sea_km2=0.0))
+    s = Surface(m, SurfaceParams(k_river=0.6e-6, chem=0.0, carbonate=0.0, wind=0.0, wave=0.0, min_sea_km2=0.0))      # 侵食の強さは、-250mの海があふれない値に決めておく
     full = lambda v: m.array(np.full(m.n, v, np.float32))
     dz, dep = s.step(m.array(z), 0.0, 5e5, full(1.0), full(15.0), m.array(z), m.zeros(wp.vec3), full(1.0), full(0.0), ice_iters=2, marine_iters=40, wind_iters=2)
     a, dz, dep = s.area.numpy().astype(np.float64), dz.numpy(), dep.numpy() - 2.0e-6 * 5e5

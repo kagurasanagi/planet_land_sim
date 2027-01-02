@@ -26,7 +26,7 @@ R_M = R_KM * 1000.0
 
 @dataclass
 class SurfaceParams:
-    k_river: float = 0.6e-6           # K（m=0.5、降水1m/年、基準の岩）。今の地球の地形で、川の土砂が過去5.4億年の平均（年50億トン）と氷河期の平均（年114億トン）の間になる値（earth_plates.py の river_load）。どの格子でも同じ値を使う
+    k_river: float = 1.4e-6           # K（m=0.5、降水1m/年、基準の岩）。今の地球の地形で、川の土砂が過去5.4億年の平均（年50億トン）と氷河期の平均（年114億トン）の間になる値（earth_plates.py の river_load）。どの格子でも同じ値を使う
     valley: float = 0.70             # マスより細かい谷の高低差の係数（川の網目を4つの格子で比べて決めた。tests/test_surface.py）
     head_km: float = 1.0             # 川の始まる、斜面の長さ km（これより細かい所は斜面とみなす。自分で決めた値）
     k_ice: float = 2.0               # 氷河の侵食されやすさ（河川に対する倍率。Hergarten 2021 の例と同じ）
