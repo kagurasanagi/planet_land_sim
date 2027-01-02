@@ -71,13 +71,14 @@ void test_gpu(Check& c) {
             int64_t differ = 0, far = 0;
             double worst = 0;
             const double unit = g.count("unit/" + names[i]) ? g["unit/" + names[i]].at(0) : w.type == "i8" ? 16777216.0 : 1;      // unit: 値の大きさの目もり（引き算で桁が落ちるもの）
+            const double tol = g.count("tol") ? g["tol"].at(0) : 2e-6;                                                            // tol: 桁落ちする計算では、見本を作る側で広げる
             for (int64_t k = 0; k < w.size(); k++) {
                 double a = h.at(k), b = w.at(k);
                 if (a == b) continue;
                 differ++;
                 double e = std::abs(a - b) / unit / std::max(1.0, std::abs(b) / unit);
                 worst = std::max(worst, e);
-                far += real ? e > 2e-6 : 1;
+                far += real ? e > tol : 1;
             }
             c.seen += w.size();
             if (far) c.bad++, line += " [違い]";
