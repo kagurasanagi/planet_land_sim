@@ -5,7 +5,7 @@
 #include "biota.h"
 #include "curve.h"
 #include "diff.h"
-#include "earth.h"
+#include "globe.h"
 
 static double now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 static void range(Check& c, const std::string& what, double v, double lo, double hi) {

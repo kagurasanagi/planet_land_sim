@@ -1,10 +1,10 @@
-// 地球の地形（data/earth_topo_05deg.npz と data/earth_climate.npz）。気候や氷が、地球の値になるかを確かめるのに使う
+// 地球の気候と地形の値（data/earth_climate.npz など）。気候や氷が、地球の値になるかを確かめるのに使う
 #pragma once
 #include "climate.h"
+#include "earth.h"
 #include "npz.h"
 
 std::filesystem::path data_dir();
-std::vector<float> earth_topo(int f);                                              // NOAA ETOPO を0.5度に間引いたものから、格子 f の標高 m
 // 南極とグリーンランドの氷を取り除き、地面が浮き上がったあとの、およその高さ（自分で決めた、ならした値）
 std::vector<float> bare_earth(std::vector<float> z, const Mesh& m);
 // 地球の緯度ごとの年平均気温 ℃（海面の高さに直した、およその値）。南緯85度から10度ごと

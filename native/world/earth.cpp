@@ -1,11 +1,18 @@
 #include "earth.h"
 
-std::filesystem::path data_dir() {                                                 // ソースの場所から探す（見本のフォルダーを変えても動くように）
-    return std::filesystem::path((const char8_t*)__FILE__).parent_path() / "../../data";
+#include "mesh.h"
+#include "npz.h"
+
+static std::filesystem::path find_data(const char* name) {
+    namespace fs = std::filesystem;
+    for (fs::path d = fs::current_path();; d = d.parent_path()) {
+        if (fs::exists(d / "data" / name)) return d / "data" / name;
+        if (d == d.parent_path()) throw std::runtime_error(std::string("地球の地形のファイル data/") + name + " が見つかりません。planet_land_sim のフォルダーの中で実行してください");
+    }
 }
 
 std::vector<float> earth_topo(int f) {
-    const Store d = load_npz(data_dir() / "earth_topo_05deg.npz");
+    const Store d = load_npz(find_data("earth_topo_05deg.npz"));
     const auto z = as_list<float>(d.at("z"));
     const int64_t wide = d.at("z").shape[1];
     const Mesh& m = get_mesh(f);
@@ -22,20 +29,5 @@ std::vector<float> earth_topo(int f) {
         r[c] /= 25;
         if (std::abs(lo - 51) < 5 && std::abs(la - 42) < 6 && r[c] < 0) r[c] = 5;      // カスピ海
     }
-    return r;
-}
-
-std::vector<float> bare_earth(std::vector<float> z, const Mesh& m) {
-    for (int64_t c = 0; c < m.n; c++) {
-        const double la = m.lat[c] * (180 / M_PI), lo = m.lon[c] * (180 / M_PI);
-        if (la < -62 && z[c] > 0) z[c] = std::min(z[c], lo > -20 || lo < -170 ? 600.0f : 50.0f);
-        else if (la > 60 && la < 84 && lo < -20 && lo > -73 + (la < 70) * 13 && z[c] > 300) z[c] = 300;
-    }
-    return z;
-}
-
-Mask sea_of(const std::vector<float>& z) {
-    Mask r(z.size());
-    for (size_t i = 0; i < z.size(); i++) r[i] = z[i] <= 0;
     return r;
 }
