@@ -345,7 +345,8 @@ def record(out, tag, kernels, ready=lambda: True):
         if isinstance(v, wp.array):
             return {a.label: v}, []
         if hasattr(v, "_cls"):
-            return {f"{a.label}_{k}": getattr(v, k) for k in v._cls.vars}, []
+            d = {k: getattr(v, k) for k in v._cls.vars}
+            return {f"{a.label}_{k}": x for k, x in d.items() if isinstance(x, wp.array)}, [float(x) for x in d.values() if not isinstance(x, wp.array)]
         return {}, np.asarray(v, float).ravel().tolist()
 
     def launch(k, dim, inputs=(), outputs=(), **kw):
