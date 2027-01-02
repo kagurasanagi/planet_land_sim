@@ -42,7 +42,7 @@ public:
     const uint16_t* pn_cell = nullptr; const uint8_t* pn_rate = nullptr; int pastSteps = 0, pastCells = 0;      // 50年ごとの、マスの人口（最後の年との比）
     const int32_t *rt_state = nullptr, *rt_role, *rt_from, *rt_to, *rt_birth, *rt_name, *rt_house, *rt_gen, *rt_folk, *rt_lead, *rt_att, *rt_def, *rt_cun, *rt_adm, *rt_dip, *rt_amb, *rt_loy, *rt_exit, *rt_king, *rt_prev;      // 家臣
     const int32_t* sr_road = nullptr;                                     // 国の中の街道の長さ km
-    const uint32_t *rd_at = nullptr, *rl_at = nullptr; const uint16_t* rd_edge = nullptr; const uint8_t* rd_level = nullptr; const int16_t* rl_pos = nullptr;      // 街道: 1年ごとの変化（区間、段階 0 なし 1 荒れた道 2 街道）と、区間ごとの点の並び
+    const uint32_t *rd_at = nullptr, *rl_at = nullptr; const uint16_t *rd_edge = nullptr, *re_a = nullptr, *re_b = nullptr; const uint8_t* rd_level = nullptr; const int16_t* rl_pos = nullptr;      // 街道: 1年ごとの変化（区間、段階 0 なし 1 荒れた道 2 街道）と、区間の両端の領域、区間ごとの点の並び
     int roads = 0, roadYears = 0;                                         // 区間の数、変化の記録の年数
     const int32_t *hs_war = nullptr, *hs_state, *hs_side, *hs_from, *hs_to, *ar_t = nullptr, *ar_host, *ar_cell, *ar_men, *ar_mode, *ar_gen, *ar_king;      // 軍と、その動き
     const int32_t *bt_war = nullptr, *bt_t, *bt_cell, *bt_name, *bt_kind, *bt_sky, *bt_land, *bt_a, *bt_b, *bt_na, *bt_nb, *bt_la, *bt_lb, *bt_ga, *bt_gb, *bt_ka, *bt_kb, *bt_win, *bt_da, *bt_db, *bt_turn, *bt_ca, *bt_cb, *bt_oa, *bt_ob, *bt_calm;      // 会戦
@@ -53,6 +53,7 @@ public:
     const int32_t *ps_faith = nullptr, *ps_from, *ps_to, *ps_cell, *ps_kind, *ft_pope = nullptr;                                       // 教皇の座
     const int16_t* pl_temp = nullptr; const uint16_t *pl_rain = nullptr, *pl_sea = nullptr; const uint8_t *pl_res = nullptr, *pl_reap = nullptr;      // マスごとの、月の気温（0.1℃）と雨（mm）、海までの距離（km）、採れるもの、収穫の月
     int men = 0, reigns = 0, hosts = 0, tracks = 0, battles = 0, guardSteps = 0, heldRows = 0, units = 0, unitSteps = 0, seats = 0;
+    bool crowned = false;                                                 // 都になった町の名から「村」などを取ってあるか
     bool months = false;                                                  // 月の記録があるか
     std::vector<std::string> roles, leaves, modes, battleKinds, skies, lands, goods;
     std::vector<uint8_t> level;                                           // 出来事の大きさ。2: とくに大きい（50年に6件）、1: 大きい（20年に24件）、0: そのほか
@@ -72,6 +73,7 @@ public:
     const std::vector<int>& hostsIn(int war) const { return list(hsIn, war + 1); }
     const std::vector<int>& unitsOf(int u) const { return list(unOf, u); }
     Span courtiers(int u) const { return of(rtAt, u); }
+    int sideIn(int war, int u) const;                                     // その戦争での国 u の側。1 攻めた側、2 守った側、0 分からない
     Span track(int host) const { return of(arAt, host + 1); }              // arRow の範囲
     int trackRow(int i) const { return arRow[i]; }
     std::vector<int> namesakes(int u) const;                              // 同じ名を使ったことのある国。古い順
@@ -91,6 +93,10 @@ public:
     const char* town(int cell, int y) const { int k = townRow(cell, y); return k < 0 ? "" : text(tw_text[k]); }
     bool alive(int u, int y) const { return u > 0 && u <= count && st_born[u - 1] <= y && (st_died[u - 1] < 0 || y < st_died[u - 1]); }
     std::string full(int u, int y) const;                                 // 〇〇王国
+    std::string seat(int u, int y) const;                                 // 都の呼び名。王都〇〇、帝都〇〇…
+    static std::string seatName(const std::string& kind, const std::string& town);      // kind: 国の種類（王国、帝国…）
+    const char* battleGrade(int b, int side) const;                       // 会戦の勝ち負けの大きさ。side: 0 bt_a の側、1 bt_b の側
+    const char* warGrade(int w, int side) const;                          // 戦争の勝ち負けの大きさ。side: 1 攻めた側、2 守った側
     std::string title(int rg, int form = -1) const;                                      // 国王・女王・皇帝…
     std::string say(int ev) const;                                        // 出来事の文
     std::string ago(int y) const;                                         // 〇年前

@@ -41,9 +41,9 @@ SAY = dict(建国="{A}が建国される。都は{C}", 滅亡="{A}が滅びる�
            封土="{B}が、家臣に{A}を領地として任せる", 連合王国="{A}と{B}が、一つの国になる", 連邦="{N}{C}が集まり、{A}になる", 加盟="{B}が{A}に州として加わる", 脱退="{A}が{B}から抜ける",
            教皇="{C}が初めて選ばれ、座を定める", 寄進="{A}が{C}に土地を贈り、{B}に加える", 戴冠="{C}が、{A}の皇帝の即位を認める", 不承認="{C}が、{A}の君主の即位を認めない", 破門="{A}の{C}が、教皇に破門される",
            仲裁="{C}が、{A}と{B}の戦争を仲裁する", 聖戦の呼びかけ="{C}が{B}への聖戦を呼びかけ、{A}など{N}か国が応じる", 対立教皇="{A}が、もう1人の{C}を立てる", 教皇の合一="2人いた{C}が、1人に戻る",
-           街道="{A}が、都と{C}を結ぶ街道を開く（約{N}km）")
+           街道="{A}が、都と{C}を結ぶ街道を開く（約{N}km）", 降伏="{A}の軍{N}人が、{B}に降伏する", 捕虜の帰国="{A}の捕虜{N}人が、{B}から帰る", 捕虜の奴隷化="{A}の捕虜{N}人が、{B}で奴隷にされる", 地震="{A}の{C}で大地震（約{N}人が死ぬ）")
 SAYS = list(SAY)
-WEIGHT = dict(同盟=0.25, 参戦=0.25, 講和=0.6, 白紙=0.3, 宣戦=0.5, 即位=0.8, 暗殺=0.7, 離脱=0.4, 朝貢=0.6, 幼君=0.8, 首都陥落=1.5, 滅亡=1.5, 滅ぼす=2.0, 称帝=2.5, 崩壊=2.0, 建国=1.5, 革命=2.5, 大移動=3, 疫病=2, 技術=3, 王朝交代=1.2, 改名=2, 地名=1, 開教=5, 分派=3, 国教=1.2, 正当化=0.35, 断念=0.2, 引き分け=0.5, 封土=0.5, 連合王国=3, 連邦=2, 加盟=0.6, 教皇=4, 寄進=1.5, 戴冠=0.7, 仲裁=0.8, 聖戦の呼びかけ=2, 対立教皇=2, 教皇の合一=1.5, 街道=1.2)
+WEIGHT = dict(同盟=0.25, 参戦=0.25, 講和=0.6, 白紙=0.3, 宣戦=0.5, 即位=0.8, 暗殺=0.7, 離脱=0.4, 朝貢=0.6, 幼君=0.8, 首都陥落=1.5, 滅亡=1.5, 滅ぼす=2.0, 称帝=2.5, 崩壊=2.0, 建国=1.5, 革命=2.5, 大移動=3, 疫病=2, 技術=3, 王朝交代=1.2, 改名=2, 地名=1, 開教=5, 分派=3, 国教=1.2, 正当化=0.35, 断念=0.2, 引き分け=0.5, 封土=0.5, 連合王国=3, 連邦=2, 加盟=0.6, 教皇=4, 寄進=1.5, 戴冠=0.7, 仲裁=0.8, 聖戦の呼びかけ=2, 対立教皇=2, 教皇の合一=1.5, 街道=1.2, 降伏=5, 捕虜の帰国=3, 捕虜の奴隷化=3, 地震=6)
 
 JOIN = ("併合", "連合王国", "加盟")                                          # B の国が、A の一部になる出来事
 
@@ -88,6 +88,10 @@ class Chronicle:
             self.say = nouns.words(SAY)
         self.N = (nouns.NounNamer if self.plain else Namer)(self.tongues, self.seed)
         self.town_used, self._town = set(), {}
+        self.seat = {}                                                         # マス → はじめて国の都になった年
+        for _, y, c in st.caps_log:
+            k = int(st.back[c])
+            self.seat[k] = min(int(y), self.seat.get(k, int(y)))
         self.kind = np.where(st.coast, "港", np.where(st.river, "川", np.where((st.L.relief[st.cell] > 260) | (st.L.elev[st.cell] > 1500), "山", "野")))
         self.folk_names()
         self.faith_names()
@@ -139,8 +143,25 @@ class Chronicle:
                 n = self.N.town(t, g, str(self.kind[k]), self.town_used)
                 self.town_used.add(n.text)
                 return n
-            self._town[k] = self.N.history(self.line(k), make, STAY["大都市" if big else "町"], g)
+            h = self.N.history(self.line(k), make, STAY["大都市" if big else "町"], g)
+            since = self.seat.get(k, h[0][0] if big else None)                 # 「あわび村」は、都になると「あわび」になる。最後に10万人をこえる町は、はじめから「村」を付けない
+            self._town[k] = h if since is None else self.grow(h, since)
         return self._town[k]
+
+    def grow(self, h, since):
+        """名の履歴 h を、since 年から、大きな町の名にする。"""
+        out = []
+        for i, (y, n, how) in enumerate(h):
+            if (h[i + 1][0] if i + 1 < len(h) else 1 << 30) <= since:
+                out.append((y, n, how))
+                continue
+            x = self.N.grown(n, self.town_used)
+            self.town_used.add(x.text)
+            if y < since and x.text != n.text:
+                out += [(y, n, how), (since, x, 4)]
+            elif not out or out[-1][1].text != x.text:
+                out.append((y, x, how))
+        return out
 
     def town_at(self, k, y):
         h = self.town(k)
@@ -483,7 +504,7 @@ class Chronicle:
                 c, n = self.bname[int(val)], val
             elif k in ("遷都", "占領", "街道"):
                 c, n = self.town_at(st.back[cell], y).text, round(val, -1) if k == "街道" else 0
-            elif k in ("崩壊", "分割相続", "連合"):
+            elif k in ("崩壊", "分割相続", "連合", "降伏", "捕虜の帰国", "捕虜の奴隷化"):
                 n = val
             elif k == "独立" and val == -2:
                 k = "独立戦"
@@ -494,6 +515,8 @@ class Chronicle:
                 k = "講和" if n else "白紙"
             elif k == "飢饉":
                 n = round(val * 100)
+            elif k == "地震":
+                c, n = self.town_at(st.back[cell], y).text, int(round(val, -4)) if val >= 1e4 else int(float(f"{val:.1e}"))
             elif k == "疫病":
                 n = round(val / 1e4)
             elif k == "連邦":
@@ -586,7 +609,7 @@ class Chronicle:
         ym = lambda t: divmod(int(round(t * 12)), 12)                             # 年の小数 → (年, 月)
         table("wr", ("a", "d", "from", "fm", "to", "tm", "goal", "score", "na", "nd", "parts"),
               [(at.get(w[0], 0), at.get(w[1], 0), *ym(w[2]), *ym(w[3]), w[4], round(float(w[5]) * 100), w[6], w[7], w[8]) for w in st.wars.wlog if w[0] in at and w[1] in at])
-        table("pc", ("kind", "a", "b", "from", "fm", "to", "tm"), [(PACT.index(p[0]), at[p[1]], at[p[2]], *ym(p[3]), *ym(p[4])) for p in st.wars.pacts if p[1] in at and p[2] in at])
+        table("pc", ("kind", "a", "b", "from", "fm", "to", "tm"), [(p[0], at[p[1]], at[p[2]], *ym(p[3]), *ym(p[4])) for p in st.wars.pacts if p[1] in at and p[2] in at])
         # 宗教
         R = st.faith
         n = np.bincount(R.f, minlength=R.count)
@@ -617,7 +640,7 @@ class Chronicle:
         tongues = [dict(name=x.name, family=int(f), kind=x.kind, seat=x.seat, up=ti.get(int(self.tree.par[t]), -1), age=round(float(self.tree.age[t])), speakers=round(float(self.speak[t])),
                         words=" ".join(f"{c}={kana_of(x, c)}" for c in "山川海水日人" if c in x.words)) for t, x, f in ((t, self.tongues[t], f) for t, f in zip(ids, fam))]
         meta = dict(start=st.start, end=self.end, tongues=tongues, families=[(self.family.get(r) or self.tongues[max(fams[r], key=lambda t: self.speak[t])].name[:-1]) + "語族" for r in fo],
-                    says=list(self.say.values()), people=nouns.PEOPLE if self.plain else "人", kinds=SAYS, forms=[SUFFIX[i] for i in range(len(FORMS))], titles=[TITLE[i] for i in range(len(FORMS))], queens=[QUEEN.get(i, TITLE[i]) for i in range(len(FORMS))],
+                    says=list(self.say.values()), seats=1, people=nouns.PEOPLE if self.plain else "人", kinds=SAYS, forms=[SUFFIX[i] for i in range(len(FORMS))], titles=[TITLE[i] for i in range(len(FORMS))], queens=[QUEEN.get(i, TITLE[i]) for i in range(len(FORMS))],
                     roles=ROLE, leaves=OUT, modes=MODE, battles=TYPE, skies=SKY, lands=LAND, goods=RES, stance=STANCE, goals=CB, pacts=PACT, creeds=CREED, hows=HOW, exits=EXIT, strings=len(S.all))
         A["text"] = np.frombuffer("\n".join(S.all).encode("utf8"), np.uint8)
         return meta, A

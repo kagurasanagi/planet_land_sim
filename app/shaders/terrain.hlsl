@@ -157,29 +157,30 @@ float3 seaBed(float3 wp, float3 flatN, float3 V, float3 d0, float depth, float m
 }
 
 // ---- 生きた地表の色 ----
-float npp(float T, float P) { return min(3000 / (1 + exp(1.315 - 0.119 * T)), 3000 * (1 - exp(-0.664 * P))); }
+// 雨の足り方。ケッペンの気候区分の乾燥限界 20(T+7) mm/年 を1とする。0.5より下は砂漠、1までは草原と低木、上は森（planet/life.py の wetness と同じ式）
+float wetness(float T, float P) { return P / (0.02 * max(T + 7, 3)); }
 // 植物が地面をおおう割合。低く湿った土地から、乾いた土地と高い土地へ少しずつ広がる（planet/life.py の green と同じ式）
 float greenOf(float T, float P, float z, float ago) {
     static const float WHEN[5] = {470, 430, 385, 365, 300};
     static const float3 HOW[5] = {{0, 1.2, 150}, {0.25, 0.8, 400}, {0.60, 0.45, 1000}, {0.80, 0.25, 1700}, {1, -0.5, 4500}};   // おおう割合の上限、雨の下限、高さの目安
     float3 k = HOW[0];
     [unroll] for (int i = 0; i < 4; i++) k = lerp(k, HOW[i + 1], saturate((WHEN[i] - ago) / (WHEN[i] - WHEN[i + 1])));
-    return k.x * saturate(npp(T, P) / 1300) * saturate((P - k.y) / 0.5) * saturate(1.5 - z / k.z);
+    return k.x * saturate((wetness(T, P) - 0.15) / 0.75) * saturate((T + 17) / 7) * saturate((P - k.y) / 0.5) * saturate(1.5 - z / k.z);
 }
 float3 living(float h, float T, float P, float steep, float n1, float n2, float ago, out float snow) {
     P *= 1 + 0.28 * n1; T += 1.2 * n2;
-    float dry = saturate(1 - P / 0.9);
+    float W = wetness(T, P), dry = 1 - smoothstep(0.3, 1.1, W);
     float3 sand = lerp(lin(214, 178, 124), lin(196, 128, 82), saturate(0.45 + n1 * 0.7 + n2 * 0.4));               // 砂と、鉄をふくむ赤い土
     float3 c = lerp(lin(104, 88, 76), sand, dry);
     c = lerp(c, lin(128, 112, 102), saturate((h - 1800) / 2500) * 0.8);
-    float g = greenOf(T, P, h, ago), lush = saturate(npp(T, P) / 2000);
-    float3 leaf = lerp(lin(150, 146, 78), lerp(lin(52, 92, 40), lin(18, 58, 26), saturate(lush * 1.5 - 0.5)), saturate(lush * 1.4));
+    float g = greenOf(T, P, h, ago);
+    float3 leaf = lerp(lin(150, 146, 82), lerp(lin(70, 102, 46), lin(18, 58, 26), saturate((W - 1.5) / 1.8)), saturate((W - 0.45) / 1.3));     // 枯れ草の色から、森の濃い緑へ
     leaf = lerp(leaf, lin(44, 70, 48), saturate((8 - T) / 8) * 0.8);                                   // 針葉樹の暗い緑
+    leaf = lerp(leaf, lin(112, 110, 74), saturate((-3 - T) / 6));                                       // ツンドラの、こけと草
     c = lerp(c, leaf, saturate(g * 1.2 * (1 + 0.35 * n1)));
-    c = lerp(c, lin(134, 126, 98), saturate((2 - T) / 8) * 0.65);
-    c = lerp(c, lerp(lin(112, 98, 88), lin(150, 122, 98), dry), saturate((steep - 0.10) * 6) * (1 - 0.55 * g));  // 急な斜面は岩
-    snow = saturate((-3.5 - T) / 3.5 - max(steep - 0.16, 0) * 3.5);
-    return lerp(c, float3(0.86, 0.90, 0.95), snow);
+    c = lerp(c, lerp(lin(112, 98, 88), lin(150, 122, 98), dry), saturate((steep - 0.10) * 6) * (1 - 0.75 * g));  // 急な斜面は岩
+    snow = saturate((lerp(-9, -3.5, saturate((h - 1000) / 2500)) - T) / 3.5 - max(steep - 0.16, 0) * 3.5);
+    return lerp(c, float3(0.86, 0.90, 0.95), snow);                                                    // 低い土地は夏に雪がとけるので、高山より寒くないと白くしない
 }
 
 // 人の住む土地は、森や草原の一部が畑と町になる（表示用。広さは人口の密度から決める）
@@ -207,6 +208,9 @@ float4 nationTint(float3 d) {
     uint4 o = Own[Nation.Load(cubeTexel(d, P2.z))];
     return lerp(o.x >> 16 ? float4(unpack(o.z), 1) : 0, o.x & 0xffff ? float4(unpack(o.y), 1) : 0, (o.y >> 24) / 255.0);
 }
+// 前線: 強さ、側、戦争の番号（render.cpp の front）
+uint frontAt(float3 d) { return Own[Nation.Load(cubeTexel(d, P2.z))].z >> 24; }
+bool against(uint a, uint b) { return b && ((a ^ b) & 63) == 32; }      // 同じ戦争の、敵の側
 // 実際の地表に重ねる色。境に近いほど濃くする
 float3 nationColor(float3 ground, float3 d, float3 e, float3 n, float foot, uint me) {
     float4 t = nationTint(d);
@@ -265,6 +269,20 @@ float3 scars(float3 d, float foot, float dry, inout float3 col, inout float3 emi
     return tilt;
 }
 
+// 湖の水面。mz: 湖の印（画素の大きさに合わせて読んだ値）。川の線も、これで湖の上を消す
+float lakeAt(float3 d, float3 E, float3 N, float foot, float mz) {
+    float lake = smoothstep(0.4, 0.6, mz), cell = PI / 2 / P2.z;
+    [branch] if (foot < cell * 0.7 && (mz > 0.01 || M.SampleLevel(Lin, d, 2).z > 0.01)) {      // 近くでは、格子の角をならし、岸に細かい出入りを付ける
+        float3 w = d + E * (fbm(d * (0.45 / cell), 3) * cell * 0.9) + N * (fbm(d * (0.45 / cell) + 5, 3) * cell * 0.9);
+        float s = 0;
+        [unroll] for (int k = 0; k < 8; k++) { float2 o; sincos(k * TAU / 8 + 0.2, o.x, o.y); s += M.SampleLevel(Lin, normalize(w + (E * o.x + N * o.y) * cell * 0.6), 0).z; }
+        s = (s + 2 * M.SampleLevel(Lin, normalize(w), 0).z) / 10;
+        float e = max(foot / cell * 0.5, 0.015);
+        lake = lerp(smoothstep(0.43 - e, 0.43 + e, s), lake, smoothstep(0.4, 0.7, foot / cell));
+    }
+    return lake;
+}
+
 float4 ps(VO i, bool front : SV_IsFrontFace) : SV_Target {
     float3 d = normalize(i.dir), E, N;
     tangents(d, E, N);
@@ -315,16 +333,7 @@ float4 ps(VO i, bool front : SV_IsFrontFace) : SV_Target {
     // 海・湖・氷
     float ice = 0, lake = 0, wet = 0;
     if (world) {
-        ice = smoothstep(0.35, 0.65, m.y); lake = smoothstep(0.4, 0.6, m.z) * (1 - sea); wet = m.w;
-        float cell = PI / 2 / P2.z;
-        [branch] if (foot < cell * 0.7 && m.z > 0.01 || foot < cell * 0.7 && M.SampleLevel(Lin, d, 2).z > 0.01) {      // 近くでは、格子の角をならし、岸に細かい出入りを付ける
-            float3 w = d + E * (fbm(d * (0.45 / cell), 3) * cell * 0.9) + N * (fbm(d * (0.45 / cell) + 5, 3) * cell * 0.9);
-            float s = 0;
-            [unroll] for (int k = 0; k < 8; k++) { float2 o; sincos(k * TAU / 8 + 0.2, o.x, o.y); s += M.SampleLevel(Lin, normalize(w + (E * o.x + N * o.y) * cell * 0.6), 0).z; }
-            s = (s + 2 * M.SampleLevel(Lin, normalize(w), 0).z) / 10;
-            float e = max(foot / cell * 0.5, 0.015);
-            lake = lerp(smoothstep(0.43 - e, 0.43 + e, s), lake, smoothstep(0.4, 0.7, foot / cell)) * (1 - sea);
-        }
+        ice = smoothstep(0.35, 0.65, m.y); lake = lakeAt(d, E, N, foot, m.z) * (1 - sea); wet = m.w;
     }
     if (FLAG(F_DRAIN) || CHAPTER == 5 && P9.x < 0.62) lake = 0;
     float T = cl.x - 6.0 * max(h, 0) / 1000, P = cl.y;
@@ -449,6 +458,19 @@ float4 ps(VO i, bool front : SV_IsFrontFace) : SV_Target {
             col = lerp(col, pick ? lin(255, 246, 214) : layer == L_LANG ? col * 0.45 : lin(46, 26, 34), saturate(b * (pick ? 3.2 : 2.2)) * (1 - seaK) * (layer == L_LANG ? 0.7 : pick ? 0.95 : 0.85));
         }
     }
+    // 前線。攻めた側の土地には赤、守った側の土地には青の帯を、境にそって引く。軍の近くでは太い
+    uint fr = CHAPTER == 3 ? frontAt(d) : 0;
+    [branch] if (fr) {
+        bool hot = fr >> 6 > 1;
+        float w = clamp(px * (hot ? 7.5 : 3.5), 0.5 * PI / 2 / P2.z, hot ? 0.011 : 0.006), s0 = 0, s1 = 0;
+        [unroll] for (int i = 0; i < 12; i++) {
+            float2 o; sincos(i * TAU / 12 + 0.13, o.x, o.y); float3 v = E * o.x + N * o.y;
+            s0 += against(fr, frontAt(normalize(d + v * w * 0.35))); s1 += against(fr, frontAt(normalize(d + v * w)));
+        }
+        float3 c = fr & 32 ? lin(48, 132, 255) : lin(255, 62, 44);
+        col = lerp(col, c, smoothstep(0, 0.22, s1 / 12) * (1 - seaK) * (hot ? 0.96 : 0.75));
+        col = lerp(col, lin(20, 12, 16), smoothstep(0.12, 0.42, s0 / 12) * (1 - seaK) * 0.9);
+    }
     if (FLAG(F_PLATE_LINE) || layer == L_PLATE) {
         uint ch = world ? 3 : 0, me = id[ch];
         float b = differs(d, E, N, max(px * 1.4, 0.3 * PI / 2 / P2.z), ch, me, false);
@@ -510,12 +532,13 @@ RO rvs(RI i) {
     float3 wp = d * (1 + h);
     float dist;
     if (FLATMAP) {
-        float lon = atan2(d.y, d.x) + i.c.x;
+        float3 c = i.a.xyz + i.b.xyz; float mid = atan2(c.y, c.x), lon = atan2(d.y, d.x) - mid;
+        lon += mid - 2 * PI * round(lon / (2 * PI)) + i.c.x;                   // 経度180度をまたぐ線分が、地図の反対側へつながらないようにする
         wp = float3(lon, asin(clamp(d.z, -1, 1)), h);
     }
     dist = length(Eye.xyz - wp);
-    float q = i.a.w, km = q < 0 ? 0.5 : 0.9 * pow(q / 500, 0.42);                     // q が負なら街道（-2 街道、-1 荒れた道）
-    float px = P2.w * dist, w = max(km / 6371, px * (q < 0 ? 1.15 : 0.55));
+    float q = i.a.w, km = q < 0 ? float4(0.4, 0.4, 0.8, 1.3)[uint(-q) - 1] : 0.9 * pow(abs(q) / 500, 0.42);      // q が負なら街道（-1 荒れた道、-2 支道、-3 街道、-4 幹線）
+    float px = P2.w * dist, w = max(km / 6371, px * (q < 0 ? float4(0.8, 0.8, 1.35, 2.3)[uint(-q) - 1] : 0.55));
     o.k = float4(s, saturate(km / 6371 / px * 1.6) * 0.75 + 0.25 * saturate(q / 3000), min(q, 0), dist);
     if (FLATMAP) {
         float3 E, N; tangents(d, E, N);
@@ -531,11 +554,14 @@ float4 rps(RO i) : SV_Target {
     float3 d = normalize(i.dir);
     float sunUp = FLATMAP ? 0.8 : dot(d, Sun.xyz), day = FLATMAP ? 1 : 0.06 + smoothstep(-0.12, 0.3, sunUp);
     float ice = M.SampleLevel(Lin, d, 0).y;
+    float3 E, N; tangents(d, E, N);
+    float foot = P2.w * i.k.w, cell = PI / 2 / P2.z, lake = lakeAt(d, E, N, foot, M.SampleLevel(Lin, d, max(log2(foot / cell), 0)).z);
     if (i.k.z < 0) {                                                          // 街道: 明るい線に、暗いふち。荒れた道は薄い
+        uint r_ = uint(-i.k.z + 0.5) - 1;
         float near_ = smoothstep(2.6, 0.5, i.k.w), edge = smoothstep(0.35, 0.65, abs(i.k.x));
         float3 r = lerp(lin(255, 236, 190), lin(58, 36, 18), edge) * max(day, 0.35);
-        return float4(r, (i.k.z < -1.5 ? lerp(0.5, 0.95, near_) : lerp(0.10, 0.40, near_)) * smoothstep(1.0, 0.8, abs(i.k.x)));
+        return float4(r, lerp(float4(0.10, 0.40, 0.60, 0.85)[r_], float4(0.40, 0.90, 0.95, 1.0)[r_], near_) * smoothstep(1.0, 0.8, abs(i.k.x)) * (1 - lake));
     }
     float3 c = (LAYER == L_LIVING ? lin(40, 92, 116) : lin(70, 126, 176)) * day * 1.5;
-    return float4(c, i.k.y * smoothstep(1.0, 0.55, abs(i.k.x)) * (1 - smoothstep(0.3, 0.6, ice)));
+    return float4(c, i.k.y * smoothstep(1.0, 0.55, abs(i.k.x)) * (1 - smoothstep(0.3, 0.6, ice)) * (1 - lake));
 }

@@ -18,6 +18,7 @@ PLACE = "日本の地名"                                                       
 PEOPLE = "民族"                                                               # 民族の名の後ろに付ける語（ふつうの方式では「人」）
 TOWN = {"港": "港:みなと 浜:はま 浦:うら 岬:みさき 津:つ", "川": "橋:ばし 川原:がわら 瀬:せ 渡し:わたし", "山": "峠:とうげ 坂:ざか 谷:だに 山:やま", "野": "原:はら 野:の 台:だい ヶ丘:がおか"}
 ANY = "町:まち 村:むら 城:じょう 市場:いちば 本町:ほんまち 宿:じゅく".split()
+GROWN = ("", "京:きょう", "城:じょう", "府:ふ")                                   # 都になった町は、「村」「町」などの代わりにこれを付ける（前のものほど優先）
 SIDE = "北:きた 南:みなみ 東:ひがし 西:にし 上:かみ 下:しも 大:おお 小:こ".split()
 LOOK = "赤い:あかい 青い:あおい 白い:しろい 黒い:くろい 黄色い:きいろい 丸い:まるい 踊る:おどる 歌う:うたう 笑う:わらう 眠れる:ねむれる 空飛ぶ:そらとぶ 光る:ひかる 幻の:まぼろしの 伝説の:でんせつの 七色の:なないろの".split()
 REALM = "原:はら 野:の 台:だい ヶ丘:がおか 島:じま 山:やま 川:がわ 谷:だに 浜:はま 里:さと 森:もり 沢:さわ".split()                     # 国の名にする語が足りないとき
@@ -122,6 +123,7 @@ class NounNamer(Namer):
     def __init__(self, *a):
         super().__init__(*a)
         self.yomi = {}                                                        # 人名に使った語の読み
+        self.stem = {}                                                        # 「村」「町」などの付いた町の名 → 付ける前の名
 
     def noun(self, t, g, near=0.6):
         w, y = pick(g, t.near if g.random() < near else t.wide)
@@ -142,10 +144,21 @@ class NounNamer(Namer):
             n = self.noun(t, g)
             r = g.random()
             if r > (0.7 if t.family == PLACE else 0.2):                       # 日本の地名は、そのまま町の名にすることが多い
-                n = put(n, "", pick(g, TOWN[kind].split() if g.random() < 0.55 else ANY))
+                w, b = n, pick(g, TOWN[kind].split() if g.random() < 0.55 else ANY)
+                n = put(w, "", b)
+                if b in ANY and b != "城:じょう":
+                    self.stem[n.text] = w
             if n.text not in used and n.text not in AVOID:
                 return n
         return other(g, n, used)
+
+    def grown(self, n, used=()):
+        """町の名 n から「村」「町」などを取った名。都になった町と、人の多い町に使う。"""
+        w = self.stem.get(n.text)
+        if w is None:
+            return n
+        x = next((x for x in (put(w, "", b) for b in GROWN) if x.text not in used and x.text not in AVOID), w)      # どれも使われていれば、同じ名の町ができてもよい
+        return x._replace(lang=n.lang)
 
     def feature(self, t, g, head, used=()):
         for _ in range(20):

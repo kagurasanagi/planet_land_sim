@@ -63,6 +63,14 @@ class Moist:
     sub_hi: wp.float32
     oro: wp.float32       # 斜面で雨になる割合
     evap: wp.float32
+    storm: wp.float32     # 低気圧が発達する気温の傾き K/1000km
+    turn: wp.float32      # 極へ向かう風で空気が上がる目安 m/s
+    wet: wp.float32       # 陸の蒸発の割合
+    life: wp.float32      # 水蒸気が雨になるまでの最短の日数
+    side: wp.float32      # 低気圧の発達で、東西の気温の傾きが南北に比べて効く割合
+    gust: wp.float32      # 低気圧の風が海の蒸発を増やす分 m/s
+    bake: wp.float32      # 乾ききった土の上で、夏の空気が暖まる分 K
+    dry: wp.float32       # 低気圧の雨のうち、平均の風の下降に消されない割合
 
 
 def moist_params(**kw) -> Moist:
@@ -72,8 +80,10 @@ def moist_params(**kw) -> Moist:
     return m
 
 
-MOIST = dict(kd=3.6e6, eddy=0.75, jet=4.2, low=0.90, rate=9.0, crit=0.42, front=0.125, sub=2.7e-6, sub_lo=0.15, sub_hi=1.25,
-             oro=0.02, evap=0.90)
+MOIST = dict(kd=2.9e6, eddy=0.47, jet=1.15, low=1.3, rate=14.5, crit=0.20, front=0.50, sub=1.0e-6, sub_lo=0.56, sub_hi=3.0,
+             oro=0.06, evap=0.63, storm=9.8, turn=4.7, wet=0.40, life=3.0, side=2.0, gust=9.0, bake=6.3, dry=0.68)
+# 気圧の形: 熱帯収束帯の深さ hPa と幅 度、陸と海の気温差が気圧に変わる割合 hPa/K、収束帯が暖かい所へ寄る割合、暖かさを選ぶ幅 K、亜熱帯高圧帯の強さ hPa
+WIND = dict(trough=9.0, width=22.0, heat=2.15, seek=0.72, warm=0.40, high=6.85)
 
 
 @wp.func
@@ -165,8 +175,21 @@ def k_steer(pos: wp.array(dtype=wp.vec3), nb: wp.array2d(dtype=wp.int32), u: wp.
 
 
 @wp.kernel
+def k_storm(pos: wp.array(dtype=wp.vec3), nb: wp.array2d(dtype=wp.int32), t: wp.array(dtype=wp.float32), mp: Moist, st: wp.array(dtype=wp.float32)):
+    """温帯低気圧の強さ。極へ向かって冷える傾きと自転の効き（緯度）に比例して発達する（Eady の成長率の形）。
+
+    西が冷たく東が暖かい所（冬の大陸の東岸）では強まり、その逆（西岸）では弱まる。"""
+    c = wp.tid()
+    x = pos[c]
+    pole = wp.normalize(wp.vec3(0.0, 0.0, 1.0) - x * x[2] + wp.vec3(1.0e-9, 0.0, 0.0)) * wp.sign(x[2])
+    west = wp.normalize(wp.cross(x, wp.vec3(0.0, 0.0, 1.0)) + wp.vec3(1.0e-9, 0.0, 0.0))
+    g = wp.max(-wp.dot(grad(c, t, pos, nb), pole + west * mp.side), 0.0) / (R_M * 1.0e-6)     # K/1000km
+    st[c] = wp.min(g / mp.storm, 2.0) * wp.min(wp.abs(pos[c][2]) / 0.6, 1.0)
+
+
+@wp.kernel
 def k_edge(pos: wp.array(dtype=wp.vec3), nb: wp.array2d(dtype=wp.int32), wid: wp.array2d(dtype=wp.float32),
-           area: wp.array(dtype=wp.float32), um: wp.array(dtype=wp.vec3), z: wp.array(dtype=wp.float32),
+           area: wp.array(dtype=wp.float32), um: wp.array(dtype=wp.vec3), z: wp.array(dtype=wp.float32), st: wp.array(dtype=wp.float32),
            mp: Moist, inflow: wp.array2d(dtype=wp.float32), dif: wp.array2d(dtype=wp.float32),
            out: wp.array(dtype=wp.float32), div: wp.array(dtype=wp.float32), lift: wp.array(dtype=wp.float32)):
     """マスの境を通る風の量（1/秒）。lift は斜面を上がる速さ m/s。"""
@@ -174,8 +197,7 @@ def k_edge(pos: wp.array(dtype=wp.vec3), nb: wp.array2d(dtype=wp.int32), wid: wp
     x = pos[c]
     o = 0.0
     dv = 0.0
-    la = wp.abs(wp.asin(wp.clamp(x[2], -1.0, 1.0)))
-    eddy = mp.kd * (1.0 + mp.eddy * wp.exp(-((la - 0.70) / 0.28) * ((la - 0.70) / 0.28)))
+    eddy = mp.kd * (1.0 + mp.eddy * st[c])
     for k in range(6):
         q = nb[c, k]
         inflow[c, k] = 0.0
@@ -219,7 +241,7 @@ def k_moist(nb: wp.array2d(dtype=wp.int32), inflow: wp.array2d(dtype=wp.float32)
             mp: Moist, dt: wp.float32,
             w0: wp.array(dtype=wp.float32), w1: wp.array(dtype=wp.float32),
             soil: wp.array(dtype=wp.float32), pr: wp.array(dtype=wp.float32), acc: wp.float32,
-            pos: wp.array(dtype=wp.vec3)):
+            pos: wp.array(dtype=wp.vec3), st: wp.array(dtype=wp.float32)):
     """水蒸気の柱 W（mm）。P, E は mm/秒。"""
     c = wp.tid()
     w = w0[c]
@@ -227,18 +249,23 @@ def k_moist(nb: wp.array2d(dtype=wp.int32), inflow: wp.array2d(dtype=wp.float32)
     ws = q * 1.2 * 2300.0
     u = wp.length(us[c])
     rr = wp.min(w / ws, 1.1)
-    e = mp.evap * 1.2 * 1.25e-3 * (u + 2.6) * q * (0.36 - 0.24 * rr)     # 地表近くの湿度は、柱が乾いていても65%ほどある
+    e = mp.evap * 1.2 * 1.25e-3 * (u + 2.6 + mp.gust * st[c]) * q * (0.36 - 0.24 * rr)     # 地表近くの湿度は、柱が乾いていても65%ほどある
     e = wp.min(e, 6.5 / 86400.0)                               # 蒸発に使える熱の上限
     if ocean[c] == 0:
-        e = e * wp.clamp(soil[c], 0.0, 1.0) * 0.8
+        e = e * wp.clamp(soil[c], 0.0, 1.0) * mp.wet
     elif ts[c] < -2.0:
         e = e * 0.25                                         # 海氷
-    r = wp.min(w / ws, 1.15)
-    sub = wp.clamp(1.0 - div[c] / mp.sub, mp.sub_lo, mp.sub_hi)           # 下降する空気では雨が減る
-    storm = (wp.abs(wp.asin(wp.clamp(pos[c][2], -1.0, 1.0))) - 0.90) / 0.36         # 温帯低気圧の通り道
-    p = (wp.exp(mp.rate * (r - mp.crit)) - wp.exp(-mp.rate * mp.crit) + mp.front * w * r * wp.exp(-storm * storm)) / 86400.0 * sub
+    if ocean[c] == 0:                                          # 乾いた土は蒸発で冷えないので、空気が暖まって雨になりにくくなる
+        ws = qsat(ts[c] + mp.bake * (1.0 - soil[c]) * wp.clamp(ts[c] / 20.0, 0.0, 1.0)) * 1.2 * 2300.0
+    r = wp.min(w / ws, 1.5)
+    # 下降する空気では雨が減る。極へ向かう風（亜熱帯高気圧の西側）は暖かい空気を運んで上昇し、赤道へ向かう風（東側）は下降する
+    x = pos[c]
+    s = x[2]
+    up = wp.dot(us[c], wp.vec3(0.0, 0.0, 1.0) - x * s) / wp.max(wp.sqrt(1.0 - s * s), 0.05) * wp.clamp(s / 0.35, -1.0, 1.0)
+    sub = wp.clamp(1.0 - div[c] / mp.sub + up / mp.turn, mp.sub_lo, mp.sub_hi)
+    p = ((wp.exp(mp.rate * (r - mp.crit)) - wp.exp(-mp.rate * mp.crit)) * sub + mp.front * w * r * st[c] * (mp.dry + (1.0 - mp.dry) * sub)) / 86400.0
     p += wp.min(mp.oro * 1.2 * q * lift[c] * r * r, 8.0 / 86400.0)
-    p = wp.min(p, w / (0.6 * 86400.0))
+    p = wp.min(p, w / (mp.life * 86400.0))
     f = e - p - out[c] * w
     for k in range(6):
         n = nb[c, k]
@@ -292,25 +319,26 @@ class Climate:
         x = m.pos_np[:, 2]
         trop = np.abs(x) < 0.56
         tm = np.array([t_sl[trop & (k == i)].max() for i in range(nl)])
-        w = np.where(trop, np.exp((t_sl - tm[k]) / 0.9), 0) * m.area_np
+        w = np.where(trop, np.exp((t_sl - tm[k]) / WIND["warm"]), 0) * m.area_np
         loc = np.bincount(k, w * x, nl) / np.bincount(k, w, nl)
         g = np.exp(-0.5 * (np.arange(-14, 15) / 3.5) ** 2)
         loc = np.convolve(np.pad(loc, 14, mode="wrap"), g / g.sum(), "valid")
         fx = (m.lon + np.pi) / (2 * np.pi) * nl - 0.5
         loc_c = np.interp(fx, np.arange(-1, nl + 1), np.r_[loc[-1], loc, loc[0]])
         itcz = float(np.arcsin(loc.mean())) * 0.8
-        itc = np.arcsin(np.clip(0.10 * loc.mean() + 0.85 * loc_c, -1, 1))
+        itc = np.arcsin(np.clip((0.95 - WIND["seek"]) * loc.mean() + WIND["seek"] * loc_c, -1, 1))
         la = np.rad2deg(m.lat) - 0.45 * np.rad2deg(itcz)
         eq = np.rad2deg(m.lat - itc)
-        pz = CubicSpline([0, 14, 31, 46, 62, 76, 90], [2.0, 4.0, 8.0, 1.0, -8.0, -4.0, 0.0],
+        W = WIND
+        pz = CubicSpline([0, 14, 31, 46, 62, 76, 90], [2.0, 4.0, W["high"], 1.0, -8.0, -4.0, 0.0],
                          bc_type=((1, 0.0), (1, 0.0)))(np.minimum(np.abs(la), 90))
-        pz -= 4.5 * np.exp(-(eq / 13.0) ** 2)
+        pz -= W["trough"] * np.exp(-(eq / W["width"]) ** 2)
         a, b = m.array(t_sl), m.zeros()
         for _ in range(int(14 * (120 / m.dx_km) ** 2)):
             self._run(k_smooth, [m.nb, self.sw, a, b])
             a, b = b, a
         dt = a.numpy() - zon
-        pt = -1.0 * dt
+        pt = -W["heat"] * dt
         p, b = m.array((pz + pt).astype(np.float32)), m.zeros()
         for _ in range(6):
             self._run(k_smooth, [m.nb, self.sw, p, b])
@@ -322,6 +350,19 @@ class Climate:
         u = self.m.zeros(wp.vec3)
         self._run(k_wind, [self.m.pos, self.m.nb, p, ocean, u])
         return u, itcz, p
+
+    def storms(self, t_sl, mp):
+        """温帯低気圧の強さ（約1でふつうの通り道）。"""
+        m = self.m
+        a, b, st = m.array(np.asarray(t_sl, np.float32)), m.zeros(), m.zeros()
+        for k in range(2):
+            for _ in range(int(14 * (120 / m.dx_km) ** 2)):
+                self._run(k_smooth, [m.nb, self.sw, a, b])
+                a, b = b, a
+            if k == 0:
+                self._run(k_storm, [m.pos, m.nb, a, mp, st])
+                a = st
+        return a
 
     # ---- 海流 -----------------------------------------------------------
     def ocean_currents(self, u: np.ndarray, ocean: np.ndarray):
@@ -460,19 +501,20 @@ class Climate:
                 soil.assign(init[1][k])
             u, itcz, p, ts = cache[k]
             self._run(k_steer, [m.pos, m.nb, u, mp, itcz, um])
-            self._run(k_edge, [m.pos, m.nb, m.wid, m.area, um, z_g, mp, inflow, dif, out, div, lift])
+            st = self.storms(T_sl[k], mp)
+            self._run(k_edge, [m.pos, m.nb, m.wid, m.area, um, z_g, st, mp, inflow, dif, out, div, lift])
             tmp = m.zeros()
             for _ in range(4):
                 self._run(k_smooth, [m.nb, self.sw, div, tmp])
                 div, tmp = tmp, div
             rate = float((out.numpy() + dif.numpy().sum(1)).max())
-            dt = min(0.8 / (rate + 1.0 / (0.6 * 86400)), 7200.0)
+            dt = min(0.8 / (rate + 1.0 / (mp.life * 86400)), 7200.0)
             n0, n1 = int((spin if rnd == 0 and warmup else days) * 86400 / dt), int(avg * 86400 / dt)
             n0, n1 = n0 // 20 + 1, n1 // 20 + 1
             with wp.ScopedCapture(device=DEV) as cap:
                 for a, b in ((w0, w1), (w1, w0)) * 10:
                     self._run(k_moist, [m.nb, inflow, dif, out, div, lift, ts, u, oc, mp, dt, a, b, soil, pr,
-                                        1.0 / (20 * n1), m.pos])
+                                        1.0 / (20 * n1), m.pos, st])
             for i in range(n0 + n1):
                 if i == n0:
                     pr.zero_()
@@ -487,13 +529,20 @@ class Climate:
 
 
 def coarse_annual(clim: Climate, z, ocean, warm=3.0):
-    """地質時代用の簡易版。気温は緯度だけで決め、降水は年平均の風で1回だけ解く。"""
+    """地質時代用の簡易版。気温は緯度と、海からの遠さだけで決め、降水は夏と冬の2回だけ解く。"""
     m = clim.m
-    t = (28.0 - 46.0 * np.sin(m.lat) ** 2 + warm * (0.4 + np.sin(m.lat) ** 2)).astype(np.float32)
-    ts = t - 6.0 * np.maximum(z, 0) / 1000
-    r = clim.moisture(t[None], ts[None].astype(np.float32), m.array(np.maximum(z, 0).astype(np.float32)),
+    x = np.sin(m.lat)
+    a, b = m.array((~ocean).astype(np.float32)), m.zeros()
+    for _ in range(int(40 * (111 / m.dx_km) ** 2)):              # まわりの約700kmに占める陸の割合
+        clim._run(k_smooth, [m.nb, clim.sw, a, b])
+        a, b = b, a
+    t = 28.0 - 46.0 * x ** 2 + warm * (0.4 + x ** 2)
+    swing = (4.0 + 11.0 * a.numpy()) * x                         # 夏と冬の振れ幅の半分。内陸ほど大きい
+    T = np.array([t + swing, t - swing], np.float32)
+    high = 6.0 * np.maximum(z, 0) / 1000
+    r = clim.moisture(T, (T - high).astype(np.float32), m.array(np.maximum(z, 0).astype(np.float32)),
                       m.array(ocean.astype(np.int32), wp.int32), days=0.0, spin=0.0)
-    return ts, r["P"][0] * 0.365, r["U"][0]                     # ℃, m/年, m/s
+    return (t - high).astype(np.float32), r["P"].mean(0) * 0.365, r["U"].mean(0)      # ℃, m/年, m/s
 
 
 def to_mesh(a: np.ndarray, f: int, f2: int):

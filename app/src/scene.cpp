@@ -175,7 +175,7 @@ void App::placeNotes(const Json& q, int w, int h, float k) {
         int layer = 0; for (auto& l : q["layers"].arr) if (l[0].f() <= mid || &l == &q["layers"].arr[0]) layer = (int)l[1].n();
         Shot s = shotAt(*this, base, q, mid, layer); View v;
         sel = (int)q["state"].n(0);
-        compose(s, v, w, h, true); Renderer::aim(v, w, h);
+        compose(s, v, w, h, true, k * 1.35f); Renderer::aim(v, w, h);
         ImDrawList d(ImGui::GetDrawListSharedData()); d._ResetForNewFrame(); d.PushTexture(ImGui::GetIO().Fonts->TexRef); d.PushClipRectFullScreen();
         const float was = nameInk; nameInk = 1; quiet = q["news"].n(0) <= 0;
         overlay(&d, s, v, w, h, k * 1.35f, true);
@@ -268,8 +268,8 @@ void App::drawScene(float t, int w, int h) {
         placeNotes(q, w, h, k);
         sel = (int)q["state"].n(0);
         cast.clear(); for (auto& u : q["focus"].arr) cast.push_back((int)u.n());
-        compose(s, v, w, h, true); R.draw(v, to);
-        if (two) { s.layer = now; View v2; compose(s, v2, w, h, true); R.draw(v2, *spare); over(*spare, mix); v = v2; }
+        compose(s, v, w, h, true, k * 1.35f); R.draw(v, to);
+        if (two) { s.layer = now; View v2; compose(s, v2, w, h, true, k * 1.35f); R.draw(v2, *spare); over(*spare, mix); v = v2; }
         ImDrawList d(ImGui::GetDrawListSharedData()); list(d);
         quiet = q["news"].n(0) <= 0;
         overlay(&d, s, v, w, h, k * 1.35f, true);

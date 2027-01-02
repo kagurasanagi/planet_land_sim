@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from .exact import dot3
+
 KIND = ["唯一の神をあがめる", "多くの神をまつる", "悟りを求める"]
 EXCL = np.array([0.9, 0.35, 0.15])                                         # ほかの教えを認めない度合い
 MAX = 60
@@ -90,10 +92,10 @@ class Faith:
             if len(s) < 2:
                 continue
             h = W.pos[self.home[k]]
-            d = np.arccos(np.clip(W.pos[W.cap[s]] @ h, -1, 1))
+            d = np.arccos(np.clip(dot3(W.pos[W.cap[s]], h), -1, 1))
             t = int(g.choice(s, p=(d + 0.05) / (d + 0.05).sum()))
             c = np.flatnonzero(self.f == k)
-            far = W.pos[c] @ W.pos[W.cap[t]] > W.pos[c] @ h + 0.01
+            far = dot3(W.pos[c], W.pos[W.cap[t]]) > dot3(W.pos[c], h) + 0.01
             p = c[far & (g.random(len(c)) < 0.9)]
             if len(p) < 25 or len(p) > 0.75 * len(c):
                 continue

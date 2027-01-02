@@ -149,6 +149,10 @@ class Namer:
             return self.make(t, mod, "", t.words[mod], "", True, "", "", ADJ.get(mod, gloss(mod)), g)
         return self.fit(make, used)
 
+    def grown(self, n, used=()):
+        """都になった町の名。この方式の名には「村」などが付かないので、変わらない。"""
+        return n
+
     # ---- 地形 ------------------------------------------------------------
     def feature(self, t, g, head, used=()):
         def make():

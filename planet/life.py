@@ -1,6 +1,6 @@
 """大地の歴史に重ねて見せる、生き物の歴史（大陸の動きには影響しない）。
 
-  生きた地表 : 雨と気温から植物の生産量を求め（Miami model、Lieth 1975）、その時代の植物が生えられる所だけを緑にする
+  生きた地表 : 気温に対して雨が足りるかを、ケッペンの気候区分の乾燥限界で測り、その時代の植物が生えられる所だけを緑にする
   多様さ     : 海の動物（化石に残る、貝やサンゴなどの属の数）。浅い海の広さで決まる上限へ向かって増え、大きな災害（peril.py）のたびに減る。
                陸の動物、植物、プランクトン、微生物は数えていない
 生き物の年代（植物の上陸など）は、地球の年代をそのまま借りている。計算で出したものではない。
@@ -20,9 +20,11 @@ SPREAD = ((PLANTS, 430.0, FORESTS, SEEDS, 300.0), (0.0, 0.25, 0.60, 0.80, 1.0), 
 BORROWED = "。時期は計算せず、地球の化石の年代を借りている"
 
 
-def npp(T, P):
-    """植物の生産量 g/m2/年（Miami model）。T: 年平均気温 ℃、P: 年降水量 m。"""
-    return np.minimum(3000 / (1 + np.exp(1.315 - 0.119 * T)), 3000 * (1 - np.exp(-0.664 * P)))
+def wetness(T, P):
+    """雨の足り方。T: 年平均気温 ℃、P: 年降水量 m。
+
+    ケッペンの気候区分の乾燥限界 20(T+7) mm/年（雨が一年を通して降るとき）を1とする。0.5より下は砂漠、1までは草原と低木、上は森。"""
+    return P / (0.02 * np.maximum(T + 7, 3))
 
 
 def green(T, P, z, ago):
@@ -30,7 +32,7 @@ def green(T, P, z, ago):
 
     低く湿った土地に生え始め、乾いた土地と高い土地へ、少しずつ広がる。app/shaders/terrain.hlsl の greenOf と同じ式。"""
     dens, dry, top = (np.interp(-ago, -np.array(SPREAD[0]), k) for k in SPREAD[1:])
-    return dens * np.clip(npp(T, P) / 1300.0, 0, 1) * np.clip((P - dry) / 0.5, 0, 1) * np.clip(1.5 - z / top, 0, 1)
+    return dens * np.clip((wetness(T, P) - 0.15) / 0.75, 0, 1) * np.clip((T + 17) / 7, 0, 1) * np.clip((P - dry) / 0.5, 0, 1) * np.clip(1.5 - z / top, 0, 1)
 
 
 def sea_ice(T):
@@ -42,14 +44,16 @@ def surface_color(z, T, P, ice, ago):
     """宇宙から見た色（0〜255）。z: 海面からの高さ m、T: その場所の年平均気温 ℃、P: 年降水量 m、ice: 氷床か。"""
     lerp = lambda a, b, k: a + (b - a) * k[..., None]
     c = lambda *v: np.array(v, np.float32)
-    dry = np.clip(1 - P / 0.9, 0, 1)
+    W = wetness(T, P)
+    dry = np.clip((1.1 - W) / 0.8, 0, 1)
     land = lerp(c(118, 104, 92), c(206, 172, 122), dry)       # ぬれた岩は暗く、乾いた砂は明るい
     land = lerp(land, c(132, 120, 112), np.clip((z - 1800) / 2500, 0, 1))
     g = green(T, P, z, ago)
-    leaf = lerp(c(142, 150, 78), c(34, 84, 42), np.clip(npp(T, P) / 2000.0, 0, 1))
+    leaf = lerp(c(150, 146, 82), c(34, 84, 42), np.clip((W - 0.45) / 1.8, 0, 1))
+    leaf = lerp(leaf, c(112, 110, 74), np.clip((-3 - T) / 6, 0, 1))                # ツンドラの、こけと草
     land = lerp(land, leaf, np.clip(g * 1.15, 0, 1))
-    land = lerp(land, c(140, 140, 118), np.clip((2 - T) / 8, 0, 1) * 0.6)          # ツンドラ
-    land = lerp(land, c(240, 244, 248), np.clip((-4 - T) / 5, 0, 1))               # 雪と氷
+    top = -9 + 5.5 * np.clip((z - 1000) / 2500, 0, 1)                              # 低い土地は夏に雪がとけるので、高山より寒くないと白くしない
+    land = lerp(land, c(240, 244, 248), np.clip((top - T) / 3.5, 0, 1))               # 雪と氷
     land[ice] = c(244, 248, 252)
     d = np.clip(-z / 5500.0, 0, 1) ** 0.6
     sea = lerp(lerp(c(72, 150, 170), c(12, 38, 88), d), c(226, 235, 243), sea_ice(T))

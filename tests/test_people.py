@@ -42,6 +42,7 @@ def history():
         W.step(y)
         if y % 50 == 0:
             W.check()
+    W.finish(W.start)
     W.close()
     return W
 
@@ -231,8 +232,8 @@ def test_forms_follow_size_and_lord(history):
     assert a.sum() > 5 and W.n[a].mean() < W.n[W.alive & np.isin(W.form, (KING, EMPIRE, UNITED))].mean()
     king = [(u, y) for u, y, f in W.forms_log if f == KING and W.states[u][0] == y and W.states[u][5] < TITLES[1]]
     assert len(king) < 0.2 * len(W.states)                                   # 小さな国が、はじめから王国を名のることは少ない
-    fief = [p for p in W.wars.pacts if p[0] == "封土"]
-    assert len(fief) >= n["封土"] and all(p[3] <= p[4] for p in fief) and set(p[0] for p in W.wars.pacts) <= set(PACT)
+    fief = [p for p in W.wars.pacts if PACT[p[0]] == "封土"]
+    assert len(fief) >= n["封土"] and all(p[3] <= p[4] for p in fief) and set(p[0] for p in W.wars.pacts) <= set(range(len(PACT)))
     ten = [u for u, *_ in ((r[0], r[12]) for r in W.rulers.reign if r[12] == 10)]
     assert len(ten) > 5 and all(W.states[u][2] >= 0 for u in ten)               # 封土の初代には、主君の国がある
     assert not [1 for u, y, f in W.forms_log if f == USA and y < W.start - 1200]
@@ -534,6 +535,21 @@ def test_same_name_at_the_same_time_uses_directions(history, monkeypatch):
     assert [C.compass(k, three)[0][:2] for k in three] == ["西:", "中央", "東:"]
 
 
+def test_capitals_are_not_called_villages(history, monkeypatch):
+    """町が国の都になると、名から「村」「町」などが取れる。それより前の名は変わらない。"""
+    from planet.chronicle import Chronicle
+    from planet.setting import HERE
+    monkeypatch.setattr(HERE, "naming", 1)
+    C = Chronicle(history, 1, lambda *a: None)
+    for u, v in C.caps.items():
+        for y, k in v:
+            assert C.town_at(k, y).text not in C.N.stem, (u, y, C.town_at(k, y).text)
+    was = [(h[0][1].text, h[1][1].text) for h in (C.town(k) for k in C.seat) if len(h) > 1 and h[1][2] == 4]
+    print("都になって変わった名", len(was), was[:8])
+    assert len(was) > 20 and all(a.startswith(b) or b[-1] in "京城府" for a, b in was)
+    assert sum(C.town(k)[-1][1].text in C.N.stem for k in range(history.K) if k not in C.seat) > 50
+
+
 def test_faiths_spread_and_are_recorded(history):
     """宗教の記録をたどると、最後の分布になる。国教と分派の番号にも食い違いがない。"""
     from planet.chronicle import Chronicle
@@ -619,6 +635,7 @@ def test_people_and_crops_cross_a_wide_sea():
 
 def test_no_second_emperor_nearby():
     """近くに見劣りしない皇帝がいる間は、王は帝を名のれない。いなければ名のれる。"""
+    from planet import acts
     from planet.forms import EMPIRE, KING
     from planet.nations import CROWN
     for rival in (True, False):
@@ -636,9 +653,9 @@ def test_no_second_emperor_nearby():
             W.n[s], W.n[e], W.leg[s], W.foreign[s], W.foreign[e] = CROWN, CROWN, .9, .5, 0
             W.agenda = [[] for _ in range(12)]
             W.govern(y)
-            for q, _, f in sum(W.agenda, []):                              # 決まったことを、その月に起こす
+            for q, _, *act in sum(W.agenda, []):                              # 決まったことを、その月に起こす
                 if q == s:
-                    f()
+                    acts.run(W, y, act)
             got |= W.form[s] == EMPIRE
         assert got != rival
 

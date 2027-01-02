@@ -125,10 +125,10 @@ bool Story::load(Planet& p) {
     if (a->count("pl_temp") && a->count("pl_rain") && a->count("pl_sea") && a->count("pl_res") && a->count("pl_reap") && (*a)["pl_temp"].n >= spot.size() * 12 && (*a)["pl_rain"].n >= spot.size() * 12 && std::min({(*a)["pl_sea"].n, (*a)["pl_res"].n, (*a)["pl_reap"].n}) >= spot.size()) {
         pl_temp = (*a)["pl_temp"].as<int16_t>(); pl_rain = small("pl_rain"); pl_sea = small("pl_sea"); pl_res = (*a)["pl_res"].as<uint8_t>(); pl_reap = (*a)["pl_reap"].as<uint8_t>();
     }
-    if (a->count("rd_at") && a->count("rd_edge") && a->count("rd_level") && a->count("rl_at") && a->count("rl_pos") && (*a)["rd_at"].n > 1 && (*a)["rl_at"].n > 1) {
-        rd_at = (*a)["rd_at"].as<uint32_t>(); rl_at = (*a)["rl_at"].as<uint32_t>(); rd_edge = small("rd_edge"); rd_level = (*a)["rd_level"].as<uint8_t>(); rl_pos = (*a)["rl_pos"].as<int16_t>();
+    if (a->count("rd_at") && a->count("rd_edge") && a->count("rd_level") && a->count("rl_at") && a->count("rl_pos") && a->count("re_a") && a->count("re_b") && (*a)["rd_at"].n > 1 && (*a)["rl_at"].n > 1) {
+        rd_at = (*a)["rd_at"].as<uint32_t>(); rl_at = (*a)["rl_at"].as<uint32_t>(); rd_edge = small("rd_edge"); re_a = small("re_a"); re_b = small("re_b"); rd_level = (*a)["rd_level"].as<uint8_t>(); rl_pos = (*a)["rl_pos"].as<int16_t>();
         roads = (int)(*a)["rl_at"].n - 1; roadYears = (int)(*a)["rd_at"].n - 1;
-        if (rd_at[roadYears] > std::min((*a)["rd_edge"].n, (*a)["rd_level"].n) || (size_t)rl_at[roads] * 3 > (*a)["rl_pos"].n) roads = roadYears = 0;
+        if (rd_at[roadYears] > std::min((*a)["rd_edge"].n, (*a)["rd_level"].n) || (size_t)rl_at[roads] * 3 > (*a)["rl_pos"].n || (size_t)roads > std::min((*a)["re_a"].n, (*a)["re_b"].n)) roads = roadYears = 0;
     }
     if (opt({O(ps_faith), O(ps_from), O(ps_to), O(ps_cell), O(ps_kind)})) seats = rows["ps_"];
 #undef O
@@ -137,6 +137,7 @@ bool Story::load(Planet& p) {
     auto words = [&](const char* k, std::vector<std::string>& o) { for (auto& x : js[k].arr) o.push_back(x.s()); };
     words("families", family); words("forms", forms); words("titles", titles); words("queens", queens); words("stance", stance); words("goals", goals); words("pacts", pacts); words("hows", hows); words("exits", exits); words("says", says); words("kinds", kinds); words("creeds", creeds);
     words("roles", roles); words("leaves", leaves); words("modes", modes); words("battles", battleKinds); words("skies", skies); words("lands", lands); words("goods", goods);
+    crowned = js["seats"].n() > 0;
     if (js["people"].type == Json::Str) people = js["people"].s();
     for (auto& x : js["tongues"].arr) tongue.push_back({x["name"].s(), x["words"].s(), x["seat"].s(), (int)x["family"].n(), (int)x["up"].n(-1), x["age"].f(), x["speakers"].n()});
     for (auto& r : js["world"].arr) { std::array<float, 6> v{}; for (int i = 0; i < 6; i++) v[i] = r[i].f(); world.push_back(v); }
@@ -145,16 +146,16 @@ bool Story::load(Planet& p) {
         {"統一", {"★", 0xff6ed8ff, 0}}, {"内乱終結", {"●", 0xffc8d2e0, 0}}, {"鎮圧", {"●", 0xff5e9cf0, 0}}, {"称帝", {"♛", 0xff6ed8ff, 0}}, {"政体", {"♜", 0xffe0d0a0, 0}}, {"共和制", {"♜", 0xffe8c890, 0}}, {"改名", {"✎", 0xffe0d0a0, 0}}, {"議会", {"♜", 0xffe8c890, 0}},
         {"即位", {"♔", 0xffc8d2e0, 1}}, {"幼君", {"♔", 0xffc8d2e0, 1}}, {"女王", {"♕", 0xffe6b8f0, 1}}, {"王朝交代", {"♛", 0xff5e9cf0, 1}}, {"断絶", {"♔", 0xff8f9bb0, 1}}, {"暗殺", {"♔", 0xff5e7ff0, 1}}, {"戦死", {"♔", 0xff5e7ff0, 1}}, {"継承法", {"♔", 0xffe0d0a0, 1}}, {"継承戦争", {"⚔", 0xff5e9cf0, 1}}, {"合同", {"♛", 0xffe6b8f0, 1}},
         {"宣戦", {"⚔", 0xff5e7ff0, 2}}, {"参戦", {"⚔", 0xff8f9bb0, 2}}, {"正当化", {"✎", 0xff5e9cf0, 2}}, {"断念", {"●", 0xff8f9bb0, 2}}, {"講和", {"⚐", 0xff9be08c, 2}}, {"白紙", {"⚐", 0xffc8d2e0, 2}}, {"首都陥落", {"✹", 0xff5e7ff0, 2}}, {"同盟", {"●", 0xff9be08c, 2}}, {"朝貢", {"●", 0xff6ed8ff, 2}}, {"属国", {"●", 0xff6ed8ff, 2}}, {"連合", {"⚔", 0xffe6b8f0, 2}},
-        {"会戦", {"⚔", 0xff6ed8ff, 2}}, {"引き分け", {"⚔", 0xffc8d2e0, 2}}, {"寝返り", {"↔", 0xff5e7ff0, 2}}, {"占領", {"✹", 0xff5e9cf0, 2}}, {"仲裁", {"⚐", 0xffe6b8f0, 5}},
+        {"会戦", {"⚔", 0xff6ed8ff, 2}}, {"引き分け", {"⚔", 0xffc8d2e0, 2}}, {"寝返り", {"↔", 0xff5e7ff0, 2}}, {"占領", {"✹", 0xff5e9cf0, 2}}, {"降伏", {"⚐", 0xff5e7ff0, 2}}, {"捕虜の帰国", {"⚐", 0xff9be08c, 2}}, {"捕虜の奴隷化", {"▼", 0xff5e7ff0, 2}}, {"仲裁", {"⚐", 0xffe6b8f0, 5}},
         {"封土", {"♜", 0xff6ed8ff, 0}}, {"街道", {"≡", 0xffe0d0a0, 0}}, {"連合王国", {"♛", 0xffe6b8f0, 0}}, {"連邦", {"★", 0xffe8c890, 0}}, {"加盟", {"●", 0xffe8c890, 0}}, {"脱退", {"✹", 0xff5e9cf0, 0}},
         {"教皇", {"◎", 0xffffffff, 5}}, {"寄進", {"◎", 0xff6ed8ff, 5}}, {"戴冠", {"♛", 0xffffffff, 5}}, {"不承認", {"♔", 0xff5e9cf0, 5}}, {"破門", {"✕", 0xff5e7ff0, 5}}, {"聖戦の呼びかけ", {"⚔", 0xffffffff, 5}}, {"対立教皇", {"◎", 0xff5e7ff0, 5}}, {"教皇の合一", {"◎", 0xff9be08c, 5}},
         {"大移動", {"➤", 0xfff0b464, 3}}, {"侵入", {"➤", 0xfff0b464, 3}}, {"民族分岐", {"↔", 0xfff0b464, 3}}, {"言語消滅", {"✕", 0xfff0b464, 3}}, {"宮廷語", {"✎", 0xfff0b464, 3}}, {"地名", {"✎", 0xfff0b464, 3}},
-        {"破綻", {"▼", 0xff5e9cf0, 4}}, {"飢饉", {"▼", 0xff5e9cf0, 4}}, {"疫病", {"☠", 0xff9be08c, 4}}, {"冷害", {"❄", 0xffffc18f, 4}}, {"技術", {"✦", 0xff6ed8ff, 4}}, {"磁気嵐", {"✺", 0xffa090ff, 4}}, {"客星", {"★", 0xffffe8c8, 4}},
+        {"破綻", {"▼", 0xff5e9cf0, 4}}, {"飢饉", {"▼", 0xff5e9cf0, 4}}, {"疫病", {"☠", 0xff9be08c, 4}}, {"冷害", {"❄", 0xffffc18f, 4}}, {"技術", {"✦", 0xff6ed8ff, 4}}, {"地震", {"✹", 0xff6ec0ff, 4}}, {"磁気嵐", {"✺", 0xffa090ff, 4}}, {"客星", {"★", 0xffffe8c8, 4}},
         {"開教", {"◎", 0xffe6b8f0, 5}}, {"国教", {"◎", 0xffc8d2e0, 5}}, {"分派", {"◎", 0xfff0b464, 5}}};
     for (auto& k : kinds) { auto i = look.find(k); style.push_back(i == look.end() ? Kind{"●", 0xffc8d2e0, 0} : i->second); }
     for (int i = 0; i < events; i++) if (ev_kind[i] < 0 || ev_kind[i] >= (int)std::min(kinds.size(), says.size())) events = i;
     level.assign(events, 0);                                              // 時代ごとに、大きいものから選ぶ（人口の多い時代に偏らないように）
-    static const char* quiet[] = {"離脱", "離反", "白紙", "参戦", "同盟", "朝貢", "属国", "宣戦", "正当化", "断念", "独立戦", "即位", "幼君", "鎮圧", "継承法", "内乱終結", "宮廷語", "議会", "断絶", "磁気嵐", "客星", "引き分け", "寝返り", "占領", "加盟", "封土", "不承認", "街道"};       // 左下の一覧にはのせない
+    static const char* quiet[] = {"離脱", "離反", "白紙", "参戦", "同盟", "朝貢", "属国", "宣戦", "正当化", "断念", "独立戦", "即位", "幼君", "鎮圧", "継承法", "内乱終結", "宮廷語", "議会", "断絶", "磁気嵐", "客星", "引き分け", "寝返り", "占領", "加盟", "封土", "不承認", "街道", "降伏", "捕虜の帰国", "捕虜の奴隷化"};       // 左下の一覧にはのせない
     std::vector<char> minor;
     for (auto& k : kinds) minor.push_back(std::any_of(std::begin(quiet), std::end(quiet), [&](const char* s) { return k == s; }));
     auto pick = [&](int span, int most, int each, uint8_t v) {
@@ -181,6 +182,33 @@ std::string Story::full(int u, int y) const {
     int k = nameRow(u, y), f = formAt(u, y);
     return k < 0 ? "" : std::string(text(nm_text[k])) + (f < (int)forms.size() ? forms[f] : "");
 }
+std::string Story::seatName(const std::string& kind, const std::string& town) {
+    static const std::map<std::string, std::string> word = {{"帝国", "帝都"}, {"王国", "王都"}, {"連合王国", "王都"}, {"公国", "公都"}, {"教国", "聖都"}, {"教皇領", "聖都"}};
+    const auto i = word.find(kind);
+    return town.empty() ? town : (i == word.end() ? "首都" : i->second) + town;
+}
+std::string Story::seat(int u, int y) const {
+    const int c = capitalAt(u, y), f = formAt(u, y); std::string t = c < 0 ? "" : town(c, y);
+    if (!crowned) for (const char* e : {"村", "町"}) if (const size_t n = strlen(e); t.size() >= 3 * n && !t.compare(t.size() - n, n, e)) { t.resize(t.size() - n); break; }      // 前の版のファイルは、都の名が「〇〇村」のこともある
+    return seatName(f < (int)forms.size() ? forms[f] : "", t);
+}
+// 負けた側の損害の割合と、勝った側との比で分ける
+const char* Story::battleGrade(int b, int side) const {
+    if (bt_win[b] < 0) return "引き分け";
+    const float la = bt_la[b] / std::fmax((float)bt_na[b], 1), lb = bt_lb[b] / std::fmax((float)bt_nb[b], 1), lost = bt_win[b] ? la : lb, paid = std::fmax(bt_win[b] ? lb : la, 0.001f);
+    const int g = lost >= 0.30f && lost >= 6 * paid ? 3 : lost >= 0.20f && lost >= 3 * paid ? 2 : bt_calm[b] || lost < 1.8f * paid ? 0 : 1;
+    static const char *W[] = {"辛勝", "勝利", "大勝", "圧勝"}, *L[] = {"惜敗", "敗北", "大敗", "壊滅"};
+    return (bt_win[b] == side ? W : L)[g];
+}
+const char* Story::warGrade(int w, int side) const {
+    const int s = wr_score[w], v = std::abs(s); if (v < 20) return "勝負なし";
+    const int win = s > 0 ? 1 : 2, t = months ? wr_to[w] * 12 + wr_tm[w] - wr_from[w] * 12 - wr_fm[w] : (wr_to[w] - wr_from[w]) * 12;
+    bool clean = v >= 100 && t <= 24;                                     // 圧勝は、勝った側が会戦に1度も負けず、2年以内に目的をはたしたとき
+    if (clean) for (int b : battlesIn(w)) if (bt_win[b] >= 0 && sideIn(w, bt_win[b] ? bt_b[b] : bt_a[b]) == 3 - win) clean = false;
+    const int g = clean ? 3 : v >= 70 ? 2 : v >= 40 ? 1 : 0;
+    static const char *W[] = {"辛勝", "勝利", "大勝", "圧勝"}, *L[] = {"惜敗", "敗北", "大敗", "完敗"};
+    return ((s > 0) == (side == 1) ? W : L)[g];
+}
 std::string Story::title(int r, int form) const {
     if (r < 0) return "";
     int f = form < 0 ? rg_form[r] : form;
@@ -199,6 +227,13 @@ std::string Story::say(int e) const {
     return o;
 }
 std::string Story::date(int t) const { int y = t >= 0 ? t / 12 : 0; return y >= start ? "現在" : months ? fmt("%d年前 %d月", start - y, t - y * 12 + 1) : ago(y); }
+int Story::sideIn(int war, int u) const {
+    if (war < 0 || war >= wars) return 0;
+    if (wr_a[war] == u) return 1;
+    if (wr_d[war] == u) return 2;
+    for (int i : hostsIn(war)) if (hs_state[i] == u) return hs_side[i];
+    return 0;
+}
 std::string Story::general(int g) const {
     if (g <= -2) { int r = -2 - g; return title(r) + " " + text(rg_name[r]); }
     return g >= 0 && g < men ? text(rt_name[g]) : "";

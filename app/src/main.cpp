@@ -191,7 +191,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
         a.layerOf[a.ch] = (int)num(L"layer", (float)a.layerOf[a.ch]);
         if (a.ch == CH_EARTH && opt.count(L"t")) a.pos[a.ch] = a.frameAt(num(L"t", 0)); else a.pos[a.ch] = num(L"pos", 0);
         Look& l = a.look;
-        l.exag = num(L"exag", l.exag); l.detail = num(L"detail", l.detail); l.contrast = num(L"contrast", l.contrast); l.clear = num(L"clear", l.clear); l.sea = num(L"sea", 0);
+        l.exag = num(L"exag", l.exag); l.exagNation = num(L"exag", l.exagNation); l.detail = num(L"detail", l.detail); l.contrast = num(L"contrast", l.contrast); l.clear = num(L"clear", l.clear); l.sea = num(L"sea", 0);
         l.air = num(L"air", l.air); l.thick = num(L"thick", l.thick); l.hour = num(L"hour", l.hour); l.season = num(L"season", 0); l.kelvin = num(L"kelvin", l.kelvin); l.starSize = num(L"starsize", l.starSize); l.exposure = num(L"exposure", 1);
         l.glare = num(L"glare", l.glare); l.bloom = num(L"bloom", l.bloom);
         l.map = num(L"map", 0) > 0; l.star = num(L"star", 0) > 0; l.grid = num(L"grid", 0) > 0; l.drain = num(L"drain", 0) > 0; l.plateLine = num(L"plateline", 0) > 0; l.path = num(L"path", 0) > 0; l.names = num(L"names", 1) > 0;
@@ -214,7 +214,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
                 a.time += 0.0166f; a.cam.lon += 0.2f;
                 if (a.ch == CH_EARTH) a.pos[a.ch] += 0.1f;
                 if (a.ch == CH_BIRTH) a.pos[a.ch] = std::fmin(a.pos[a.ch] + 0.0003f, 1);
-                a.compose(a.now(), a.view, a.R.screen.w, a.R.screen.h, true); a.R.draw(a.view, a.R.screen);
+                a.compose(a.now(), a.view, a.R.screen.w, a.R.screen.h, true, a.scale); a.R.draw(a.view, a.R.screen);
                 frame(); a.ui(); finish(0); a.R.present(0);
             }
             tell(fmt("%.2f ms/frame, %d patches, %d rivers, %s", (nowSec() - t0) * 1000 / n, a.R.patches, a.R.riverCount, a.R.gpuName.c_str()));
@@ -232,8 +232,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
                     a.time += num(L"step", 0);
                     tell(fmt("%d: ch %d pos %.3f %s", i, a.ch, a.pos[a.ch], a.playing ? "playing" : "stopped"));
                 }
-                bool ok = file.empty() || a.compose(a.now(), a.view, a.R.screen.w, a.R.screen.h, true);
-                if (file.empty()) { Shot s = a.now(); s.ch = CH_BIRTH; s.pos = 0.4f; a.compose(s, a.view, a.R.screen.w, a.R.screen.h, true); }
+                bool ok = file.empty() || a.compose(a.now(), a.view, a.R.screen.w, a.R.screen.h, true, a.scale);
+                if (file.empty()) { Shot s = a.now(); s.ch = CH_BIRTH; s.pos = 0.4f; a.compose(s, a.view, a.R.screen.w, a.R.screen.h, true, a.scale); }
                 if (!ok) { tell("no data"); code = 2; }
                 a.R.draw(a.view, a.R.screen);
                 tell(fmt("draw %.0f ms, %d patches, %d rivers", (nowSec() - t0) * 1000, a.R.patches, a.R.riverCount)); t0 = nowSec();
@@ -330,7 +330,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
             Canvas& c = a.R.screen;
             Shot s = a.now();
             if (a.P.path.empty()) { idle += dt * 0.002f; if (idle > 0.56f) idle = 0.36f; s.ch = CH_BIRTH; s.pos = idle; a.goal.lon += dt * 2; }       // はじめの画面のうしろ
-            if (!a.filming) { if (!a.compose(s, a.view, c.w, c.h, false) && !a.P.path.empty()) woke = t; a.R.draw(a.view, c); }      // 絵の用意が済むまでは待つ
+            if (!a.filming) { if (!a.compose(s, a.view, c.w, c.h, false, a.scale) && !a.P.path.empty()) woke = t; a.R.draw(a.view, c); }      // 絵の用意が済むまでは待つ
             else { float z[4] = {0.01f, 0.014f, 0.022f, 1}; a.R.context()->ClearRenderTargetView(c.out.rtv.Get(), z); }
             frame();
             if (a.filming) a.stepMovie(60); else control(a, h, dt);

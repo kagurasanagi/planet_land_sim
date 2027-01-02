@@ -152,8 +152,8 @@ std::wstring App::exportState(int u) {
     std::vector<int> wars = S.warsOf(u); std::sort(wars.begin(), wars.end(), [&](int a, int b) { return S.wr_from[a] < S.wr_from[b]; });
     for (int w : wars) {
         const bool a = S.wr_a[w] == u; const int v = a ? S.wr_score[w] : -S.wr_score[w]; std::string b;
-        for (int q : S.battlesIn(w)) b += (b.empty() ? "" : "、") + std::string(S.text(S.bt_name[q])) + (S.bt_win[q] < 0 ? "（引き分け）" : (S.bt_win[q] == 0 ? S.bt_a[q] : S.bt_b[q]) == u ? "（勝ち）" : "");
-        o += "| " + S.ago(S.wr_from[w]) + " | " + (S.wr_to[w] < 0 ? "続いている" : S.ago(S.wr_to[w])) + " | " + S.full(a ? S.wr_d[w] : S.wr_a[w], S.wr_from[w]) + " | " + (a ? "攻" : "守") + " | " + (S.wr_goal[w] >= 0 && S.wr_goal[w] < (int)S.goals.size() ? S.goals[S.wr_goal[w]] : "") + " | " + (v >= 20 ? "勝ち" : v <= -20 ? "負け" : "引き分けに近い") + " | " + b + " |\n";
+        for (int q : S.battlesIn(w)) b += (b.empty() ? "" : "、") + std::string(S.text(S.bt_name[q])) + ("（" + std::string(S.battleGrade(q, S.sideIn(w, S.bt_a[q]) == S.sideIn(w, u) ? 0 : 1)) + "）");
+        o += "| " + S.ago(S.wr_from[w]) + " | " + (S.wr_to[w] < 0 ? "続いている" : S.ago(S.wr_to[w])) + " | " + S.full(a ? S.wr_d[w] : S.wr_a[w], S.wr_from[w]) + " | " + (a ? "攻" : "守") + " | " + (S.wr_goal[w] >= 0 && S.wr_goal[w] < (int)S.goals.size() ? S.goals[S.wr_goal[w]] : "") + " | " + (S.wr_to[w] < 0 ? "—" : std::abs(v) < 20 ? "引き分けに近い" : S.warGrade(w, a ? 1 : 2)) + " | " + b + " |\n";
     }
     o += "\n## 領土、人口、財政（50年ごと）\n\n| 年 | 面積 | 人口 | 兵 | 歳入（石/年） | 国庫（石） | 街道 |\n|---|---|---|---|---|---|---|\n";
     std::string c = "年前,始まりからの年数,面積km2,人口,兵,歳入,歳出,国庫,正統性,不穏,異民族の割合%,街道km\n";

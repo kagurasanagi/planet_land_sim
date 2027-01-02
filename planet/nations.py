@@ -31,30 +31,47 @@ import numpy as np
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
+from . import acts
 from .cause import Cause
+from .exact import dot3
 from .forms import CHIEF, DUCHY, ELECTED, EMPIRE, F_ATT, F_REACH, FED, KHAN, KING, LEAGUE, MARCH, PAPAL, REPUBLIC, ROYAL, THEO, UNITED, USA, crown_of
 from .mesh import R_KM
 
 KINDS = ["建国", "滅亡", "即位", "幼君", "女王", "王朝交代", "共和制", "断絶", "暗殺", "戦死", "継承法", "継承戦争", "称帝", "政体", "遷都", "離反", "独立", "崩壊", "分割相続",
          "宣戦", "参戦", "講和", "首都陥落", "同盟", "朝貢", "属国", "併合", "合同", "連合", "破綻", "飢饉", "疫病", "冷害", "技術", "大移動", "民族分岐", "言語交替",
          "言語消滅", "宮廷語", "改名", "議会", "侵入", "鎮圧", "離脱", "内乱終結", "革命", "開教", "国教", "分派", "正当化", "断念", "会戦", "引き分け", "寝返り", "占領",
-         "封土", "連合王国", "連邦", "加盟", "脱退", "教皇", "寄進", "戴冠", "不承認", "破門", "仲裁", "聖戦の呼びかけ", "対立教皇", "教皇の合一", "街道"]
+         "封土", "連合王国", "連邦", "加盟", "脱退", "教皇", "寄進", "戴冠", "不承認", "破門", "仲裁", "聖戦の呼びかけ", "対立教皇", "教皇の合一", "街道", "降伏", "捕虜の帰国", "捕虜の奴隷化", "地震"]
 KIND = {k: i for i, k in enumerate(KINDS)}
 
 CROWN = 120                                              # 皇帝を名のれる広さ（マス。約150万km2）。3分の1より小さくなると、王国に戻ることがある
 SPHERE = np.cos(3000 / 6371)                             # 都どうしがこの距離（3000km）より近いと、同じ世界とみなす。どちらも自分で決めた値
 
+# 政体の移り変わり（Nations.turn）。TURN: それぞれ、前の政体がこのどれかのときだけ起きる
+CROWNED, EMPEROR, SETTLED, SHRUNK, LORDED, PRIEST, LAYMAN, MERCHANT = range(8)
+TURN = ((CHIEF,), (KING,), (KHAN,), (EMPIRE,), (REPUBLIC,), (CHIEF, KING, DUCHY, MARCH), (THEO,), (CHIEF, KING, DUCHY, MARCH))
+
+
+def by_sea(L, a, b, d):
+    """岸の組 a、b（距離 d km）のうち、あいだがずっと海のもの。両端から70kmまでは、自分の岸とみなす。"""
+    from scipy.spatial import cKDTree
+    near, land, ok = cKDTree(L.m.pos_np), np.asarray(L.land, bool), np.ones(len(d), bool)
+    for f in np.arange(1, 25) / 25:
+        p = a * (1 - f) + b * f
+        ok &= ~((d * min(f, 1 - f) > 70) & land[near.query(p / np.linalg.norm(p, axis=1)[:, None])[1]])
+    return ok
+
 
 class Nations:
     S = 768                                                                  # 同時にある国の上限（マス2つ以上）
 
-    def __init__(self, L, farm, E, X, tree, seed, res=None, start=5000, on=("nomads",), **par):
+    def __init__(self, L, farm, E, X, tree, seed, res=None, start=5000, risk=None, on=("nomads",), **par):
         from .armies import Armies
         from .church import Church
         from .court import Court
         from .economy import Economy
         from .faith import Faith
         from .folk import Folk
+        from .quake import Quake
         from .roads import Roads
         from .rulers import Rulers
         from .season import Season
@@ -80,6 +97,7 @@ class Nations:
         self.walk = np.maximum(g(L.walk), 1.0)
         self.rough = np.sqrt(self.walk / 1.5)
         self.def_ = (1.1 * np.clip(g(L.relief) / 300, 0, 3) + 0.5 * np.clip(g(L.elev) / 1500, 0, 2) + 1.0 * g(L.wet)).astype(np.float32)
+        self.wet = np.asarray(g(L.wet), np.float64)                              # 湿地の割合
         self.coast, self.river = g(L.sea_near), g(L.q) > 400
         self.bigriver = g(L.q) > 1500
         self.port_ = self.coast | self.bigriver
@@ -90,13 +108,18 @@ class Nations:
         self.since = np.zeros(K, np.int32)
         self.U = np.zeros(K, np.uint16)
         self.M = np.zeros(K, np.uint16)
+        from scipy.spatial import cKDTree
         can = self.ok | self.steppe
+        self.host = np.arange(K, dtype=np.int32)                                 # どのマスの持ち主の土地とみなすか。だれも住めない荒れ地は、420km以内で一番近い、人の住める所。なければ -1
+        a, b = np.flatnonzero(~can), np.flatnonzero(can)
+        if len(a) and len(b):
+            d, k = cKDTree(self.pos[b]).query(self.pos[a])
+            self.host[a] = np.where(d * R_KM < 420, b[k], -1)
         i, k = np.nonzero((self.nb >= 0) & can[:, None])
         j = self.nb[i, k]
         q = (i < j) & can[j]
         self.EI, self.EJ = i[q].astype(np.int32), j[q].astype(np.int32)
         # 海ごしの近い岸どうし
-        from scipy.spatial import cKDTree
         co = np.flatnonzero(self.coast & self.ok)
         self.SI = self.SJ = np.zeros(0, np.int32)
         self.SD = np.zeros(0)
@@ -104,6 +127,7 @@ class Nations:
             pr = cKDTree(self.pos[co]).query_pairs(800 / R_KM, output_type="ndarray")
             d = np.linalg.norm(self.pos[co[pr[:, 0]]] - self.pos[co[pr[:, 1]]], axis=1) * R_KM
             q = d > 200
+            q &= by_sea(L, self.pos[co[pr[:, 0]]], self.pos[co[pr[:, 1]]], d)
             self.SI, self.SJ, self.SD = co[pr[q, 0]].astype(np.int32), co[pr[q, 1]].astype(np.int32), d[q]
         self.season = Season(self)
         self.ease = self.season.ease
@@ -115,7 +139,7 @@ class Nations:
         self.born, self.hold, self.last_n, self.top_n = z(int), z(int), z(int), z(int)
         self.leg, self.unrest = np.full(S, 0.5), z()                         # 君主と王朝の正統性、国の不穏
         self.con, self.atwar, self.port = z(bool), z(bool), z(bool)
-        self.civ, self.hand, self.capfall = z(int), z(), z(int)               # hand: 最後に君主が代わった時刻（年）
+        self.civ, self.hand = z(int), z()                                  # hand: 最後に君主が代わった時刻（年）
         self.gain, self.loss = z(int), z(int)
         self.Ub, self.wri, self.bur, self.rel, self.law = z(), z(), z(), z(), z()
         self.pop_, self.reach = z(), np.full(S, 400.0)
@@ -138,12 +162,14 @@ class Nations:
         self.queue = order[np.argsort(-self.farm[order], kind="stable")]
         self.qat = 0
         self.eco, self.folk = Economy(self, res), Folk(self, E, X, tree)
+        self.quake = Quake(self, risk)
         self.court = Court(self)
         self.rulers, self.wars, self.faith = Rulers(self), Wars(self), Faith(self)
         self.roads = Roads(self)
         self.armies = self.wars.armies = Armies(self)
         self.unions, self.church = Unions(self), Church(self)
         self.causes = {}
+        self.strain = np.zeros(0)                                             # cs の並びのマスごとの、都から離れようとする力（breakup で決まり、その年の離反で使う）
 
     # ==================================================================
     @property
@@ -151,10 +177,10 @@ class Nations:
         """いまの時刻（年。月は12分の1年）。"""
         return self.y + self.mon / 12
 
-    def later(self, s, f, mon=None):
-        """この年のうちの、ある月に起こす。国 s がそれまでに滅びていたら、起きない。"""
+    def later(self, s, act, *args, mon=None):
+        """この年のうちの、ある月に起こす。国 s がそれまでに滅びていたら、起きない。act, args: 出来事の名前と引数（acts.py の表）。"""
         m = int(self.rng.integers(12)) if mon is None else mon
-        self.agenda[m].append((s, self.made[s] if s >= 0 else 0, f))
+        self.agenda[m].append((int(s), int(self.made[s]) if s >= 0 else 0, *acts.pack(act, args)))
 
     def event(self, y, kind, a=-1, b=-1, cell=-1, val=0, size=None, hint="", mon=None):
         """年表に書く。a, b は国の席。hint: 起きた理由のうち、国の状態からはわからない分（cause.py）。mon: いまの月と違うときの月。"""
@@ -193,17 +219,18 @@ class Nations:
         self.own[c], self.since[c], self.occ[c], self.occw[c] = s, y, -1, 0
         self.n[s] = self.last_n[s] = self.top_n[s] = len(c)
         self.cap[s] = c[np.argmax(N[c])] if cap is None else cap
-        self.rul[s] = self.main_folk(np.array([self.cap[s]])) if rul is None else rul
+        self.rul[s] = self.main_folk(np.array([self.cap[s]])) if rul is None or rul < 0 else rul
         self.born[s], self.hold[s], self.leg[s] = y, 0, leg
         self.con[s] = self.atwar[s] = False
-        self.civ[s] = self.gain[s] = self.loss[s] = self.capfall[s] = 0
+        self.civ[s] = self.gain[s] = self.loss[s] = 0
         self.hand[s] = self.now
         self.unrest[s] = 0.2
         self.parent[s] = self.uid[parent] if parent >= 0 else -1
         self.port[s] = self.port_[self.cap[s]]
         up = self.form[parent] if parent >= 0 else CHIEF
         self.form[s] = form if form is not None else up if up in (CHIEF, REPUBLIC, THEO) or up == KHAN and self.steppe[self.cap[s]] else crown_of(len(c))
-        self.pop_[s] = N[c].sum()
+        v = N[c].sum()
+        self.pop_[s] = v if len(self.cs) else np.floor(v)                        # 世界に国がまだない年は、端数を切り捨てる（0.3.0 までと同じ歴史にするため）
         self.eco.start(s, parent, c)
         self.wars.start(s, parent, y)
         self.rulers.found(s, y, how, parent if parent >= 0 else None, who)
@@ -299,7 +326,7 @@ class Nations:
         N = self.eco.N
         ctr = (self.pos[c] * N[c][:, None]).sum(0)
         ctr /= np.linalg.norm(ctr) + 1e-12
-        d = np.arccos(np.clip(self.pos[c] @ ctr, -1, 1)) * R_KM
+        d = np.arccos(np.clip(dot3(self.pos[c], ctr), -1, 1)) * R_KM
         sc = np.log(N[c] + 1) - 1.2 * d / self.reach[s] + 0.5 * self.port_[c] + 0.3 * np.bitwise_count(self.U[c]) / 10
         old = self.cap[s]
         if bias is not None:
@@ -350,8 +377,7 @@ class Nations:
         pc = lambda mask, k: np.bincount(os, np.bitwise_count(U & mask), S) * inv / k
         self.wri, self.bur, self.rel, self.law = pc(0b111, 3), pc(0b111000, 3), pc(0b11000000, 2), pc(0b1100000000, 2)
         self.Ub = (self.wri * 3 + self.bur * 3 + self.rel * 2 + self.law * 2) / 10
-        self.Mb = np.bincount(os, np.bitwise_count(self.M[cs]), S) * inv / 10
-        self.pop_ = np.bincount(os, p, S)
+        self.pop_ = np.bincount(os, p, S) + 0.0                                  # 国が1つもない年も、小数で持つ
         self.reach = 330 * (1 + 2.6 * self.bur + 0.6 * self.wri) * F_REACH[self.form] * (1 + 0.5 * y / self.start)
         self.dist[cs] = np.arccos(np.clip((self.pos[cs] * self.pos[self.cap[os]]).sum(1), -1, 1)) * R_KM
         self.way[cs] = self.dist[cs] * self.roads.cut(os, cs)
@@ -423,10 +449,7 @@ class Nations:
         money = self.eco.T[self.cap[a], 6]
         k = a[np.isin(f, ROYAL) & ~self.con[a] & (self.eco.elite[a] > 1.3) & (self.law[a] > 0.5) & (self.wri[a] > 0.3) & money & (n <= 60) & (g.random(len(a)) < 0.003)]
         for s in k:
-            def parliament(s=s):
-                self.con[s] = True
-                self.event(y, "議会", s, cell=self.cap[s])
-            self.later(s, parliament)
+            self.later(s, "parliament", s)
         # 正統性
         gen = np.minimum(self.rulers.gen[a], 4)
         gen = np.where(self.con[a], np.minimum((y - self.born[a]) / 50, 4), gen)
@@ -440,64 +463,68 @@ class Nations:
         # 政体の移り変わり
         u = g.random(len(a))
 
-        def turn(who, frm, act):
-            for s in who:
-                self.later(s, lambda s=int(s): act(s) if self.form[s] in frm else None)
+        for what, k in ((CROWNED, (f == CHIEF) & (self.hold[a] > 20) & (u < 0.05)),
+                        (EMPEROR, (f == KING) & (n >= CROWN) & (self.leg[a] > 0.5) & (self.foreign[a] > 0.25) & (u < 0.03)),
+                        (SETTLED, (f == KHAN) & ~self.steppe[self.cap[a]] & (self.hold[a] > 40) & (u < 0.02)),       # 農耕地に落ちついた遊牧民
+                        (SHRUNK, (f == EMPIRE) & (n < CROWN / 3) & (u < 0.02)),
+                        (LORDED, (f == REPUBLIC) & (n > 15) & (u < 0.01 * n / 15)),
+                        (PRIEST, np.isin(f, (CHIEF, KING, DUCHY, MARCH)) & (self.rel[a] >= 0.5) & (n <= 25) & (u > np.where(self.faith.sf[a] > 0, 0.9982, 0.9992))),
+                        (LAYMAN, (f == THEO) & (n > 25) & (u < 0.01)),
+                        (MERCHANT, np.isin(f, (CHIEF, KING, DUCHY, MARCH)) & (n <= 6) & self.port[a] & (u > 1 - 2.5e-4 * (1 + 2 * y / self.start)))):
+            for s in a[k]:
+                self.later(s, "turn", s, what)
+        for s in a[(n >= 8) & (g.random(len(a)) < 0.0015)]:
+            self.later(s, "move", s)
 
-        def settle(s):
+    def parliament(self, s, y):
+        self.con[s] = True
+        self.event(y, "議会", s, cell=self.cap[s])
+
+    def turn(self, s, what, y):
+        """政体が替わる。決まってから起きるまでのあいだに、別の政体になっていたら、何もしない。"""
+        g, R = self.rng, self.rulers
+        if self.form[s] not in TURN[what]:
+            return
+        if what == CROWNED:
             f = crown_of(self.n[s])
             self.set_form(s, f, y)
             if self.n[s] >= 5:
                 self.event(y, "政体", s, cell=self.cap[s], val=f, hint=f"{self.hold[s]:.0f}年まとまりが続き、{'王' if f == KING else '公'}をいただく国になった")
-        turn(a[(f == CHIEF) & (self.hold[a] > 20) & (u < 0.05)], (CHIEF,), settle)
-
-        def emperor(s):
+        elif what == EMPEROR:
             e = np.flatnonzero(self.alive & (self.form == EMPIRE) & (self.n > 0.5 * self.n[s]))
-            if len(e) and (self.pos[self.cap[e]] @ self.pos[self.cap[s]]).max() > SPHERE:      # 近くに、見劣りしない皇帝がいる間は名のれない
+            if len(e) and dot3(self.pos[self.cap[e]], self.pos[self.cap[s]]).max() > SPHERE:      # 近くに、見劣りしない皇帝がいる間は名のれない
                 return
             self.set_form(s, EMPIRE, y)
-            if self.rulers.succ[s] in (2, 3) and g.random() < 0.6:
-                self.rulers.succ[s] = 1
+            if R.succ[s] in (2, 3) and g.random() < 0.6:
+                R.succ[s] = 1
             self.leg[s] = min(self.leg[s] + 0.05, 0.95)
             self.event(y, "称帝", s, cell=self.cap[s])
             if g.random() < 0.3:
                 self.move_capital(s, y, 0.3)
-        turn(a[(f == KING) & (n >= CROWN) & (self.leg[a] > 0.5) & (self.foreign[a] > 0.25) & (u < 0.03)], (KING,), emperor)
-
-        def farmer(s):
+        elif what == SETTLED:
             self.set_form(s, KING, y)
-            self.rulers.succ[s] = 1 if g.random() < 0.5 else 3
+            R.succ[s] = 1 if g.random() < 0.5 else 3
             if self.n[s] >= 12:
                 self.event(y, "政体", s, cell=self.cap[s], val=KING, hint="都が農耕地にあり、40年以上たって定住の国になった")
-        turn(a[(f == KHAN) & ~self.steppe[self.cap[a]] & (self.hold[a] > 40) & (u < 0.02)], (KHAN,), farmer)       # 農耕地に落ちついた遊牧民
-        turn(a[(f == EMPIRE) & (n < CROWN / 3) & (u < 0.02)], (EMPIRE,), lambda s: self.set_form(s, KING, y))
-
-        def crowned(s):
+        elif what == SHRUNK:
             self.set_form(s, KING, y)
-            self.rulers.succ[s] = 0
-            self.rulers.new_dynasty(s, y)
-            self.rulers.crown(s, y, self.rulers.fresh(True), 40, 5, son=True)
+        elif what == LORDED:
+            self.set_form(s, KING, y)
+            R.succ[s] = 0
+            R.new_dynasty(s, y)
+            R.crown(s, y, R.fresh(True), 40, 5, son=True)
             self.event(y, "政体", s, cell=self.cap[s], val=KING, hint="領土が広がり、合議では治めきれなくなった")
-        turn(a[(f == REPUBLIC) & (n > 15) & (u < 0.01 * n / 15)], (REPUBLIC,), crowned)
-
-        def priest(s):
+        elif what == PRIEST:
             self.set_form(s, THEO, y)
-            self.rulers.succ[s] = 5
+            R.succ[s] = 5
             self.event(y, "政体", s, cell=self.cap[s], val=THEO, hint="祭りと神殿の制度が強い小国で、祭司が国を治めた")
-        turn(a[np.isin(f, (CHIEF, KING, DUCHY, MARCH)) & (self.rel[a] >= 0.5) & (n <= 25) & (u > np.where(self.faith.sf[a] > 0, 0.9982, 0.9992))], (CHIEF, KING, DUCHY, MARCH), priest)
-
-        def layman(s):
+        elif what == LAYMAN:
             self.set_form(s, KING, y)
-            self.rulers.succ[s] = 0
-        turn(a[(f == THEO) & (n > 25) & (u < 0.01)], (THEO,), layman)
-
-        def merchants(s):
+            R.succ[s] = 0
+        elif what == MERCHANT:
             self.set_form(s, REPUBLIC, y)
-            self.rulers.succ[s] = 5
+            R.succ[s] = 5
             self.event(y, "共和制", s, cell=self.cap[s])
-        turn(a[np.isin(f, (CHIEF, KING, DUCHY, MARCH)) & (n <= 6) & self.port[a] & (u > 1 - 2.5e-4 * (1 + 2 * y / self.start))], (CHIEF, KING, DUCHY, MARCH), merchants)
-        for s in a[(n >= 8) & (g.random(len(a)) < 0.0015)]:
-            self.later(s, lambda s=int(s): self.move_capital(s, y, 0.7))
 
     # ---- 争いと分裂 ------------------------------------------------------
     def split_off(self, s, c, y, cause, how=8, war=0.6, leg=0.40, form=None, rul=None):
@@ -538,19 +565,19 @@ class Nations:
                 c = self.cells_of(s)
                 far = self.dist[c] + 300 * (self.folk.dom[c] != self.rul[s]) * g.random(len(c))
                 top = c[np.argmax(far * np.sqrt(self.eco.N[c]))]
-                d = np.arccos(np.clip(self.pos[c] @ self.pos[top], -1, 1)) * R_KM
+                d = np.arccos(np.clip(dot3(self.pos[c], self.pos[top]), -1, 1)) * R_KM
                 part = c[d < self.dist[c] * g.uniform(0.7, 1.1)]
                 t = self.split_off(s, part, y, "内戦", how=9, war=0, form={EMPIRE: KING, UNITED: KING, PAPAL: THEO}.get(int(self.form[s]), self.form[s]))      # どちらも、国の全部を治めると言う
                 if t >= 0:
                     self.civ[t] = self.civ[s]
                     self.rulers.dyn[t] = self.rulers.dyn[s]
-                    self.rulers.reign[self.rulers.row[t]][1] = int(self.rulers.dyn[s])
+                    if self.rulers.row[t] >= 0:                                       # マス2つまでの小国には、君主の記録がない
+                        self.rulers.reign[self.rulers.row[t]][1] = int(self.rulers.dyn[s])
                     self.wars.truce[s, t] = self.wars.truce[t, s] = 0
                     self.wars.begin(s, t, y, "内戦", self.cells_of(t))
 
     def shatter(self, s, y, k, cause, same=False):
         """国が、いくつもの地方に割れる。首都のある所が元の国として続く。"""
-        from scipy.spatial import cKDTree
         g, c = self.rng, self.cells_of(s)
         k = min(k, len(c) // 2)
         if k < 2:
@@ -579,7 +606,8 @@ class Nations:
                 t = self.split_off(s, part, y, cause + "の片", how=1 if same else 8, war=0.15)
                 if t >= 0 and (same or g.random() < 0.3):
                     self.rulers.dyn[t] = dyn
-                    self.rulers.reign[self.rulers.row[t]][1] = int(dyn)
+                    if self.rulers.row[t] >= 0:                                       # マス2つまでの小国には、君主の記録がない
+                        self.rulers.reign[self.rulers.row[t]][1] = int(dyn)
         self.leg[s] = max(self.leg[s] - 0.10, 0.05)
 
     def breakup(self, y):
@@ -592,40 +620,47 @@ class Nations:
         x = np.maximum(self.far / self.reach[os] - 1.0, 0) * (1 + self.alien * (0.5 + 1.3 * ident) * (1 - 0.3 * tol[os])) * (1 + 0.25 * np.minimum(self.def_[cs], 3))
         x += 0.10 * self.alien * ident * (self.since[cs] < y - 5)
         x = x * (1 + 0.5 * self.faith.odd[cs]) + 0.03 * self.faith.odd[cs]        # 国教と違う教えの土地
-        x = np.where(own & (self.occ[cs] < 0), x, 0)
+        self.strain = x = np.where(own & (self.occ[cs] < 0), x, 0)
         a = np.flatnonzero(self.alive)
         mx = np.bincount(os, x, S)[a] / np.maximum(self.n[a], 1)
         ps = self.unrest[a]
         rate = self.par["secede"] * mx * np.exp(-2.0 * (self.leg[a] - 0.5)) * (0.35 + 1.3 * ps) * np.where(self.civ[a] > 0, 1.6, 1) * (self.n[a] >= 4)
 
-        def revolt(s):
-            k = np.flatnonzero((os == s) & (self.own[cs] == s) & (self.occ[cs] < 0))
-            w = x[k]
-            if not len(k) or w.sum() <= 0 or self.n[s] < 4:
-                return
-            top = cs[g.choice(k, p=w / w.sum())]
-            c = cs[k]
-            d = np.arccos(np.clip(self.pos[c] @ self.pos[top], -1, 1)) * R_KM
-            d *= np.where(F.dom[c] == F.dom[top], 0.75, 1.3)
-            part = c[d < self.dist[c] * 0.8]
-            most = max(1, int(0.3 * self.n[s]))
-            if len(part) > most:
-                part = part[np.argsort(d[np.isin(c, part)])][:most]
-            if not len(part):
-                return
-            e = int(F.dom[top])
-            alien = e != self.rul[s]
-            size = self.n[s]
-            t = self.split_off(s, part, y, "民族の独立" if alien else "地方の離反", how=8, rul=e if alien else None)
-            if t >= 0 and size >= 5:
-                self.event(y, "独立" if alien else "離反", t, s, cell=self.cap[t], val=e if alien else -1, size=size)
         for s in a[g.random(len(a)) < 1 - np.exp(-rate)]:
-            self.later(s, lambda s=int(s): revolt(s))
+            self.later(s, "revolt", s)
         # 崩壊
         a = np.flatnonzero(self.alive & (self.n >= 8))
         h = 0.0004 + self.par["collapse"] * np.maximum(0.32 - self.leg[a], 0) / 0.32 + 0.010 * np.maximum(self.unrest[a] - 0.75, 0) + 0.004 * (self.civ[a] > 0)
         for s in a[g.random(len(a)) < h]:
-            self.later(s, lambda s=int(s): self.shatter(s, y, int(max(2, round(self.n[s] ** 0.5 * g.uniform(0.5, 1.1)))), "崩壊") if self.n[s] >= 8 else None)
+            self.later(s, "collapse", s)
+
+    def revolt(self, s, y):
+        """国 s の、都から離れようとする力の強い地方が独立する。"""
+        g, cs, os, x, F = self.rng, self.cs, self.os, self.strain, self.folk
+        k = np.flatnonzero((os == s) & (self.own[cs] == s) & (self.occ[cs] < 0))
+        w = x[k]
+        if not len(k) or w.sum() <= 0 or self.n[s] < 4:
+            return
+        top = cs[g.choice(k, p=w / w.sum())]
+        c = cs[k]
+        d = np.arccos(np.clip(dot3(self.pos[c], self.pos[top]), -1, 1)) * R_KM
+        d *= np.where(F.dom[c] == F.dom[top], 0.75, 1.3)
+        part = c[d < self.dist[c] * 0.8]
+        most = max(1, int(0.3 * self.n[s]))
+        if len(part) > most:
+            part = part[np.argsort(d[np.isin(c, part)], kind="stable")][:most]
+        if not len(part):
+            return
+        e = int(F.dom[top])
+        alien = e != self.rul[s]
+        size = self.n[s]
+        t = self.split_off(s, part, y, "民族の独立" if alien else "地方の離反", how=8, rul=e if alien else None)
+        if t >= 0 and size >= 5:
+            self.event(y, "独立" if alien else "離反", t, s, cell=self.cap[t], val=e if alien else -1, size=size)
+
+    def collapse(self, s, y):
+        if self.n[s] >= 8:
+            self.shatter(s, y, int(max(2, round(self.n[s] ** 0.5 * self.rng.uniform(0.5, 1.1)))), "崩壊")
 
     def skirmish(self, y):
         """都市国家と、マス3つまでの小国をめぐる小競り合い（宣戦も占領もない）。"""
@@ -670,7 +705,7 @@ class Nations:
             if a >= S and b >= S:
                 moved[i_] = 1
             moved[j_] = 1
-            self.later(-1, lambda i_=i_, j_=j_, a=a, b=b: self.seize(i_, j_, a, b), t)
+            self.later(-1, "seize", i_, j_, a, b, mon=t)
 
     def seize(self, i, j, a, b):
         """マス i の持ち主 a が、となりの j を b から取る。年の初めに決めたとおりか、持ち主を確かめてから行う。"""
@@ -778,6 +813,7 @@ class Nations:
         self.tally(y)
         self.cause.snap()
         self.eco.year(y)
+        self.quake.year(y)
         self.roads.year(y)
         self.court.year(y)
         self.rulers.year(y)
@@ -792,9 +828,9 @@ class Nations:
             self.mon = m
             if m % 3 == 0:
                 self.season.quarter(m, self.eco.ratio)
-            for s, k, f in self.agenda[m]:
+            for s, k, *act in self.agenda[m]:
                 if s < 0 or (self.alive[s] and self.made[s] == k):
-                    f()
+                    acts.run(self, y, act)
             self.wars.month(y, m)
             if m == self.quiet:                                               # 民族と宗教は年に1度。月は年ごとに変える
                 self.folk.year(y)
@@ -806,23 +842,29 @@ class Nations:
         self.record(y)
 
     def run(self, say=None, years=None, tick=None):
-        """tick(y): 25年ごとの呼び出し（進み具合の表示と、中止の確認）。"""
+        """始めから終わりまで計算する。core.dll があれば C++ で、なければ Python で（答えは同じ）。tick(y): 25年ごとの呼び出し（進み具合の表示と、中止の確認）。"""
         import time
-        self.time, self.clocks = {}, []
-        for name in ("activate", "tally", "quarrels", "govern", "traits", "skirmish", "breakup", "tidy", "record"):
-            self._clock(self, name)
-        self._clock(self.eco, "year", "eco"), self._clock(self.roads, "year", "roads"), self._clock(self.rulers, "year", "rulers"), self._clock(self.court, "year", "court"), self._clock(self.wars, "year", "wars"), self._clock(self.wars, "month", "wars.month"), self._clock(self.armies, "month", "armies"), self._clock(self.unions, "year", "unions"), self._clock(self.church, "year", "church"), self._clock(self.folk, "year", "folk"), self._clock(self.faith, "year", "faith")
-        t0 = time.time()
+
+        from . import native, state
+        self.time, self.clocks, t0 = {}, [], time.time()
+        h = native.History(self) if native.ready() else None
+        if h is None:
+            for name in ("activate", "tally", "quarrels", "govern", "traits", "skirmish", "breakup", "tidy", "record"):
+                self._clock(self, name)
+            self._clock(self.eco, "year", "eco"), self._clock(self.roads, "year", "roads"), self._clock(self.rulers, "year", "rulers"), self._clock(self.court, "year", "court"), self._clock(self.wars, "year", "wars"), self._clock(self.wars, "month", "wars.month"), self._clock(self.armies, "month", "armies"), self._clock(self.unions, "year", "unions"), self._clock(self.church, "year", "church"), self._clock(self.folk, "year", "folk"), self._clock(self.faith, "year", "faith")
         for y in range(years or self.start + 1):
-            self.step(y)
+            (h or self).step(y)
             if tick and y % 25 == 0:
                 tick(y)
             if say and y % 500 == 0 and y:
-                a = self.alive & (self.n >= 5)
-                say(f"  {self.start - y}年前: 国 {a.sum()}、最大 {self.n.max()}マス、人口 {self.eco.N.sum() / 1e6:.0f} 百万人（{time.time() - t0:.0f}秒）")
+                d = h.state() if h else {"alive": self.alive, "n": self.n, "eco.N": self.eco.N}
+                say(f"  {self.start - y}年前: 国 {(d['alive'] & (d['n'] >= 5)).sum()}、最大 {d['n'].max()}マス、人口 {d['eco.N'].sum() / 1e6:.0f} 百万人（{time.time() - t0:.0f}秒）")
         for o, name in self.clocks:
             delattr(o, name)
         self.clocks = []
+        (h or self).finish(self.start)
+        if h:
+            state.unpack(self, h.state())
         self.close()
         return self
 
@@ -838,11 +880,14 @@ class Nations:
         setattr(o, name, g)
         self.clocks.append((o, name))
 
-    def close(self):
-        """記録をまとめる。"""
-        self.wars.close(self.start)
+    def finish(self, y):
+        """最後の年のあとに、続いている戦争や国の記録を締める。"""
+        self.wars.close(y)
         for s in np.flatnonzero(self.alive):
             self.states[int(self.uid[s])][5] = int(self.top_n[s])
+
+    def close(self):
+        """計算のあとで、記録をまとめる。"""
         self.log_at = np.cumsum([0] + [len(x[0]) for x in self.log])
         self.log_cell, self.log_own, self.log_mon = (np.concatenate([x[k] for x in self.log]) for k in (0, 1, 2))
         self.series = np.concatenate(self.series) if self.series else np.zeros((0, 20), np.float32)

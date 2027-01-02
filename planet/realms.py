@@ -1,7 +1,7 @@
 """国の移り変わりを、地図で見られる形に整える（計算の結果そのものは変えない）。
 
   - 国の計算は1年ごとに進む。その1歩ごとの持ち主を並べる
-  - 5年続かなかった持ち主の変化は、争いのうちとみなして動かさない。もとの国が滅びていれば、すぐ動かす
+  - 5年続かなかった持ち主の変化は、争いのうちとみなして動かさない。もとの国が滅びていれば、すぐ動かす。軍を出したことのある国が関わる変化も、軍がどこの国の土地にいるか分かるように、すぐ動かす
   - 小さな国（都市国家）は、最後の状態になるまで領土を出さない
   - 国ごとに一つの色を決め、続いているあいだ変えない。一度でも境を接した国どうしは、なるべく違う色にする
 """
@@ -30,8 +30,9 @@ def replay(at, cell, own):
     return H, cells, ids
 
 
-def settle(H: np.ndarray) -> np.ndarray:
-    """すぐ元に戻った変化を取りのぞく。変化の時期は、続いた変化の始まりに合わせる。"""
+def settle(H: np.ndarray, sure=None) -> np.ndarray:
+    """すぐ元に戻った変化を取りのぞく。変化の時期は、続いた変化の始まりに合わせる。sure: 変化をすぐ採る国（表の値 → 真偽）。"""
+    sure = np.zeros(65536, bool) if sure is None else sure
     D = np.empty_like(H)
     D[0] = now = H[0].copy()
     none = np.uint16(65535)
@@ -48,7 +49,7 @@ def settle(H: np.ndarray) -> np.ndarray:
             n[k], cand[k] = 0, none
         live = np.zeros(65536, bool)
         live[h] = True
-        k = np.flatnonzero(~live[now] & (now != h))                       # 滅びた国の名と色を、残さない
+        k = np.flatnonzero((~live[now] | sure[now] | sure[h]) & (now != h))      # 滅びた国の名と色を、残さない
         if len(k):
             now[k] = D[t, k] = h[k]
             n[k], cand[k] = 0, none
@@ -94,7 +95,9 @@ def history(st, keep, host, uids, f: int) -> dict:
     uids: 番号を付ける国の一覧。戻り値の番号は、keep が 1〜、uids の残りがその次。都市国家には番号がない。
     """
     H, cells, ids = replay(st.log_at, st.log_cell, st.log_own)
-    D = settle(H)
+    sure = np.zeros(65536, bool)
+    sure[1:len(ids) + 1] = np.isin(ids, [h[1] for h in st.armies.hosts])      # 軍を出したことのある国
+    D = settle(H, sure)
     del H
     m, T, G = get_mesh(f), len(D), len(ids)
     back = np.full(m.n + 1, -1)
@@ -136,6 +139,12 @@ def history(st, keep, host, uids, f: int) -> dict:
         q = D[t].astype(np.int64)
         k = (p > 0) & (q > 0) & (p != q)
         pairs.append(np.unique(np.minimum(p, q)[k] * 65536 + np.maximum(p, q)[k]))
+    for t in range(1, T):                                                   # 短いあいだだけの国も、まわりの国、前の持ち主と違う色にする
+        k = np.flatnonzero(D[t] != D[t - 1])
+        d = np.r_[D[t], np.uint16(0)].astype(np.int64)
+        a, b = np.repeat(d[k], 7), np.c_[d[nb[k]], D[t - 1][k]].ravel()
+        q = (a > 0) & (b > 0) & (a != b)
+        pairs.append(np.unique(np.minimum(a, b)[q] * 65536 + np.maximum(a, b)[q]))
     pairs = np.unique(np.concatenate(pairs))
     contact = {}
     for a, b in zip((pairs // 65536).tolist(), (pairs % 65536).tolist()):

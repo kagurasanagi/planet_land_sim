@@ -87,6 +87,13 @@ def test_plants_follow_the_dates():
     assert c.dtype == np.uint8 and c[0, 1] > c[0, 0] and c[1].min() > 200 and c[2, 2] > c[2, 0]
 
 
+def test_green_follows_dryness():
+    """寒い森とツンドラは、雨が少なくても緑。同じ雨でも暑い土地は砂漠になる。極地には植物がない。"""
+    T, P, z = np.array([0.0, -6.0, 26.0, 26.0, -20.0]), np.array([0.4, 0.25, 0.1, 1.2, 0.2]), np.full(5, 200.0)
+    g = green(T, P, z, 0)
+    assert g[0] > 0.9 and g[1] > 0.9 and g[2] < 0.1 and g[3] > 0.9 and g[4] == 0
+
+
 def test_plants_spread_gradually():
     """緑は、上陸から1億年以上かけて少しずつ広がる。100万年で急に変わる所はない。湿った低地が先で、乾いた土地と高地が後になる。"""
     T, P, z = np.full(4, 22.0), np.array([2.0, 0.9, 0.4, 2.0]), np.array([50.0, 300.0, 300.0, 2500.0])

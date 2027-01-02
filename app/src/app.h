@@ -14,7 +14,10 @@ struct Camera { float lon = 0, lat = 18, dist = 2.7f, pitch = 0, heading = 0; };
 struct Look {                                                // 見え方
     bool map = false, star = false, lockSun = true;          // 平面図、恒星の光で照らす、恒星を画面に対して止める
     bool border = true, rivers = true, roads = true, grid = false, shadow = true, plateLine = false, drain = false, names = true, cities = true, axis = true, marks = true, path = false;
-    float exag = 32, detail = 1, contrast = 1, clear = 0.7f, sea = 0;
+    float exag = 32, exagNation = 8;                         // 標高の強調。国家変遷では、軍や国境が見やすいように低くする
+    float& tall(int ch) { return ch == CH_NATION ? exagNation : exag; }
+    float tall(int ch) const { return ch == CH_NATION ? exagNation : exag; }
+    float detail = 1, contrast = 1, clear = 0.7f, sea = 0;
     float air = 0.7f, thick = 2.2f;
     float exposure = 1, bloom = 0.08f, stars = 1, lights = 1;
     bool army = true, held = true, month = true, focus = false; float fade = 10;      // 国の歴史: 軍、占領した土地、年代に月を付ける、選んだ国だけを目立たせる、色が移り終わるまでの年数
@@ -89,7 +92,7 @@ public:
     std::string title();
     Shot now();
     void regions(const Shot& s);
-    bool compose(const Shot& s, View& v, int w, int h, bool wait);           // 図の用意をして、描き方を決める
+    bool compose(const Shot& s, View& v, int w, int h, bool wait, float k);           // 図の用意をして、描き方を決める
     void overlay(ImDrawList* d, const Shot& s, const View& v, int w, int h, float k, bool movie);     // 地名や文字
     void date(ImDrawList* d, const Shot& s, float x, float y, float k);                              // 動画に入れる年代
     float nationYear(float pos);                             // 国家変遷の年代（年前）
@@ -152,6 +155,14 @@ public:
 
 private:
     void buildLabels(); void dateLabels();
+    struct Piece { int i, a, mode; bool own; V3 d; float up, r, men; int siege = 0; bool shut = false; };      // siege: 包囲の何か月目か（0 = 包囲でない）。shut: 城にこもっている軍
+    struct Fate { V3 d; float up; int how; }; std::vector<Fate> fates;                                            // 終わったばかりの包囲と降伏。how: 0 囲みが解けた、1 落ちた、2 軍が降伏した
+                    // 軍の駒: 軍の番号、記録の行、場所、高さ、画面での半径
+    std::vector<Piece> pieces; std::vector<Box> blocks; std::map<int, int> tagSide;                                 // blocks: 画面で駒のある所
+    void gather(const Shot& s);                                                         // この月にいる軍を liveHosts に集める
+    void tread(const Shot& s);                                                          // 軍がいる所と、通ったばかりの所を、地図に塗るために渡す
+    int fought(const Piece& m, int T) const;                                            // 直前の3か月の会戦。その軍が勝ったら 会戦の番号＋1、負けたら負の数、なければ 0
+    void muster(const Shot& s, View& v, int h, float k);                                // 駒を並べて、形を作る（pieces.cpp）
     std::vector<int> liveHosts; int liveT = -1; const int32_t* liveFrom = nullptr;      // この月にいる軍
     std::vector<Label> live; int liveYear = -1, liveLayer = -1; std::map<int, V3> livePos;      // 年ごとに変わる札（国、民族、都）
     void grab(bool flush);

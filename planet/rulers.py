@@ -148,13 +148,13 @@ class Rulers:
                 why = 2
             else:
                 why = 3 if g.random() < 0.4 else 4
-            W.later(s, lambda s=s, why=why: self.end(s, y, why))
+            W.later(s, "end", s, why)
         # 継承のしきたりが変わる
         k = a[W.alive[a] & (y > 2500) & (W.wri[a] > 0.3) & (g.random(len(a)) < 0.0001 + 0.0008 * W.law[a])]
         for s in k:
             if self.succ[s] in (2, 3) and W.form[s] not in (*ELECTED, KHAN):
                 self.succ[s] = 1 if W.form[s] == EMPIRE or self.poly[s] else 0
-                W.later(s, lambda s=int(s): W.event(y, "継承法", s, val=int(self.succ[s])))
+                W.later(s, "law", s)
 
     def end(self, s, y, why):
         """君主が位を去る。上の国の君主が兼ねている国は、そちらの代替わりに従う。"""

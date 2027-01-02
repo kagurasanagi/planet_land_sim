@@ -5,3 +5,4 @@ __pycache__/
 # シミュレーションの出力（容量が大きいので管理しない）
 out/
 app/build/
+native/build/
