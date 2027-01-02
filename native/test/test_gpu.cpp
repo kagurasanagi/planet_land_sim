@@ -25,7 +25,8 @@ void test_gpu(Check& c) {
         auto names = words(g["names"]);
         for (auto& n : names) bufs.push_back(gpu.buffer(g["in/" + n].bytes.size(), g["in/" + n].bytes.data()));
         std::vector<Gpu::Num> nums;
-        for (double v : g["nums"].list<double>()) nums.push_back(v);
+        const bool kinds = g.count("ints");                            // 数の型。なければ、全部が小数
+        for (int64_t i = 0; i < g["nums"].size(); i++) nums.push_back(kinds && g["ints"].at(i) ? Gpu::Num((int32_t)g["nums"].at(i)) : Gpu::Num(g["nums"].at(i)));
         uint32_t n = (uint32_t)g["n"].at(0);
         gpu.run(kernel, n, bufs, nums);
         gpu.wait();
@@ -69,7 +70,7 @@ void test_gpu(Check& c) {
             bool real = w.type == "f4" || w.type == "i8";             // i8 は、小数を 2^24 倍などして足しこんだもの
             int64_t differ = 0, far = 0;
             double worst = 0;
-            const double unit = w.type == "i8" ? 16777216.0 : 1;
+            const double unit = g.count("unit/" + names[i]) ? g["unit/" + names[i]].at(0) : w.type == "i8" ? 16777216.0 : 1;      // unit: 値の大きさの目もり（引き算で桁が落ちるもの）
             for (int64_t k = 0; k < w.size(); k++) {
                 double a = h.at(k), b = w.at(k);
                 if (a == b) continue;
