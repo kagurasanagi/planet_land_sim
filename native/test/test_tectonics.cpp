@@ -1,4 +1,8 @@
 // プレートの計算。見本は tools/golden_a.py step long。プレートの歴史は丸めの違いで発散するので、Python の状態から1ステップだけ進めて比べる
+#include <chrono>
+#include <map>
+#include <numeric>
+
 #include "gold.h"
 #include "tectonics.h"
 
@@ -101,5 +105,49 @@ static Test one("tect.step", [](Check& c) {
         Peek{T}.load(g, "in/");
         T.step();
         compare(c, T, g, "out/", 0.005, show);
+    }
+});
+static Test speed("tect.speed", [](Check&) {                             // 速さ。F で格子を変える。名前を書いたときだけでなく、いつも短く測る
+    const char* f = std::getenv("F");
+    const int n = f ? 60 : 20;
+    auto now = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
+    double t0 = now();
+    Tectonics T({.f = f ? std::atoi(f) : 64, .seed = 2});
+    double t1 = now();
+    for (int i = 0; i < n; i++) T.step();
+    printf("    f=%d: はじめ %.2f 秒、1ステップ %.1f ミリ秒\n", T.par.f, t1 - t0, (now() - t1) / n * 1e3);
+});
+static Test lasting("tect.long", [](Check& c) {                          // 長い計算の統計を、同じ種の Python と並べる（発散するので、大きくずれていないかだけを見る）
+    for (auto& f : files("tect_long_")) {
+        Store g = load_store(f);
+        const auto& shape = g["rows"].shape;
+        std::string s(g["names"].bytes.begin(), g["names"].bytes.end());
+        std::vector<std::string> names;
+        for (size_t i = 0, j; i <= s.size(); i = j + 1) j = std::min(s.find('\n', i), s.size()), names.push_back(s.substr(i, j - i));
+        const std::string name = name_of(f);
+        Tectonics T({.f = std::stoi(name.substr(10, 3)), .seed = (uint64_t)std::stoi(name.substr(14))});
+        std::vector<std::vector<double>> mine(names.size()), his(names.size());
+        for (int64_t r = 0; r < shape[0]; r++) {
+            for (int k = 0; k < 10; k++) T.step();
+            Json j = T.stats();
+            j["closure"] = T.closure();
+            for (size_t k = 0; k < names.size(); k++) {
+                if (r < shape[0] / 3) continue;
+                const Json* v = j.find(names[k]);
+                mine[k].push_back(v ? v->number() : NAN), his[k].push_back(g["rows"].at(r * shape[1] + k));
+            }
+        }
+        printf("    %s\n", name.c_str());
+        auto mean = [](const std::vector<double>& v) { return std::accumulate(v.begin(), v.end(), 0.0) / v.size(); };
+        auto sd = [&](const std::vector<double>& v) { double m = mean(v), q = 0; for (double x : v) q += (x - m) * (x - m); return std::sqrt(q / v.size()); };
+        for (size_t k = 0; k < names.size(); k++) printf("      %-10s C++ %11.4f ± %-10.4f Python %11.4f ± %.4f\n", names[k].c_str(), mean(mine[k]), sd(mine[k]), mean(his[k]), sd(his[k]));
+        std::map<std::string, std::pair<int, int>> n;
+        for (auto& e : T.events) n[e.kind].first++;
+        std::string ev(g["events"].bytes.begin(), g["events"].bytes.end());
+        for (size_t i = 0, j; i < ev.size(); i = j + 1) j = std::min(ev.find('\n', i), ev.size()), n[ev.substr(i, j - i)].second++;
+        printf("      出来事");
+        for (auto& [k, v] : n) printf("  %s %d/%d", k.c_str(), v.first, v.second);
+        printf("\n");
+        c.seen += (int64_t)names.size();
     }
 });
