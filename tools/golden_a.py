@@ -169,6 +169,25 @@ def long(out, f, seed, steps, **_):
     print(seed, {k: round(float(np.mean([r[k] for r in rows[len(rows) // 3:]])), 4) for k in rows[0]}, {k: ev.count(k) for k in sorted(set(ev))}, flush=True)
 
 
+def whole(out, f, seed, **_):
+    """侵食・気候・生き物・大災害も入れた計算の、はじめの8ステップ。Motion の回転と、tect.npz の中身も。"""
+    from planet.engine import Motion
+    from planet.pipeline import make_tectonics
+    for total in (400.0, 1000.0):
+        T = make_tectonics(f, seed, total, run_in=0.0)
+        M, d = Motion(T), {}
+        for i in range(8):
+            T.step(), M.step()
+            if i % 2:
+                s, c = T.stats(), T.surface
+                d |= {f"{i}/{k}": getattr(T, k).numpy() for k in GRID}
+                d |= {f"{i}/names": text("\n".join(s)), f"{i}/stats": np.array([float(v) for v in s.values()]), f"{i}/events": text(json.dumps(T.event_list(), ensure_ascii=False, default=float)),
+                      f"{i}/climate": np.array([c.rain, c.t0, c.zonal]), f"{i}/more": np.array([T.volcano, T.wear, T.ice_km3, T.perils.jolt, T.perils.puff])}
+        T.save(ROOT / "out" / "tect_tmp.npz")
+        q = M.take()
+        save(out / f"tect_whole_{f:03d}_{seed}_{total:.0f}.gold", **d, **q, **{"npz/" + k: v for k, v in np.load(ROOT / "out" / "tect_tmp.npz").items() if k != "events"})
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("parts", nargs="*", default=[])
@@ -176,5 +195,5 @@ if __name__ == "__main__":
     p.add_argument("--seed", type=int, default=2)
     p.add_argument("--steps", type=int, default=400)
     a = p.parse_args()
-    for k in a.parts or ["parts", "words", "step", "event", "long"]:
-        dict(parts=parts, words=words, step=step, event=event, long=long)[k](ROOT / "out" / "golden", f=a.f, seed=a.seed, steps=a.steps)
+    for k in a.parts or ["parts", "words", "step", "event", "whole", "long"]:
+        dict(parts=parts, words=words, step=step, event=event, whole=whole, long=long)[k](ROOT / "out" / "golden", f=a.f, seed=a.seed, steps=a.steps)
