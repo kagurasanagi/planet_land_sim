@@ -10,6 +10,12 @@
 // 配列は BUF(uint2, 名前, 番号)（x が下の32ビット）で受け取る。CPU の側からは int64_t の配列に見える。足しこみの途中の値は、読んではいけない
 #define ADD64(a, i, v) { uint2 v_ = split64(v); uint old_; InterlockedAdd((a)[i].x, v_.x, old_); InterlockedAdd((a)[i].y, v_.y + (old_ + v_.x < old_ ? 1u : 0u)); }
 uint2 split64(int64_t v) { return uint2((uint)((uint64_t)v & 0xffffffffull), (uint)((uint64_t)v >> 32)); }
+// 64ビットの整数を小数にする。(float)v と書くと、DXC は先に32ビットの整数に縮めてしまい、2^31 を超える値がこわれる
+float real64(int64_t v) {
+    uint64_t m = (uint64_t)(v < 0 ? -v : v);
+    float r = (float)(uint)(m >> 32) * 4294967296.0 + (float)(uint)(m & 0xffffffffull);
+    return v < 0 ? -r : r;
+}
 int64_t join64(uint2 v) { return (int64_t)((uint64_t)v.y << 32 | (uint64_t)v.x); }
 // 64ビットの整数と、0以上1以下の小数の積（小数は 2^-31 刻み）。値が約 2^63 まで、あふれない
 int64_t part64(int64_t a, float w) {
