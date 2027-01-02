@@ -95,14 +95,14 @@ def surface_(out, d, fs=(64, 256)):
         print(f"surface {f}: {best * 1e3:.1f} ms", flush=True)
 
 
-def refine_(out, d, seed, f_end):
+def refine_(out, d, seed, f_end, land):
     """細かい地形づくりの全体。"""
     frames = []
     t0 = time.time()
     with record(out, "bfine", {"k_noise", "k_along", "k_isos", "k_update"} if f_end == 512 else set()):
-        r = refine.refine(d, seed, f_end, on_frame=lambda r, text, cool, sea: frames.append((text, cool, sea, r.land_at(sea))))
+        r = refine.refine(d, seed, f_end, land, on_frame=lambda r, text, cool, sea: frames.append((text, cool, sea, r.land_at(sea))))
     sec = time.time() - t0
-    np.savez(out / f"refine_{f_end:04d}.npz", seconds=sec, seed=seed, f=r.f, z=r.z.numpy(), sed=r.sed.numpy(), hard=r.hard.numpy(), up=r.up.numpy(), water_km3=r.water(), drop=r.drop,
+    np.savez(out / f"refine_{f_end:04d}.npz", seconds=sec, seed=seed, land=land, f=r.f, z=r.z.numpy(), sed=r.sed.numpy(), hard=r.hard.numpy(), up=r.up.numpy(), water_km3=r.water(), drop=r.drop,
              frames=np.array([v[1:] for v in frames]), heads=np.frombuffer("\n".join(v[0] for v in frames).encode(), np.uint8),
              **{"tect_" + k: d[k] for k in "f sea drop warm chill co2 c_kind c_z c_hard c_sed c_orog c_age orogt fdir".split()})
     print(f"refine {f_end}: {sec:.1f} 秒", flush=True)
@@ -115,6 +115,7 @@ if __name__ == "__main__":
     p.add_argument("--out", type=Path, default=ROOT / "out" / "golden")
     p.add_argument("--seed", type=int, default=3)
     p.add_argument("--f", type=int, default=512)
+    p.add_argument("--land", type=float, default=0.31, help="これより陸が少なければ、海面を下げる")
     a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     d = np.load(a.planet / "tect.npz")
@@ -122,4 +123,4 @@ if __name__ == "__main__":
     if "surface" in a.parts:
         surface_(a.out, d)
     if "refine" in a.parts:
-        refine_(a.out, d, a.seed, a.f)
+        refine_(a.out, d, a.seed, a.f, a.land)
