@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 class Gpu {
@@ -32,6 +33,7 @@ public:
     void fill(const Buf& b, uint32_t word = 0);      // 4バイトごとに同じ値を入れる（zero_ など）
     void write(const Buf& b, const void* data);      // 中身の全部を書きかえる（assign）
     void read(const Buf& b, void* out);              // それまでの計算が終わるのを待って、読み出す
+    void read(const std::vector<std::pair<Buf, void*>>& list);      // いくつかの配列を、まとめて読み出す（待つのは1回）
     void wait();
 
     template <class T> Buf array(const std::vector<T>& v) { return buffer(v.size() * sizeof(T), v.data()); }
