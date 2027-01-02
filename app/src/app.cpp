@@ -87,7 +87,7 @@ std::string NewPlanet::json() const {
                stiff, star, tilt, naming, people, quality ? 256 : 128, quality ? 1024 : 512, quality ? 4 : 2);
 }
 // 国の歴史5000年（1か月刻み）に約19分かかる。国のマスは画質によらず同じなので、どちらにも同じだけ入る
-float NewPlanet::minutes() const { return quality ? 25 + (total + 150) * 0.85f / 60 : 23 + (total + 150) * 0.55f / 60; }
+float NewPlanet::minutes() const { return quality ? 7 + (total + 150) * 0.85f / 60 : 5 + (total + 150) * 0.55f / 60; }
 bool App::create(const NewPlanet& n) {
     if (root.empty()) { say("計算プログラムが見つかりません（planet フォルダーが必要）", 8); return false; }
     std::string base = n.name[0] ? n.name : "惑星";

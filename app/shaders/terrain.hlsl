@@ -532,7 +532,8 @@ RO rvs(RI i) {
     float3 wp = d * (1 + h);
     float dist;
     if (FLATMAP) {
-        float lon = atan2(d.y, d.x) + i.c.x;
+        float3 c = i.a.xyz + i.b.xyz; float mid = atan2(c.y, c.x), lon = atan2(d.y, d.x) - mid;
+        lon += mid - 2 * PI * round(lon / (2 * PI)) + i.c.x;                   // 経度180度をまたぐ線分が、地図の反対側へつながらないようにする
         wp = float3(lon, asin(clamp(d.z, -1, 1)), h);
     }
     dist = length(Eye.xyz - wp);
