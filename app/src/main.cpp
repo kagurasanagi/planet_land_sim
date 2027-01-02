@@ -1,5 +1,6 @@
 // 惑星の地図のアプリ。ウィンドウ、操作、起動のしかた
 #include "app.h"
+#include "../../native/world/engine.h"
 #include <windows.h>
 #include <windowsx.h>
 #include <shellapi.h>
@@ -11,6 +12,8 @@
 #include "imgui_impl_win32.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
+
+namespace atlas {
 static App* A;
 static bool full = false;
 static WINDOWPLACEMENT placed{sizeof placed};
@@ -126,11 +129,15 @@ static void control(App& a, HWND h, float dt) {
     }
 }
 
+}  // namespace atlas
+using namespace atlas;
+
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
+    int argc = 0; LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (argc > 1 && !wcscmp(argv[1], L"--generate")) return generate(argc - 2, argv + 2);          // 画面を出さず、計算だけをする
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     // 引数。何もなければ、ふつうに起動する。--shot などは試験と自動化のため
-    int argc = 0; LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     std::map<std::wstring, std::wstring> opt; std::wstring file;
     for (int i = 1; i < argc; i++) {
         std::wstring s = argv[i];
@@ -150,8 +157,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
     if (!a.R.init(h, r.right, r.bottom, err)) { MessageBoxW(nullptr, wide(err).c_str(), L"惑星シミュレーター", MB_ICONERROR); return 1; }
     BOOL dark = TRUE; DwmSetWindowAttribute(h, 20, &dark, sizeof dark);
     A = &a;
-    a.root = Engine::findRoot();
-    { wchar_t p[2048]; GetModuleFileNameW(nullptr, p, 2048); std::wstring e = p; e.resize(e.find_last_of(L'\\')); a.outDir = (a.root.empty() ? e : a.root) + L"\\out"; }
+    a.outDir = Engine::self();                                          // planet.exe と同じフォルダーの out。開発中（app\build の中）は、リポジトリの out
+    a.outDir.resize(a.outDir.find_last_of(L'\\'));
+    if (GetFileAttributesW((a.outDir + L"\\..\\version.rc.in").c_str()) != INVALID_FILE_ATTRIBUTES) a.outDir += L"\\..\\..";
+    a.outDir += L"\\out";
     ImGui::CreateContext();
     ImGui::GetIO().IniFilename = nullptr;
     fonts(a, narrow(opt[L"font"]), narrow(opt[L"bold"]));

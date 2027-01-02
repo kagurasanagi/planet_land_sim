@@ -1,4 +1,4 @@
-// Python の set（0以上の整数を入れたもの）と同じ順に並ぶ集まり。国の歴史のいくつかの場所で、この順が結果に効く（wars.end_state など）
+// 0以上の整数の集まり。並ぶ順は、Python の set と同じ決まりにしてある。国の歴史のいくつかの場所で、この順が結果に効く（wars.end_state など）
 #pragma once
 #include <cstdint>
 #include <vector>

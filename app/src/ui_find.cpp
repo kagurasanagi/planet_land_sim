@@ -5,6 +5,8 @@
 #include <ctime>
 #include <fstream>
 #include "imgui.h"
+
+namespace atlas {
 using namespace ImGui;
 
 static const ImVec4 SUB{0.60f, 0.67f, 0.77f, 1};
@@ -181,3 +183,4 @@ std::wstring App::exportNames() {
     const std::wstring p = outDir + L"\\" + fileName(title() + "-名前と読み") + L".csv";
     return save(p, o) ? p : L"";
 }
+}  // namespace atlas

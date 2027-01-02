@@ -1,4 +1,4 @@
-// あとで起こす出来事の番号。Python の planet/acts.py の ACTS と、名前も順も同じにする（tests/test_native.py が比べる）
+// あとで起こす出来事の番号。起こす中身は acts.cpp
 #pragma once
 
 #define ACTS(F)                                                                                          \

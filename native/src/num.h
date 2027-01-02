@@ -1,4 +1,4 @@
-// numpy と同じ答えになる、足し算など
+// 足し算などの決まった手順。足す順まで決めてあるので、同じ種からはいつも同じ歴史になる（順は numpy に合わせてある）
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -52,7 +52,6 @@ template <class F> std::vector<int64_t> np_argsort(int64_t n, F key) {
 inline double np_pow(double x, double p) { return p == 0.5 ? std::sqrt(x) : p == 2 ? x * x : std::pow(x, p); }
 inline float np_pow(float x, float p) { return p == 0.5f ? std::sqrt(x) : p == 2 ? x * x : std::pow(x, p); }
 
-// planet/exact.py と同じ
 inline double dot3(const double* a, const double* b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 inline double arc_km(const double* a, const double* b) { return std::acos(clip(dot3(a, b), -1, 1)) * R_KM; }      // 球の上の距離
 

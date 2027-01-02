@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+namespace atlas {      // 計算の部分（native/）にも Json など同じ名前の型があるので、分けておく
+
 constexpr float PI = 3.14159265358979f;
 
 struct V3 {
@@ -89,3 +91,4 @@ bool inflateZlib(const uint8_t* in, size_t n, uint8_t* out, size_t outN);
 std::string fold(const std::string& t, float width);              // 日本語の決まりに沿って改行を入れる（ui_story.cpp）
 std::wstring wide(const std::string& s);
 std::string narrow(const std::wstring& s);
+}  // namespace atlas

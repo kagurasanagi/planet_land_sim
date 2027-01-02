@@ -1,0 +1,13 @@
+# 名前づくりの表（このフォルダーのファイル）を、C++ に入れる数の並びにする
+set(BODY "#include \"data.h\"\n")
+set(ROWS "")
+file(GLOB FILES ${DIR}/*.txt ${DIR}/*.json)
+foreach(f ${FILES})
+  get_filename_component(n ${f} NAME)
+  string(MAKE_C_IDENTIFIER ${n} id)
+  file(READ ${f} hex HEX)
+  string(REGEX REPLACE "(..)" "0x\\1," hex "${hex}")
+  string(APPEND BODY "static const unsigned char ${id}[] = {${hex}};\n")
+  string(APPEND ROWS "    if (name == \"${n}\") return {(const char*)${id}, sizeof ${id}};\n")
+endforeach()
+file(WRITE ${OUT} "${BODY}std::string_view data_file(std::string_view name) {\n${ROWS}    return {};\n}\n")

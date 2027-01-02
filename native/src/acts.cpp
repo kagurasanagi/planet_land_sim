@@ -1,4 +1,4 @@
-// 予定していたことを起こす。planet/acts.py の表と同じ
+// 予定していたことを起こす。番号は acts.h
 #include <stdexcept>
 
 #include "parts.h"

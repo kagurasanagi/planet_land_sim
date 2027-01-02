@@ -1,7 +1,14 @@
-// 外交: 国どうしの仲と恨み、兵と国力、外交の方針、婚姻、主従、同盟と連合、宣戦と口実づくり。planet/wars.py の前半と同じ計算
+// 国どうしの関係・外交の方針・戦争・講和・同盟・朝貢。
 //
-// 仲や恨みの表（wars_fr など）は32ビットの小数。numpy と同じ答えにするため、0.2f のような32ビットの数との計算は32ビットで、
-// 64ビットの値（国力、正統性など）がまざった所からは64ビットで計算する。
+// 合わせた数字: 列強が戦争をしている年の割合 約48%、長さの平均 約3.4年（Woods & Baltzly 1915）、始めた側の勝ち 約55%（Lindley & Schildkraut）、
+// 同盟が守られる割合 約75%（Leeds 2003）、1年に切れる割合 約7%（Jackson & Nei）。重みの多くは、ここで決めた値。
+// 宣戦には大義がいる。国境・征服・資源・朝貢の戦争は、先に何年かかけて口実を整える（正当化）。しくみは歴史戦略ゲーム（Hearts of Iron IV の正当化、
+// Europa Universalis IV の請求権、Victoria 3 の開戦前の譲歩）を参考にした。年数や率は、ここで決めた値。
+// 戦争で取ったマスは「占領」で、持ち主が変わるのは講和の時。だから国境は毎年ちらつかず、何年に誰がどこを得たかが残る。
+// 時刻はすべて年の小数（1か月 = 1/12）。小さな戦争は3か月ぶんをまとめて引いて月を割りあて、口実づくりは毎月進める。1年ぶんの率は、1年ずつ計算していたときと同じ。
+//
+// この部品は前半（仲と恨み、方針、婚姻、主従、同盟、宣戦と口実づくり）。戦いと占領、講和と割譲は wars_battle.cpp。
+// 仲や恨みの表（wars_fr など）は32ビットの小数。0.2f のような32ビットの数との計算は32ビットで、64ビットの値（国力、正統性など）がまざった所からは64ビットで計算する。
 #include "wars.h"
 
 #include <array>
@@ -79,7 +86,7 @@ void wars::end_state(State& w, int64_t s, int64_t y) {
     const int64_t S = w.S;
     std::set<int64_t> in(w.wars_war + s * S, w.wars_war + (s + 1) * S);
     in.erase(0);
-    for (int64_t k : PySet(in).list()) {                            // 戦争を終える順は、Python の set の並び
+    for (int64_t k : PySet(in).list()) {                            // 戦争を終える順は、PySet の並び
         War* r = w.wars_id.find(k);
         if (!r) continue;
         if (r->A[0] == s || r->B[0] == s)
@@ -457,7 +464,7 @@ void wars::coalition(State& w, int64_t h, int64_t y) {
     const int64_t S = w.S;
     const double* P = w.wars_P;
     Ints near_by = neighbors(w, h), all = near_by, m;
-    PySet friends;                                                  // 国境を接する国の、同盟国。並びは Python の set と同じ
+    PySet friends;                                                  // 国境を接する国の、同盟国
     for (int64_t s : near_by)
         for (int64_t t = 0; t < S; t++)
             if (w.wars_ally[s * S + t]) friends.add(t);
@@ -468,7 +475,7 @@ void wars::coalition(State& w, int64_t h, int64_t y) {
         if (w.wars_lord[t] >= 0 || w.wars_ally[th] || w.wars_war[th] || !(w.wars_truce[th] < (float)w.now())) continue;
         float v = 0.3f + 0.5f * eff(w, t, 2) + 0.8f * w.wars_gr[th];
         double fear = std::log(P[h] / std::max(P[t], 0.05)) - 1, u = w.wars_rng.random();
-        if (fear > 0 ? u < sig(v - 0.8 * fear) : (float)u < sig(v)) m.push_back(t);      // 引くものがなければ、Python では32ビットのまま
+        if (fear > 0 ? u < sig(v - 0.8 * fear) : (float)u < sig(v)) m.push_back(t);      // 引くものがなければ、32ビットのまま
     }
     double sum = 0;
     for (int64_t t : m) sum += P[t];

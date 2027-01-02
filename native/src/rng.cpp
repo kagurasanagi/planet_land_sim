@@ -69,7 +69,6 @@ Rng::Rng(const std::vector<uint64_t>& v) : own_(new Own), g_(&own_->g) {
     pcg64_set_seed(&own_->s, w, w + 2);
 }
 Rng::Rng(std::initializer_list<uint64_t> v) : Rng(std::vector<uint64_t>(v)) {}
-Rng::Rng(bitgen* g) : g_(g) {}
 Rng::Rng(Rng&&) noexcept = default;
 Rng& Rng::operator=(Rng&&) noexcept = default;
 Rng::~Rng() = default;
@@ -81,6 +80,7 @@ double Rng::uniform(double lo, double hi) { return random_uniform(g_, lo, hi - l
 double Rng::exponential(double s) { return random_exponential(g_, s); }
 double Rng::gamma(double k, double s) { return random_gamma(g_, k, s); }
 double Rng::lognormal(double m, double s) { return random_lognormal(g_, m, s); }
+double Rng::gumbel(double m, double s) { return random_gumbel(g_, m, s); }
 int64_t Rng::poisson(double lam) { return random_poisson(g_, lam); }
 int64_t Rng::geometric(double p) { return random_geometric(g_, p); }
 int64_t Rng::binomial(int64_t n, double p) {

@@ -3,6 +3,8 @@
 #include "app.h"
 #include <algorithm>
 
+namespace atlas {
+
 static float hash(int i, int k) {
     uint32_t x = (uint32_t)i * 374761393u + (uint32_t)k * 668265263u + 1013904223u;
     x = (x ^ (x >> 13)) * 1274126177u; x ^= x >> 16; x = x * 2246822519u; x ^= x >> 13;
@@ -75,3 +77,4 @@ const char* birthText(float t) {
     for (auto& x : s) if (t >= x.first) r = x.second;
     return r;
 }
+}  // namespace atlas

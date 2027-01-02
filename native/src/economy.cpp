@@ -1,6 +1,11 @@
-// 経済: 人口、作柄、疫病、税と国庫、技術、資源、都市。planet/economy.py と同じ計算
+// 人口・作柄・疫病・税と国庫・技術・資源・都市。
 //
-// 式の中の f の付く数は、Python で32ビットの小数の配列とかけている所。足す順と、途中でどちらの小数に丸めるかも Python とそろえてある。
+// 単位: 1石 = 1人が1年に食べる穀物。生産 y = 2.1-0.8x 石/人（x = 人口/収容力）。だから人口が増えるほど、1人あたりの余りと税が減る
+// （Turchin & Nefedov の構造人口動態の簡単な形）。係数の多くは、次の値に合うように手で決めた。
+//   歳入/生産 : 明の最大8.6%、清2.1%（Broadberry, Guan & Li 2021）   軍費/歳入 : カスティーリャ 39〜72%（Drelichman & Voth）
+//   世界人口  : HYDE 3.2（Klein Goldewijk et al. 2017）           増加率 0.015/年（Turchin–Korotayev モデル）
+//
+// 式の中の f の付く数は、32ビットの小数で計算する所。足す順や丸める所を変えると、同じ種でも別の歴史になる。
 #include "life.h"
 #include "num.h"
 
@@ -149,7 +154,7 @@ void spill(State& w) {
 // 作柄。波の形の天候と、ときどき来る寒さ
 void weather(State& w, int64_t y) {
     Rng& g = w.eco_rng;
-    volatile double one = -1.0, two = -2.0;                                 // exp を、ビルドのときでなく動くときに計算させる（Python と同じ関数を使うため）
+    volatile double one = -1.0, two = -2.0;                                 // exp を、ビルドのときでなく動くときに計算させる（ビルドのときの値は、最後の桁が違うことがある）
     double keep = std::exp(one / 60), fresh = std::sqrt(1 - std::exp(two / 60));
     for (int k = 0; k < 24; k++) w.eco_long[k] = w.eco_long[k] * keep + g.normal() * fresh;
     if (g.random() < 1.0 / 160) {
@@ -174,7 +179,7 @@ void economy::skills(State& w, int64_t y) {
         double m[TECHS], up = 1;
         for (int k = 0; k < TECHS; k++) m[k] = w.eco_T[c * TECHS + k] * MIL[k], up *= w.eco_T[c * TECHS + k] ? w.eco_gain[k] : 1.0;
         w.eco_mil[c] = (float)np_sum(m, TECHS);
-        w.eco_mult[c] = 0.125 * up;
+        w.eco_mult[c] = 0.125 * up;                                        // 全部そろうと約1.18
         w.eco_capa[c] = w.ok[c] ? w.cap0[c] * w.eco_mult[c] : w.cap0[c] * (0.25 + 0.35 * y / w.start);      // 農耕に向かない土地も、牧畜などで少しずつ増える
     }
 }

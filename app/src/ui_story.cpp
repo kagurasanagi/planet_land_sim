@@ -2,6 +2,8 @@
 #include "app.h"
 #include <algorithm>
 #include "imgui.h"
+
+namespace atlas {
 using namespace ImGui;
 
 static const ImVec4 SUB{0.60f, 0.67f, 0.77f, 1}, BAD{1, 0.55f, 0.45f, 1}, GOOD{0.60f, 0.88f, 0.62f, 1};
@@ -414,3 +416,4 @@ void App::worldPanel() {
     Spacing(); if (CollapsingHeader("選んだ地点", ImGuiTreeNodeFlags_DefaultOpen)) spotPanel();
     Spacing(); PushTextWrapPos(0); TextColored(SUB, "都市国家（約6万km²未満）の領土は、最終状態まで非表示"); PopTextWrapPos();
 }
+}  // namespace atlas

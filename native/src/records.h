@@ -1,6 +1,6 @@
-// 国の歴史の状態のうち、行の並びや辞書で持つもの。Python 側の同じ表は planet/state.py の TABLES
+// 国の歴史の状態のうち、行の並びや辞書で持つもの
 //
-// 行は each で項目を順に渡す。項目の順は TABLES の種類の並びと、名前は Python の項目の名前とそろえる。
+// 行は each で項目を順に渡す。保存するファイルの列も、この順になる。
 #pragma once
 #include <array>
 #include <cstdint>
@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-// 書き足す記録。見本では、その回より前の行は持たず、数だけを base に入れる
+// 書き足す記録。途中から始めるときは、それより前の行を持たず、数だけを base に入れる
 template <class T> struct Log {
     std::vector<T> rows;
     int64_t base = 0;
@@ -28,7 +28,7 @@ template <int H, class... T> struct Runs {
     int64_t base = 0;
 };
 
-// 入れた順を覚えている辞書（Python の dict と同じ）。上書きは元の位置のまま。消すと、後ろが詰まる
+// 入れた順を覚えている辞書。上書きは元の位置のまま。消すと、後ろが詰まる
 template <class K, class V> class Dict {
 public:
     std::vector<std::pair<K, V>> items;
@@ -78,7 +78,7 @@ struct Event {                                         // 年表の1行。a, b �
     int64_t size = 0;
     EACH { X(y) X(kind) X(a) X(b) X(cell) X(val) X(size) }
 };
-struct Why {                                           // 出来事の理由。luck: 0 条件がそろえば必ず、1 条件と乱数、2 乱数（why.py）
+struct Why {                                           // 出来事の理由。luck: 0 条件がそろえば必ず、1 条件と乱数、2 乱数
     std::string text;
     int64_t luck = 0;
 };

@@ -1,4 +1,4 @@
-// 政体の一覧と違い（planet/forms.py）、出来事の種類（planet/nations.py の KINDS）
+// 政体の一覧と違い、出来事の種類
 #pragma once
 #include <cstdint>
 #include <initializer_list>
@@ -10,7 +10,7 @@ constexpr bool is_in(int64_t f, std::initializer_list<int> v) {
         if (f == x) return true;
     return false;
 }
-constexpr bool elected(int64_t f) { return is_in(f, {REPUBLIC, THEO, PAPAL, FED, USA}); }      // 治める人を選ぶ政体
+constexpr bool elected(int64_t f) { return is_in(f, {REPUBLIC, THEO, PAPAL, FED, USA}); }      // 治める人を選ぶ政体。君主の家がなく、婚姻もしない
 constexpr bool royal(int64_t f) { return is_in(f, {KING, DUCHY, MARCH, UNITED}); }             // 王とそれに近い君主の国
 constexpr bool league(int64_t f) { return is_in(f, {FED, USA}); }                              // 州の集まった国
 //                             首長  王国  帝国  共和  神権  汗国  公国  侯国  教皇  連邦  合衆  連合王
@@ -18,7 +18,7 @@ constexpr double F_ATT[] = {0.8, 1.0, 1.1, 0.9, 0.8, 1.35, 0.95, 0.9, 0.5, 0.85,
 constexpr double F_DEF[] = {1.0, 1.0, 1.0, 1.2, 1.1, 0.85, 1.05, 1.1, 1.2, 1.2, 1.15, 1.05};
 constexpr double F_REACH[] = {0.6, 1.0, 1.2, 0.8, 1.0, 1.4, 0.9, 0.8, 0.8, 1.1, 1.2, 1.1};
 constexpr double F_TAX[] = {0.7, 1.0, 1.05, 1.1, 1.0, 0.6, 1.0, 1.0, 1.0, 0.95, 1.05, 1.0};
-constexpr int TITLES[] = {5, 14};                                                              // 公国、王国を名のれる広さ（マス）
+constexpr int TITLES[] = {5, 14};                                                              // 公国、王国を名のれる広さ（マス。約6万km²、約17万km²）
 constexpr Form crown_of(int64_t n) { return n >= TITLES[1] ? KING : n >= TITLES[0] ? DUCHY : MARCH; }
 
 constexpr std::string_view KINDS[] = {

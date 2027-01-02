@@ -1,6 +1,6 @@
-// 国の歴史の関数のうち、ほかの部品から呼ぶもの。namespace と関数の名前は、planet/*.py の同じ名前のものと同じ
+// 国の歴史の関数のうち、ほかの部品から呼ぶもの。namespace の名前は、中身のある .cpp の名前と同じ
 //
-// 引数の順も Python と同じ（省ける引数は、構造体にまとめたものがある）。国は席の番号 s、マスは c、年は y。
+// 国は席の番号 s、マスは c、年は y。
 #pragma once
 #include <cmath>
 #include <limits>
@@ -10,7 +10,7 @@
 #include "forms.h"
 #include "state.h"
 
-constexpr double NONE = std::numeric_limits<double>::quiet_NaN();      // Python の None にあたる小数
+constexpr double NONE = std::numeric_limits<double>::quiet_NaN();      // 値がないことを表す小数
 
 // 君主になる人: 能力と性格（統治・軍事・外交・野心・寛容・奢侈）、年齢、家臣だったときの人の番号、家
 struct Ruler {
@@ -39,7 +39,7 @@ bool touch(const State& w, int64_t a, int64_t b);
 // 予定していたことを起こす（acts.cpp）
 void run_act(State& w, int64_t y, const Act& a);
 
-// ---- 国（nations.py） ----
+// ---- 国 ----
 namespace nations {
 struct Note {
     int64_t a = -1, b = -1, cell = -1;
@@ -89,7 +89,7 @@ void close(State& w, int64_t y);                                          // 最
 std::unique_ptr<State> begin(const Store& in);                             // はじめの状態。入力は begin.cpp の頭に書いてある
 }
 
-// ---- 組A: 軍（armies.py） ----
+// ---- 組A: 軍 ----
 namespace armies {
 void start_year(State& w, int64_t y);
 void raise_(State& w, int64_t war);
@@ -100,7 +100,7 @@ std::string tell(const State& w, int64_t k);
 void turned(State& w, int64_t s, int64_t lead, int64_t war, int64_t k);
 void slain(State& w, int64_t s, int64_t u, int64_t row, int64_t k);
 void desert(State& w, int64_t t, int64_t l, int64_t k);
-// 軍の道（A*）。gate: 国の席ごとの、軍が入れるか（planet/armies.py の gate）。goal が -1 なら、入れる国の一番近いマスへ。out に入るマスの数を返す
+// 軍の道（A*）。gate: 国の席ごとの、軍が入れるか。goal が -1 なら、入れる国の一番近いマスへ。out に入るマスの数を返す
 int way(const State& w, const int8_t* gate, int from, int goal, int most, int32_t* out);
 int64_t holder(const State& w, int64_t c);                                 // マス c の持ち主（占領している国、なければ領土としている国）
 int64_t land(const State& w, int64_t c);                                   // マス c がどの国の土地か。だれも住めない荒れ地は、地図と同じく、近くの国の土地とみなす
@@ -108,7 +108,7 @@ bool shut(const State& w, const int8_t* gate, int64_t c);                  // �
 void captives(State& w);                                                   // 捕虜の行く末。1か月に1度
 }
 
-// ---- 組B: 外交と戦争（wars.py） ----
+// ---- 組B: 外交と戦争 ----
 namespace wars {
 void start(State& w, int64_t s, int64_t parent, int64_t y);
 void end_state(State& w, int64_t s, int64_t y);
@@ -129,7 +129,7 @@ void coalition(State& w, int64_t h, int64_t y);
 void aim(State& w, int64_t a, int64_t d, int64_t y, double r);
 }
 
-// ---- 組C: 経済、民族、宗教、季節、街道（economy.py, folk.py, faith.py, season.py, roads.py） ----
+// ---- 組C: 経済、民族、宗教、季節、街道 ----
 namespace economy {
 void start(State& w, int64_t s, int64_t parent, const Ints& c);
 void year(State& w, int64_t y);
@@ -148,13 +148,13 @@ void start(State& w, int64_t s, int64_t parent);
 void set(State& w, int64_t s, int64_t k, int64_t y);
 void year(State& w, int64_t y);
 }
-namespace season { void quarter(State& w, int64_t m); }                     // Python の ratio は、いつも eco.ratio
+namespace season { void quarter(State& w, int64_t m); }
 namespace roads {
 void year(State& w, int64_t y);
 void opened(State& w, int64_t s, int64_t c, double km, int64_t n, int64_t why, int64_t y);
 }
 
-// ---- 組D: 君主、家臣、国どうしの結びつき、教皇、出来事の理由（rulers.py, court.py, unions.py, church.py, cause.py） ----
+// ---- 組D: 君主、家臣、国どうしの結びつき、教皇、出来事の理由 ----
 namespace rulers {
 std::array<double, 6> fresh(State& w, bool founder = false);
 std::array<double, 6> best(State& w, int64_t k, int64_t like = -1);

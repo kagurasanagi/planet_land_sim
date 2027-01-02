@@ -264,7 +264,7 @@ struct Load {
     template <class T> void list(const std::string& n, std::vector<T>& v) const {
         auto a = get(n);
         if (!a) return;
-        if (!a->size()) return v.clear();                            // 空の配列は、型を問わない（Python の None など）
+        if (!a->size()) return v.clear();                            // 空の配列は、型を問わない
         if (sizeof(T) * a->size() != a->bytes.size() || (a->type != code<T>() && a->type != "b1")) throw std::runtime_error(n + " の型が違う: " + a->type);
         v = a->list<T>();
     }

@@ -1,4 +1,4 @@
-// 名前のついた配列の集まり。途中の状態や見本を、ファイルに保存して読む。書き方は tools/golden.py の save と同じ
+// 名前のついた配列の集まり。途中の状態を、ファイルに保存して読む
 #pragma once
 #include <cstdint>
 #include <filesystem>
@@ -24,6 +24,7 @@ template <> inline const char* code<uint8_t>() { return "u1"; }
 template <> inline const char* code<int16_t>() { return "i2"; }
 template <> inline const char* code<uint16_t>() { return "u2"; }
 template <> inline const char* code<int32_t>() { return "i4"; }
+template <> inline const char* code<uint32_t>() { return "u4"; }
 template <> inline const char* code<int64_t>() { return "i8"; }
 template <> inline const char* code<uint64_t>() { return "u8"; }
 template <> inline const char* code<float>() { return "f4"; }

@@ -2,6 +2,8 @@
 #include "app.h"
 #include <algorithm>
 #include "imgui.h"
+
+namespace atlas {
 using namespace ImGui;
 
 static const ImVec4 SUB{0.60f, 0.67f, 0.77f, 1}, BRIGHT{0.90f, 0.93f, 0.96f, 1};
@@ -286,3 +288,4 @@ std::vector<std::string> App::reasonsOf(int w) const {
     if (const int i = S.seriesAt(a, y), j = S.seriesAt(b, y); i >= 0 && j >= 0) o.push_back(fmt("兵は%s人と%s人、面積は%.0f万km²と%.0f万km²", manText(S.sr_men[i] * 10.0).c_str(), manText(S.sr_men[j] * 10.0).c_str(), S.area(i) / 1e4, S.area(j) / 1e4));
     return o;
 }
+}  // namespace atlas

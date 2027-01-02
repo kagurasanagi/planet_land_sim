@@ -1,8 +1,12 @@
-"""planet/data/japan.txt（「一般名詞」の名付けで使う、日本の地名の表）を作る。
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["openpyxl"]
+# ///
+"""native/data/japan.txt（「一般名詞」の名付けで使う、日本の地名の表）を作る。
 
 市区町村名と読みは、総務省「全国地方公共団体コード」（令和6年1月1日現在）の Excel から取る。旧国名は手書き。
   curl -L -o code.xlsx https://www.soumu.go.jp/main_content/000925835.xlsx
-  uv run --no-project --with openpyxl python tools/japan.py code.xlsx
+  uv run tools/japan.py code.xlsx
 """
 import re
 import sys
@@ -27,7 +31,7 @@ FIX = dict(w.split(":") for w in "庄内:しょうない 中之条:なかのじ�
 DROP = {"中央", "港", "東", "西", "南", "北"}                                 # 市・区・町・村を取ると、地名と分からなくなるもの
 
 
-NOUN = {w.split(":")[0] for x in (Path(__file__).parents[1] / "planet" / "data" / "nouns.txt").read_text(encoding="utf8").splitlines() if ": " in x and x[0] != "#" for w in x.split(": ", 1)[1].split()}   # 一般名詞の表と同じ字の名は入れない
+NOUN = {w.split(":")[0] for x in (Path(__file__).parents[1] / "native" / "data" / "nouns.txt").read_text(encoding="utf8").splitlines() if ": " in x and x[0] != "#" for w in x.split(": ", 1)[1].split()}   # 一般名詞の表と同じ字の名は入れない
 
 
 def hira(s):
@@ -66,7 +70,7 @@ def main(path):
                 seen.add(a)
                 ts.append(show(a, FIX.get(a, y)))
         out.append(f"{area}: {' '.join(ts)}")
-    f = Path(__file__).parents[1] / "planet" / "data" / "japan.txt"
+    f = Path(__file__).parents[1] / "native" / "data" / "japan.txt"
     f.write_text("\n".join(out) + "\n", encoding="utf8", newline="\n")
     print(f, len(old), len(pref), len(seen) - len(old) - len(pref) - len(DROP | NOUN))
 

@@ -1,4 +1,4 @@
-// 軍の道。planet/armies.py の way と同じ A*
+// 軍の道を探す（A*）
 #include <numeric>
 #include <queue>
 

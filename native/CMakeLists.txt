@@ -1,13 +1,13 @@
 cmake_minimum_required(VERSION 3.20)
 project(PlanetCore C CXX)
 
-# 計算の部分。core.dll は Python からも呼べる窓口、core_test.exe は部品ごとの確かめ
+# 計算の部分。アプリは、ここの world を中に入れる。core_test.exe は部品ごとの試験、judge.exe は計算の結果が地球や歴史らしいかの確かめ
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
-# 追加の部品なしで動くように、VC の部品は中に入れる。exp や log は Windows の ucrtbase.dll を使う（Python と同じ答えにするため）
+# 追加の部品なしで動くように、VC の部品は中に入れる。exp や log は Windows の ucrtbase.dll を使う（中に入れる版は、最後の桁が違うことがある）
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
 add_link_options(/NODEFAULTLIB:libucrt.lib /DEFAULTLIB:ucrt.lib)
 add_compile_options(/utf-8 /W3 /wd4244 /wd4267 /wd4305 /wd4838 /fp:precise)
@@ -19,13 +19,9 @@ target_include_directories(numpy_random PUBLIC ${NP})
 target_compile_options(numpy_random PUBLIC /wd4146)
 
 file(GLOB SRC CONFIGURE_DEPENDS src/*.cpp)
-list(FILTER SRC EXCLUDE REGEX "api\\.cpp$")
 add_library(corelib STATIC ${SRC})
 target_include_directories(corelib PUBLIC src)
 target_link_libraries(corelib PUBLIC numpy_random)
-
-add_library(core SHARED src/api.cpp)
-target_link_libraries(core PRIVATE corelib)
 
 file(GLOB TESTS CONFIGURE_DEPENDS test/*.cpp)
 add_executable(core_test ${TESTS})
@@ -44,6 +40,7 @@ find_program(SPIRV_VAL spirv-val PATHS ${VK}/Bin NO_DEFAULT_PATH REQUIRED)
 set(SH ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 file(MAKE_DIRECTORY ${SH})
 file(GLOB HLSL CONFIGURE_DEPENDS gpu/shaders/*.hlsl)
+file(GLOB HLSLI CONFIGURE_DEPENDS gpu/shaders/*.hlsli)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${HLSL})
 set(INCS "#include <cstddef>\n#include <cstdint>\nstruct Shader { const char* name; const uint32_t* code; size_t size; };\n")
 set(ROWS "")
@@ -57,7 +54,7 @@ foreach(f ${HLSL})
       COMMAND ${DXC_VK} ${VKARGS} -Fo ${SH}/${k}.spv ${f}
       COMMAND ${SPIRV_VAL} --target-env vulkan1.2 --scalar-block-layout ${SH}/${k}.spv
       COMMAND ${CMAKE_COMMAND} -DIN=${SH}/${k}.spv -DOUT=${SH}/${k}.h -DNAME=sh_${k} -P ${CMAKE_CURRENT_SOURCE_DIR}/gpu/embed.cmake
-      DEPENDS ${f} ${CMAKE_CURRENT_SOURCE_DIR}/gpu/shaders/common.hlsli ${CMAKE_CURRENT_SOURCE_DIR}/gpu/embed.cmake VERBATIM)
+      DEPENDS ${f} ${HLSLI} ${CMAKE_CURRENT_SOURCE_DIR}/gpu/embed.cmake VERBATIM)
     list(APPEND SHADERS ${SH}/${k}.h)
     string(APPEND INCS "#include \"${k}.h\"\n")
     string(APPEND ROWS "    {\"${k}\", sh_${k}, sizeof sh_${k}},\n")
@@ -67,4 +64,23 @@ file(CONFIGURE OUTPUT ${SH}/shaders.cpp CONTENT "${INCS}extern const Shader SHAD
 
 add_library(coregpu STATIC gpu/gpu.cpp ${SH}/shaders.cpp ${SHADERS})
 target_include_directories(coregpu PUBLIC gpu PRIVATE ${SH} ${VK}/Include)
-target_link_libraries(core_test PRIVATE coregpu)
+
+# ---- 惑星の計算 ----
+# world/*.cpp は、大地の歴史から、気候、国の歴史、名前、惑星ファイルの書き出しまで。GPU も使う
+add_library(miniz STATIC third_party/miniz/miniz.c)
+target_include_directories(miniz PUBLIC third_party/miniz)
+file(GLOB WORLD CONFIGURE_DEPENDS world/*.cpp)
+file(GLOB DATA CONFIGURE_DEPENDS data/*.txt data/*.json)                  # 名前づくりの表。プログラムの中に入れる
+set(DATA_CPP ${CMAKE_CURRENT_BINARY_DIR}/data.cpp)
+add_custom_command(OUTPUT ${DATA_CPP}
+  COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_CURRENT_SOURCE_DIR}/data -DOUT=${DATA_CPP} -P ${CMAKE_CURRENT_SOURCE_DIR}/data/embed.cmake
+  DEPENDS ${DATA} data/embed.cmake VERBATIM)
+add_library(world STATIC ${WORLD} ${DATA_CPP})
+target_include_directories(world PUBLIC world)
+target_link_libraries(world PUBLIC corelib coregpu miniz PRIVATE bcrypt normaliz)
+target_link_libraries(core_test PRIVATE world)
+
+# 判定: できあがった惑星や地球の地形で計算し、目標の範囲と比べる（tools/judge.cpp）
+file(GLOB JUDGE CONFIGURE_DEPENDS tools/*.cpp)
+add_executable(judge ${JUDGE})
+target_link_libraries(judge PRIVATE world)

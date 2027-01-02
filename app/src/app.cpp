@@ -4,6 +4,8 @@
 #include <cstdarg>
 #include "imgui.h"
 
+namespace atlas {
+
 const char* CHAPTER_NAME[CH_COUNT] = {"地殻変動", "氷期", "人類拡散", "国家変遷", "生成結果", "惑星形成"};
 const int CHAPTER_ORDER[CH_COUNT] = {CH_BIRTH, CH_EARTH, CH_ICE, CH_PEOPLE, CH_NATION, CH_NOW};
 const char* LAYER_NAME[LAYER_COUNT] = {"地表", "標高", "プレート", "海底年齢", "地殻厚", "大陸の起源", "マントル", "植生", "国家", "言語", "人口密度", "気温", "降水量", "到達時期", "民族・言語", "政体", "宗教", "主従と連合", "守備の兵"};
@@ -86,10 +88,9 @@ std::string NewPlanet::json() const {
            fmt(",\"total\":%g,\"plates\":%d,\"continents\":%g,\"water\":%g,\"hotspots\":%d,\"erosion\":%g,\"stiff\":%g,\"star\":%g,\"tilt\":%g,\"naming\":%d,\"people\":%d,\"f\":%d,\"fine\":%d,\"every\":%d}", total, plates, continents, water, hotspots, erosion,
                stiff, star, tilt, naming, people, quality ? 256 : 128, quality ? 1024 : 512, quality ? 4 : 2);
 }
-// 国の歴史5000年（1か月刻み）に約19分かかる。国のマスは画質によらず同じなので、どちらにも同じだけ入る
-float NewPlanet::minutes() const { return quality ? 7 + (total + 150) * 0.85f / 60 : 5 + (total + 150) * 0.55f / 60; }
+// 大地の歴史は、はじめの慣らしの150百万年を入れて、100万年ごとに0.32秒か0.22秒。残りは氷期、細かい地形、国の歴史（約2分）など（RTX 3060 で測った値）
+float NewPlanet::minutes() const { return quality ? 4 + (total + 150) * 0.32f / 60 : 3 + (total + 150) * 0.22f / 60; }
 bool App::create(const NewPlanet& n) {
-    if (root.empty()) { say("計算プログラムが見つかりません（planet フォルダーが必要）", 8); return false; }
     std::string base = n.name[0] ? n.name : "惑星";
     if (n.seed[0]) base += std::string("-") + n.seed;
     std::wstring w = wide(base), p;
@@ -104,7 +105,7 @@ bool App::create(const NewPlanet& n) {
     if (h == INVALID_HANDLE_VALUE) { say("ファイルを作成できません: " + narrow(p), 8); return false; }
     CloseHandle(h);
     std::string err;
-    if (!E.start(root, p, n.json(), err)) { say(err, 8); return false; }
+    if (!E.start(p, n.json(), err)) { say(err, 8); return false; }
     P.open(p);
     ch = CH_BIRTH; playing = chain = true; follow = true;
     return true;
@@ -882,3 +883,4 @@ void App::endMovie(bool cancel) {
     if (cancel) { DeleteFileW(plan.path.c_str()); say("動画の書き出しを中止しました"); }
     else say(ok ? fmt("動画を保存（%d秒、処理時間 %.0f秒）: ", (int)std::lround((float)filmCount / plan.fps), nowSec() - filmFrom) + narrow(plan.path) : "動画の書き出しに失敗しました: " + M.error, 12);
 }
+}  // namespace atlas

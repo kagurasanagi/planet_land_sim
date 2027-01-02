@@ -1,7 +1,6 @@
-.venv/
+# 道具（tools/）が作るもの
 __pycache__/
 *.pyc
-.pytest_cache/
 # シミュレーションの出力（容量が大きいので管理しない）
 out/
 app/build/

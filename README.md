@@ -40,23 +40,23 @@ Windows 11 で動くアプリです。惑星名を入力して生成を開始す
 | 項目 | 条件 |
 |---|---|
 | OS | Windows 11（Windows 10 での動作は確認していません） |
-| グラフィックス | プレートの移動、侵食、気候などの計算に GPU を使うため、惑星の生成には NVIDIA の GPU が必須です。動作を確認しているのは GeForce RTX 3060 12GB だけなので、同等以上のものを用意してください。GPU のメモリーは、細かい地形を計算する段階で約4GB使います |
-| 空き容量 | アプリが約0.5GB。初期設定の場合、惑星1つにつき約1.3GB。このほかに計算途中の記録が約1.2GB残ります（惑星の表示には使わないので、計算が終わったら削除できます） |
-| 計算時間 | 初期設定（10億年、標準の解像度）で約23分（RTX 3060 の場合）。初めて生成するときは、GPU 用のプログラムを準備するため、さらに1分ほどかかります |
+| グラフィックス | プレートの移動、侵食、気候などの計算に GPU を使うため、惑星の生成には Vulkan 1.2 に対応した GPU が必要です。動作を確認しているのは GeForce RTX 3060 12GB だけです。AMD と Intel の GPU では、まだ確かめていません。GPU のメモリーは、細かい地形を計算する段階で約4GB使います |
+| 空き容量 | アプリが約10MB。初期設定の場合、惑星1つにつき約0.6GB |
+| 計算時間 | 初期設定（10億年、標準の解像度）で約10分（RTX 3060 の場合） |
 
-生成済みの惑星のファイル（`.planet`）を見るだけであれば、NVIDIA の GPU は不要です。
+生成済みの惑星のファイル（`.planet`）を見るだけであれば、Direct3D 11 が動く普通のパソコンで足ります。
 
 ## ダウンロードと起動
 
-1. [Releases](https://github.com/kagurasanagi/planet_land_sim/releases/latest) の「Assets」から、`planet_land_sim-版.zip`（約200MB）をダウンロードします。「Source code」と書かれたファイルには、アプリは入っていません
+1. [Releases](https://github.com/kagurasanagi/planet_land_sim/releases/latest) の「Assets」から、`planet_land_sim-版.zip`（約7MB）をダウンロードします。「Source code」と書かれたファイルには、アプリは入っていません
 2. zip を右クリックして「すべて展開」を選び、好きな場所に展開します。zip を開いた画面から直接起動すると動きません
 3. 展開したフォルダーの `planet.exe` をダブルクリックします
 
-計算に使う Python とパッケージは zip に入っているので、ほかに何かをインストールする必要はありません。
+計算のプログラムは `planet.exe` に入っているので、ほかに何かをインストールする必要はありません。
 
 初めて起動するときに「Windows によって PC が保護されました」と表示された場合は、「詳細情報」を押してから「実行」を押してください。このアプリには、配布元を証明する電子署名を付けていないため、この表示が出ることがあります。
 
-`planet.exe` だけを別のフォルダーに移動すると、惑星を生成できなくなります。移動するときは、フォルダーごと移してください。デスクトップから起動したい場合は、ショートカットを作ってください。
+生成した惑星は、`planet.exe` と同じ場所の `out` フォルダーに入ります。移動するときは、フォルダーごと移してください。デスクトップから起動したい場合は、ショートカットを作ってください。
 
 新しい版に替えるときは、別のフォルダーに展開して、前の版の `out` フォルダーを移すと、作成済みの惑星を引き続き開けます。
 
@@ -70,7 +70,7 @@ Windows 11 で動くアプリです。惑星名を入力して生成を開始す
 2. 「生成開始」を押します
 3. 大陸が動き始めたら、画面下の時間の帯を押すと、計算が終わったところまで見られます
 
-試しに短時間で作る場合は、「シミュレーション期間」を2億年、解像度を「低」にすると、8分ほどで終わります。
+試しに短時間で作る場合は、「シミュレーション期間」を2億年、解像度を「低」にすると、4分ほどで終わります。
 
 惑星名、シード、そのほかの設定がすべて同じであれば、同じパソコンでは同じ惑星ができます。
 
@@ -100,8 +100,7 @@ Windows 11 で動くアプリです。惑星名を入力して生成を開始す
 
 | 症状 | 確認すること |
 |---|---|
-| 「計算プログラムなし」と出る | zip を全部展開したか、`planet.exe` だけを別のフォルダーへ移動していないか |
-| 生成がすぐ止まる | NVIDIA の GPU とドライバーが入っているか、ほかのソフトが GPU のメモリーを使っていないか。`out` フォルダーの `惑星名.planet.log` に、止まった理由が残ります |
+| 生成がすぐ止まる | GPU が Vulkan 1.2 に対応しているか、グラフィックスドライバーが古くないか、ほかのソフトが GPU のメモリーを使っていないか。`out` フォルダーの `惑星名.planet.log` に、止まった理由が残ります |
 | ファイルを作成できないと出る | `Program Files` のような、書きこみに管理者の許可が要る場所に置いていないか |
 | 「Direct3D 11 を使用できません」と出る | グラフィックスドライバーが古くないか |
 | 同じ設定なのに違う惑星になった | パソコンやアプリの版が変わっていないか。変わると同じ結果にならないことがあります |
@@ -140,7 +139,6 @@ Windows 11 で動くアプリです。惑星名を入力して生成を開始す
 - 言葉の音: [NorthEuraLex](https://github.com/lexibank/northeuralex)（Dellert et al. 2020）、[Intercontinental Dictionary Series](https://github.com/lexibank/ids)（Key & Comrie 編）、[World Loanword Database](https://github.com/lexibank/wold)（Haspelmath & Tadmor 編）。いずれも CC BY 4.0。かなで書ける音に直して使っています
 - 地球との比較: [NOAA ETOPO](https://upwell.pfeg.noaa.gov/erddap/griddap/etopo180)（地形）、[PB2002](https://github.com/fraxen/tectonicplates)（プレートの形。Bird 2003、Hugo Ahlenius、Nordpil。ODC-BY）、[Müller et al. 2022](https://zenodo.org/records/13636799)（プレートの動きの復元。CC BY 4.0）
 - 画面: [Dear ImGui](https://github.com/ocornut/imgui)（MIT）
-- 計算: [NVIDIA Warp](https://github.com/NVIDIA/warp)（Apache License 2.0。NVIDIA の CUDA の部品を含みます）、[NumPy](https://numpy.org/)、[SciPy](https://scipy.org/)（BSD。NumPy の乱数と SciPy の最短経路は、C++ の計算部分にも組みこんでいます）、[Pillow](https://python-pillow.org/)（MIT-CMU）
-- 実行環境: [Python](https://www.python.org/)（PSF License）
+- 計算: [NumPy](https://numpy.org/) の乱数（BSD と MIT）、[SciPy](https://scipy.org/) の最短経路（BSD）、[miniz](https://github.com/richgel999/miniz)（MIT。データの圧縮）
 
-Releases の zip には、計算と実行環境のソフトウェアを同梱しています。それぞれの使用許諾の文の場所は、zip の `licenses\同梱物の使用許諾.txt` に書いています。
+画面と計算のソフトウェアは、`planet.exe` に組みこんでいます。使用許諾の文は、zip の `licenses` フォルダーに入っています。

@@ -1,7 +1,20 @@
-// 軍の位置、補給、占領、会戦。大きな戦争だけが、ここで1か月ずつ計算される。planet/armies.py と同じ計算（数字の根拠も、そちらにある）
+// 軍の位置と会戦。大きな戦争だけが、ここで1か月ずつ計算される。
 //
-// 道探し（way）は way.cpp。乱数（armies_rng）を引く順は Python と同じにしてあるので、式を並べかえるときは気をつける。
-// 兵の数の合計は、前から順に足す。
+// 国の兵は、都の守り、国境の守備、遠征軍に分かれる。遠征軍は大きな戦争のあいだだけ集められ、いるマスと率いる人を持つ。
+//   動く    1か月に約300km（1日10km。荷車を連れた軍の、休みを入れた平均）。地形、季節、海で遅くなり、街道で速くなる
+//   食べる  都からの荷と、その土地の蓄えで養う。足りない分だけ、病気と逃亡で減る
+//   通る    自分の国、同じ側で戦う国、同盟国、どの国のものでもない土地だけを通れる。敵の土地は、1マスずつ占領しながら進む。ほかの国の土地には入れない
+//   孤立    帰る道を断たれた軍は、敵の土地を占領しながら帰ろうとし、追撃を受ける。同盟国でない国の中では動けない。どちらも、やがて降伏して捕虜になる
+//   捕虜    交換か身代金で帰る。どちらもなければ奴隷にされる
+//   落とす  敵の土地を1マスずつ占領する。都は時間がかかる
+//   戦う    敵の軍と隣り合うと、両軍の見積もりから会戦になるかを決め、6つの段階に分けて計算する
+// 会戦の種類（包囲、待ち伏せ、奇襲）は、地形、天気、軍の分かれ方、両軍の将軍の能力がそろったときに起きる。勝ち負けを先に決めることはない。
+//
+// 目安にした数字: 会戦の損害は、勝った側 約5%、負けた側 約14%（Krentz 1985、古代ギリシアの重装歩兵の会戦。論文は読めておらず、ほかの文献の引用で確かめただけ）。
+// 行軍の速さは、全軍で1日 約13〜24km（休みの日を除く）。
+// そのほかの率と重みは、ここで決めた値（出典なし）。
+//
+// 道探し（way）は way.cpp。乱数（armies_rng）を引く順や、数を足す順を変えると、同じ種でも別の歴史になる。
 #include <functional>
 
 #include "num.h"
@@ -12,10 +25,12 @@ namespace armies {
 }
 
 namespace {
-enum Mode { GATHER, ADVANCE, TAKE, SIEGE, WINTER, REST, RETREAT, GUARD, GONE, STUCK, BREAK };      // ADVANCE は Python の MARCH（政体の MARCH と名前が重なる）。BREAK は記録にだけ使う
+enum Mode { GATHER, ADVANCE, TAKE, SIEGE, WINTER, REST, RETREAT, GUARD, GONE, STUCK, BREAK };      // BREAK は記録にだけ使う（帰る道を断たれた軍の ADVANCE）
 enum Type { FIELD, ROUND, AMBUSH, RAID, RELIEF };
-constexpr int64_t BIG[] = {10, 30}, OWN = 20, TWO = 90;
-constexpr double NEAR_KM = 190;
+constexpr int64_t BIG[] = {10, 30};                                     // 大きな戦争: 両国がこの広さ（マス）以上で、大きいほうがこの広さ以上
+constexpr int64_t OWN = 20;                                             // この広さの同盟国は、自分の軍を出す。小さい国の兵は、主な国の軍に加わる
+constexpr int64_t TWO = 90;                                             // この広さから、軍を2つに分ける
+constexpr double NEAR_KM = 190;                                         // 隣のマスまでの距離の上限 km
 constexpr double RANSOM = 10;                                           // 捕虜1人の身代金。兵1人の2年分の給料
 constexpr double TOWN = 6e4;                                            // この人数から上の町は、囲んで落とす
 const Ints GENERAL = {0, 1};                                            // 将軍を選ぶ能力（統率、攻め）
@@ -868,7 +883,11 @@ void month(State& w, int64_t y, int64_t m) {
             for (auto& h : Hosts(host_side(w, war, side))) {
                 check_people(w, *h);
                 order(w, *h, *w.wars_id.find(war), m);
-                if (h->mode != GONE) march(w, *h, m);
+                if (h->mode == GONE) continue;
+                const int64_t from = h->c, mode = h->mode;
+                const Ints path = w.watch ? h->path : Ints();
+                march(w, *h, m);
+                if (w.watch) w.watch(*h, from, mode, path);
             }
         if (!host_side(w, war, 1).empty() && !host_side(w, war, 2).empty()) contact(w, war, y, m);
         for (int side : {1, 2})

@@ -1,4 +1,4 @@
-// どの部品からも使う、短い関数。Python では、それぞれの部品にある
+// どの部品からも使う、短い関数
 #include "num.h"
 #include "parts.h"
 

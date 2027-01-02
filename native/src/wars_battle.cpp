@@ -1,4 +1,4 @@
-// 戦争: 宣戦、味方の参戦、国境の戦いと占領、講和と割譲。planet/wars.py の後半と同じ計算
+// 戦争: 宣戦、味方の参戦、国境の戦いと占領、講和と割譲
 //
 // 組の外の関数（年表、軍、領土の受け渡しなど）を呼ぶと、戦争の一覧（wars_id）が変わることがある。呼んだあとは、番号から取り直す。
 #include <format>
@@ -321,7 +321,7 @@ void wars::finish(State& w, int64_t k, int64_t y, double score, int64_t gone) {
             nations::transfer(w, nations::cells_of(w, d), a, y, false);
             if (!w.alive[a]) return;
             if (g.random() < 0.4) {
-                if (w.n[a] >= 3 && g.random() < w.par_renew * std::min((y - w.born[a]) / 200.0, 2.0)) nations::renew(w, a, y);      // 国号ごと替わる率（rulers.py の fresh_start）
+                if (w.n[a] >= 3 && g.random() < w.par_renew * std::min((y - w.born[a]) / 200.0, 2.0)) nations::renew(w, a, y);      // 国号ごと替わる率
                 rulers::new_dynasty(w, a, y);
             }
             rulers::crown(w, a, y, ab, age, 9, {.son = son});
@@ -418,7 +418,7 @@ void wars::finish(State& w, int64_t k, int64_t y, double score, int64_t gone) {
 
 // 計算の終わり。続いている盟約と戦争を、ここまでとして記録する
 void wars::close(State& w, int64_t y) {
-    for (auto& [k, from] : w.wars_open.items) w.wars_pacts.add({k[0], k[1], k[2], from, (double)y});
+    for (auto& [k, from] : w.wars_open.items) w.wars_pacts.add({k[0], k[1], k[2], from, std::max(from, (double)y)});
     w.wars_open.clear();
     std::set<int64_t> on;
     for (auto& [k, r] : w.wars_id.items) on.insert(k);

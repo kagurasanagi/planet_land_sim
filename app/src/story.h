@@ -5,6 +5,8 @@
 #include <memory>
 #include "planet.h"
 
+namespace atlas {
+
 class Story {
 public:
     struct Tongue { std::string name, words, seat; int family = 0, up = -1; float age = 0; double speakers = 0; };
@@ -22,7 +24,7 @@ public:
     std::vector<V3> spot;                                                 // マスごとの、町を置く場所
     std::vector<std::array<float, 6>> world;                              // 年、人口、最大都市、国、戦争、国家に属する人の割合
 
-    // 列。行の意味は planet/chronicle.py の pack
+    // 列。行の意味は native/world/chronicle.cpp の pack
     const int32_t *st_born, *st_died, *st_parent, *st_killer, *st_folk, *st_top;
     const int32_t *nm_y, *nm_text, *nm_yomi, *nm_mean, *fm_y, *fm_form, *cp_y, *cp_cell;
     const int32_t *tw_y, *tw_text, *tw_yomi, *tw_mean, *tw_how;
@@ -116,3 +118,4 @@ private:
     static const std::vector<int>& list(const std::vector<std::vector<int>>& v, int u) { static const std::vector<int> none; return u > 0 && u < (int)v.size() ? v[u] : none; }
     static int last(Span s, const int32_t* y, int at);                    // at 年までの、最後の行。なければ最初の行
 };
+}  // namespace atlas

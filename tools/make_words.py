@@ -1,6 +1,10 @@
-"""公開の語彙データベースから、地名づくりに使う単語の表（planet/data/words.json）を作る。1回だけ動かせばよい。
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""公開の語彙データベースから、地名づくりに使う単語の表（native/data/words.json）を作る。1回だけ動かせばよい。
 
-  python tools/make_words.py データの置き場
+  uv run tools/make_words.py データの置き場
       置き場には nel / wold / ids の3つのフォルダーと、それぞれの forms.csv, parameters.csv を置く。
 
 出典（どれも CLDF 形式・CC BY 4.0）
@@ -8,7 +12,7 @@
   wold : Haspelmath & Tadmor (eds.) 2009, World Loanword Database   https://github.com/lexibank/wold
   ids  : Key & Comrie (eds.) 2023, Intercontinental Dictionary Series   https://github.com/lexibank/ids
 
-発音記号（IDS は言語ごとの書き方）を、language.py のローマ字に直す。声調・放出音・咽頭化などは落とす。
+発音記号（IDS は言語ごとの書き方）を、native/world/language.cpp のローマ字に直す。声調・放出音・咽頭化などは落とす。
 """
 import csv
 import json
@@ -314,6 +318,6 @@ def main(D: Path, out: Path):
 
 
 if __name__ == "__main__":
-    R = main(Path(sys.argv[1]), Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).parent.parent / "planet/data/words.json")
+    R = main(Path(sys.argv[1]), Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).parent.parent / "native/data/words.json")
     for n, r in R.items():
         print(n, len(r["words"]))

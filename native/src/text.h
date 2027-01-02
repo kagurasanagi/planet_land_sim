@@ -1,4 +1,4 @@
-// 理由の文などを作る。Python の f"{x:.1f}" は std::format("{:.1f}", x) と同じ答えになる（32ビットの小数は double に直してから渡す）
+// 理由の文などを作る。32ビットの小数は、double に直してから std::format に渡す
 #pragma once
 #include <format>
 #include <string>
