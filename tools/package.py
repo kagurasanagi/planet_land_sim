@@ -77,7 +77,7 @@ def main():
     copy(exe, top / "planet.exe")
 
     # リポジトリのファイル（git が管理しているものだけ）
-    files = subprocess.run(["git", "-c", "core.quotepath=off", "ls-files", "-z", "--", "planet", "data", "docs", "README.md", "LICENSE"], cwd=ROOT, capture_output=True).stdout.decode("utf8").split("\0")
+    files = subprocess.run(["git", "-c", "core.quotepath=off", "ls-files", "-z", "--", "planet", "native/data", "data", "docs", "README.md", "LICENSE"], cwd=ROOT, capture_output=True).stdout.decode("utf8").split("\0")
     for f in filter(None, files):
         copy(ROOT / f, top / f)
     copy(core, top / "native/build/core.dll")

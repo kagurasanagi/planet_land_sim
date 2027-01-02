@@ -74,7 +74,12 @@ target_include_directories(coregpu PUBLIC gpu PRIVATE ${SH} ${VK}/Include)
 add_library(miniz STATIC third_party/miniz/miniz.c)
 target_include_directories(miniz PUBLIC third_party/miniz)
 file(GLOB WORLD CONFIGURE_DEPENDS world/*.cpp)
-add_library(world STATIC ${WORLD})
+file(GLOB DATA CONFIGURE_DEPENDS data/*.txt data/*.json)                  # 名前づくりの表。プログラムの中に入れる
+set(DATA_CPP ${CMAKE_CURRENT_BINARY_DIR}/data.cpp)
+add_custom_command(OUTPUT ${DATA_CPP}
+  COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_CURRENT_SOURCE_DIR}/data -DOUT=${DATA_CPP} -P ${CMAKE_CURRENT_SOURCE_DIR}/data/embed.cmake
+  DEPENDS ${DATA} data/embed.cmake VERBATIM)
+add_library(world STATIC ${WORLD} ${DATA_CPP})
 target_include_directories(world PUBLIC world)
 target_link_libraries(world PUBLIC corelib coregpu miniz PRIVATE bcrypt normaliz)
 target_link_libraries(core_test PRIVATE world)

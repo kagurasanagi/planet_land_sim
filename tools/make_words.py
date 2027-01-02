@@ -1,4 +1,4 @@
-"""公開の語彙データベースから、地名づくりに使う単語の表（planet/data/words.json）を作る。1回だけ動かせばよい。
+"""公開の語彙データベースから、地名づくりに使う単語の表（native/data/words.json）を作る。1回だけ動かせばよい。
 
   python tools/make_words.py データの置き場
       置き場には nel / wold / ids の3つのフォルダーと、それぞれの forms.csv, parameters.csv を置く。
@@ -314,6 +314,6 @@ def main(D: Path, out: Path):
 
 
 if __name__ == "__main__":
-    R = main(Path(sys.argv[1]), Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).parent.parent / "planet/data/words.json")
+    R = main(Path(sys.argv[1]), Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).parent.parent / "native/data/words.json")
     for n, r in R.items():
         print(n, len(r["words"]))

@@ -3,7 +3,7 @@
 #include "gold.h"
 
 using namespace wars;
-#define PART(name, ...) static Part name##_("wars." #name, [](State& w, Say& a) { __VA_ARGS__; return Say(); })
+#define PART(name, ...) static Part name##_("wars." #name, [](State& w, Told& a) { __VA_ARGS__; return Told(); })
 
 PART(year, year(w, a.i()));
 PART(month, int64_t y = a.i(); month(w, y, a.i()));
@@ -21,11 +21,11 @@ PART(finish, int64_t k = a.i(), y = a.i(); double v = a.f(); finish(w, k, y, v, 
 PART(aim, int64_t s = a.i(), d = a.i(), y = a.i(); aim(w, s, d, y, a.f()));
 PART(tie, int64_t s = a.i(), l = a.i(), k = a.i(); double x = a.f(); int64_t what = a.i(); tie(w, s, l, k, x, what, a.i()));
 PART(befriend, int64_t s = a.i(), t = a.i(), y = a.i(); std::string hint = a.s(); befriend(w, s, t, y, hint, a.i()));
-static Part begin_("wars.begin", [](State& w, Say& a) {
+static Part begin_("wars.begin", [](State& w, Told& a) {
     int64_t s = a.i(), d = a.i(), y = a.i();
     std::string cb = a.s(), why = a.s();
     Ints goal = a.list(), more = a.list();
-    return Say(begin(w, s, d, y, cb, goal, why, more));
+    return Told(begin(w, s, d, y, cb, goal, why, more));
 });
 // 内側の関数
 PART(outlook, int64_t y = a.i(); outlook(w, y, a.list()));
@@ -36,8 +36,8 @@ PART(scheme, scheme(w, a.i()));
 PART(fight, int64_t y = a.i(); fight(w, y, a.i()));
 PART(capture, capture(w, a.i()));
 PART(peace, int64_t y = a.i(); peace(w, y, a.i()));
-static Part choose_("wars.choose", [](State& w, Say& a) {
+static Part choose_("wars.choose", [](State& w, Told& a) {
     int64_t s = a.i(), d = a.i(), y = a.i();
     auto [cb, goal] = choose(w, s, d, y, a.f());
-    return Say(cb, goal);
+    return Told(cb, goal);
 });
