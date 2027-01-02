@@ -1,4 +1,4 @@
-// 大地の歴史の計算全体: プレート、侵食、気候の歴史、生き物、大災害（planet/pipeline.py の前半）
+// 大地の歴史の計算全体: プレート、侵食、気候の歴史、生き物、大災害
 #pragma once
 #include "ages.h"
 #include "biota.h"

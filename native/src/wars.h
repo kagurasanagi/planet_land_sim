@@ -1,4 +1,4 @@
-// 外交と戦争（wars.cpp、wars_battle.cpp）の中だけで使うものと、単独で確かめる内側の関数。名前は planet/wars.py と同じ
+// 外交と戦争（wars.cpp、wars_battle.cpp）の中だけで使うものと、単独で確かめる内側の関数
 #pragma once
 #include <string>
 #include <utility>
@@ -13,7 +13,7 @@ int64_t cbi(const std::string& cb);
 
 // 1年に起きる率 p を、1年の n 分の1の期間の率に直す。p が32ビットなら、32ビットのまま計算する
 template <class T> T part(T p, int n) { return 1 - std::pow(1 - std::min(p, (T)1), (T)(1.0 / n)); }
-std::string span(double t);                                                 // Python の long。年の小数 → 「3年2か月」
+std::string span(double t);                                                 // 年の小数 → 「3年2か月」
 
 inline double value(const State& w, int64_t c) { return w.eco_N[c] + 4000; }
 double reachto(const State& w, int64_t s, int64_t c);                       // 国 s の都から、マス c へ兵を送った時の、力の残り方

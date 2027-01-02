@@ -157,9 +157,9 @@ float3 seaBed(float3 wp, float3 flatN, float3 V, float3 d0, float depth, float m
 }
 
 // ---- 生きた地表の色 ----
-// 雨の足り方。ケッペンの気候区分の乾燥限界 20(T+7) mm/年 を1とする。0.5より下は砂漠、1までは草原と低木、上は森（planet/life.py の wetness と同じ式）
+// 雨の足り方。ケッペンの気候区分の乾燥限界 20(T+7) mm/年 を1とする。0.5より下は砂漠、1までは草原と低木、上は森
 float wetness(float T, float P) { return P / (0.02 * max(T + 7, 3)); }
-// 植物が地面をおおう割合。低く湿った土地から、乾いた土地と高い土地へ少しずつ広がる（planet/life.py の green と同じ式）
+// 植物が地面をおおう割合。低く湿った土地から、乾いた土地と高い土地へ少しずつ広がる
 float greenOf(float T, float P, float z, float ago) {
     static const float WHEN[5] = {470, 430, 385, 365, 300};
     static const float3 HOW[5] = {{0, 1.2, 150}, {0.25, 0.8, 400}, {0.60, 0.45, 1000}, {0.80, 0.25, 1700}, {1, -0.5, 4500}};   // おおう割合の上限、雨の下限、高さの目安

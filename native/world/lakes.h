@@ -1,4 +1,4 @@
-// 湖の水の釣り合い（planet/lakes.py）
+// 湖の水の釣り合い
 #pragma once
 #include "mesh.h"
 

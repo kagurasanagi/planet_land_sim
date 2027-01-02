@@ -1,4 +1,4 @@
-// 惑星の初期設定。計算を始める前に決め、計算のあいだは変えない。何も変えなければ地球の値（planet/setting.py）
+// 惑星の初期設定。計算を始める前に決め、計算のあいだは変えない。何も変えなければ地球の値
 #pragma once
 #include <cstdint>
 #include <string>

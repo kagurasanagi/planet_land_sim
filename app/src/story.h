@@ -24,7 +24,7 @@ public:
     std::vector<V3> spot;                                                 // マスごとの、町を置く場所
     std::vector<std::array<float, 6>> world;                              // 年、人口、最大都市、国、戦争、国家に属する人の割合
 
-    // 列。行の意味は planet/chronicle.py の pack
+    // 列。行の意味は native/world/chronicle.cpp の pack
     const int32_t *st_born, *st_died, *st_parent, *st_killer, *st_folk, *st_top;
     const int32_t *nm_y, *nm_text, *nm_yomi, *nm_mean, *fm_y, *fm_form, *cp_y, *cp_cell;
     const int32_t *tw_y, *tw_text, *tw_yomi, *tw_mean, *tw_how;

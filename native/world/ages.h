@@ -1,4 +1,4 @@
-// 太陽・二酸化炭素・氷の歴史（planet/ages.py）
+// 太陽・二酸化炭素・氷の歴史
 #pragma once
 #include "climate.h"
 #include "ice.h"
@@ -53,4 +53,4 @@ private:
     template <class Z> double weather(const std::vector<Z>& z, const std::vector<double>& rain) const;
     double drop_of(double sea_km2) const;
 };
-Ages earth_ages(double total);                    // pipeline.py の earth_ages。地球の地形での較正値はプログラムの中に入れておく
+Ages earth_ages(double total);                    // 今の地球の氷の歴史。地球の地形での較正値はプログラムの中に入れておく

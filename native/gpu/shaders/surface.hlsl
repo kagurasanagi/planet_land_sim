@@ -1,4 +1,4 @@
-// 地表の侵食・運搬・堆積。planet/surface.py のカーネルと同じ（使っていない引数は除いた。k_dust は、くり返しの前に決まる分を k_dust0 に分けた）
+// 地表の侵食・運搬・堆積（使っていない引数は除いた。k_dust は、くり返しの前に決まる分を k_dust0 に分けた）
 #include "common.hlsli"
 
 static const float R_KM = 6371.0, R_M = 6371000.0;

@@ -1,13 +1,13 @@
 cmake_minimum_required(VERSION 3.20)
 project(PlanetCore C CXX)
 
-# 計算の部分。core.dll は Python からも呼べる窓口、core_test.exe は部品ごとの確かめ
+# 計算の部分。アプリは、ここの world を中に入れる。core_test.exe は部品ごとの試験、judge.exe は計算の結果が地球や歴史らしいかの確かめ
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
-# 追加の部品なしで動くように、VC の部品は中に入れる。exp や log は Windows の ucrtbase.dll を使う（Python と同じ答えにするため）
+# 追加の部品なしで動くように、VC の部品は中に入れる。exp や log は Windows の ucrtbase.dll を使う（中に入れる版は、最後の桁が違うことがある）
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
 add_link_options(/NODEFAULTLIB:libucrt.lib /DEFAULTLIB:ucrt.lib)
 add_compile_options(/utf-8 /W3 /wd4244 /wd4267 /wd4305 /wd4838 /fp:precise)
@@ -19,13 +19,9 @@ target_include_directories(numpy_random PUBLIC ${NP})
 target_compile_options(numpy_random PUBLIC /wd4146)
 
 file(GLOB SRC CONFIGURE_DEPENDS src/*.cpp)
-list(FILTER SRC EXCLUDE REGEX "api\\.cpp$")
 add_library(corelib STATIC ${SRC})
 target_include_directories(corelib PUBLIC src)
 target_link_libraries(corelib PUBLIC numpy_random)
-
-add_library(core SHARED src/api.cpp)
-target_link_libraries(core PRIVATE corelib)
 
 file(GLOB TESTS CONFIGURE_DEPENDS test/*.cpp)
 add_executable(core_test ${TESTS})
@@ -70,7 +66,7 @@ add_library(coregpu STATIC gpu/gpu.cpp ${SH}/shaders.cpp ${SHADERS})
 target_include_directories(coregpu PUBLIC gpu PRIVATE ${SH} ${VK}/Include)
 
 # ---- 惑星の計算 ----
-# world/*.cpp は、planet/*.py の計算を移したもの。GPU も使う。1つの .py を、同じ名前の .cpp と .h にする
+# world/*.cpp は、大地の歴史から、気候、国の歴史、名前、惑星ファイルの書き出しまで。GPU も使う
 add_library(miniz STATIC third_party/miniz/miniz.c)
 target_include_directories(miniz PUBLIC third_party/miniz)
 file(GLOB WORLD CONFIGURE_DEPENDS world/*.cpp)

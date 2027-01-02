@@ -1,4 +1,4 @@
-// 格子の計算。planet/mesh.py のカーネルと同じ
+// 格子の計算
 #include "common.hlsli"
 
 #ifdef k_locate

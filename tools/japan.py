@@ -1,8 +1,12 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["openpyxl"]
+# ///
 """native/data/japan.txt（「一般名詞」の名付けで使う、日本の地名の表）を作る。
 
 市区町村名と読みは、総務省「全国地方公共団体コード」（令和6年1月1日現在）の Excel から取る。旧国名は手書き。
   curl -L -o code.xlsx https://www.soumu.go.jp/main_content/000925835.xlsx
-  uv run --no-project --with openpyxl python tools/japan.py code.xlsx
+  uv run tools/japan.py code.xlsx
 """
 import re
 import sys

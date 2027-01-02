@@ -69,7 +69,6 @@ Rng::Rng(const std::vector<uint64_t>& v) : own_(new Own), g_(&own_->g) {
     pcg64_set_seed(&own_->s, w, w + 2);
 }
 Rng::Rng(std::initializer_list<uint64_t> v) : Rng(std::vector<uint64_t>(v)) {}
-Rng::Rng(bitgen* g) : g_(g) {}
 Rng::Rng(Rng&&) noexcept = default;
 Rng& Rng::operator=(Rng&&) noexcept = default;
 Rng::~Rng() = default;

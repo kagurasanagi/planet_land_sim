@@ -1,6 +1,10 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy", "pillow"]
+# ///
 """アプリのアイコン（app/planet.ico）を、アプリで描いた惑星の絵から作る。
 
-    uv run python tools/icon.py out/モカ星.planet --lon 188 --lat 12
+    uv run tools/icon.py out/モカ星.planet --lon 188 --lat 12
 
 作ったあとで app/build.bat を動かすと、planet.exe に入る。
 """

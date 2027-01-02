@@ -1,5 +1,5 @@
 @echo off
-rem Builds native\build\core.dll and core_test.exe (needs Visual Studio Build Tools with C++ and CMake)
+rem Builds native\build\core_test.exe and judge.exe (needs Visual Studio Build Tools with C++ and CMake)
 setlocal
 set VS=
 for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set VS=%%i

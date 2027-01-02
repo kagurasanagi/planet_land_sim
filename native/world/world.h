@@ -1,4 +1,4 @@
-// 気候・氷床・植生・川・湖・湿地（planet/world.py）
+// 気候・氷床・植生・川・湖・湿地
 #pragma once
 #include "refine.h"
 #include "climate.h"

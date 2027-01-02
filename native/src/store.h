@@ -1,4 +1,4 @@
-// 名前のついた配列の集まり。途中の状態や見本を、ファイルに保存して読む。書き方は tools/golden.py の save と同じ
+// 名前のついた配列の集まり。途中の状態を、ファイルに保存して読む
 #pragma once
 #include <cstdint>
 #include <filesystem>

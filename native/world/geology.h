@@ -1,4 +1,4 @@
-// 地質の図（tect.npz）から求める、地震の起きやすさ（planet/quake.py の hazard）と、資源の場所（planet/economy.py の resources）
+// 地質の図（tect.npz）から求める、地震の起きやすさと、資源の場所
 #pragma once
 #include "people.h"
 

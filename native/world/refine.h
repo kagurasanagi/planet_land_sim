@@ -1,4 +1,4 @@
-// 最後の時代の地形を細かくする（planet/refine.py）
+// 最後の時代の地形を細かくする
 #pragma once
 #include <map>
 #include <optional>

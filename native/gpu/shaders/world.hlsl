@@ -1,4 +1,4 @@
-// 植生と湿地。planet/world.py のカーネルと同じ
+// 植生と湿地
 #include "common.hlsli"
 
 #ifdef k_month

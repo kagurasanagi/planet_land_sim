@@ -1,5 +1,5 @@
 // scipy の cKDTree（scipy/spatial/ckdtree、BSD-3-Clause、native/third_party/scipy/LICENSE.txt）の、木の作り方とたどり方をまねたもの。
-// 組の並ぶ順は歴史の乱数の使い方に関わるので、Python の版と同じ順にする。並べ替えの手順は、scipy の配布物を作った GCC の標準ライブラリに合わせてある
+// 組の並ぶ順は歴史の乱数の使い方に関わるので、いつも同じ順にする。並べ替えの手順は GCC の標準ライブラリに合わせてあり、コンパイラの版が変わっても並びは変わらない
 #include "near.h"
 
 #include <algorithm>

@@ -1,4 +1,4 @@
-// 生き物の多様さと、地表の見え方（planet/life.py。native/src に life.h があるので、名前を変えた）
+// 生き物の多様さと、地表の見え方
 #pragma once
 #include <array>
 #include <string>

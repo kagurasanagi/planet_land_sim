@@ -9,7 +9,7 @@
 class Gpu {
 public:
     struct Impl;
-    struct Buf {                                     // GPU の上の配列。写すと、同じ配列を指す（Python の wp.array と同じ）
+    struct Buf {                                     // GPU の上の配列。写すと、同じ配列を指す
         std::shared_ptr<void> hold;
         uint64_t bytes = 0;
         explicit operator bool() const { return (bool)hold; }

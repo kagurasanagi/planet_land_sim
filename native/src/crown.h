@@ -16,7 +16,7 @@ inline bool at_war(const State& w, int64_t s) {                           // ど
 }
 inline float clipf(float x, float a, float b) { return x < a ? a : x > b ? b : x; }
 
-// 距離を100km単位に丸める。Python の round(x, -2) と同じで、ちょうど中間なら偶数のほうにする
+// 距離を100km単位に丸める。ちょうど中間なら偶数のほうにする
 inline double round100(double x) {
     double r = std::fmod(x, 100.0), q = (x - r) / 100;
     return (r > 50 || (r == 50 && std::fmod(q, 2.0) != 0) ? q + 1 : q) * 100;

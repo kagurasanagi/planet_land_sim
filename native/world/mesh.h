@@ -1,4 +1,4 @@
-// 球面の三角格子。planet/mesh.py と同じ番号の付け方、同じ値
+// 球面の三角格子
 #pragma once
 #include <algorithm>
 #include <array>

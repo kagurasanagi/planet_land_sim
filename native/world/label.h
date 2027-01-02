@@ -1,4 +1,4 @@
-// つながった領域の番号付け（planet/label.py）
+// つながった領域の番号付け
 #pragma once
 #include "mesh.h"
 

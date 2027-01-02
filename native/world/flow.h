@@ -1,4 +1,4 @@
-// 流れの向きと、上流の合計、川の侵食（planet/flow.py）
+// 流れの向きと、上流の合計、川の侵食
 #pragma once
 #include "mesh.h"
 

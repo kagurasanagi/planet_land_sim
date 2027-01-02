@@ -62,7 +62,7 @@ int saying(std::string_view kind) {                               // なけれ�
         if (SAY[i].kind == kind) return i;
     return -1;
 }
-enum { RULE, CHANCE, DICE };                                      // 出来事に、乱数がどう関わったか（planet/why.py）
+enum { RULE, CHANCE, DICE };                                      // 出来事に、乱数がどう関わったか
 constexpr int64_t EVER = 1 << 30;
 
 // 2つめが年の並びから、年 y のときの値を選ぶ。最初の年より前なら、最初の値
@@ -71,7 +71,7 @@ template <class T> const T& when(const std::vector<std::pair<int64_t, T>>& v, in
     while (i + 1 < v.size() && v[i + 1].first <= y) i++;
     return v[i].second;
 }
-int64_t step_round(double v, double unit) {                       // unit の倍数にする。ちょうど真ん中なら、偶数のほう（Python の round(v, -n) と同じ）
+int64_t step_round(double v, double unit) {                       // unit の倍数にする。ちょうど真ん中なら、偶数のほう
     const double r = std::fmod(v, unit);
     double n = (v - r) / unit;
     if (r > unit / 2 || r == unit / 2 && std::fmod(n, 2) == 1) n++;
@@ -1050,7 +1050,7 @@ Shade oklab(double L, double C, double h) {                       // OKLCh → s
 void paint(std::vector<uint8_t>& out, int64_t i, const Shade& c) {
     for (int k = 0; k < 3; k++) out[i * 3 + k] = std::nearbyint(c.rgb[k] * 255);
 }
-// 触れ合う相手と一番違う色を、重いものから順に選ぶ（planet/realms.py の colors の、時代を分けないとき）
+// 触れ合う相手と一番違う色を、重いものから順に選ぶ
 std::vector<uint8_t> contrast(const std::vector<Ints>& touch, const std::vector<double>& weight) {
     constexpr int N = 120;
     Shade c[N];

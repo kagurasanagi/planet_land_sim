@@ -1,4 +1,4 @@
-// 月ごとの気温・風・海流・雨（planet/climate.py）
+// 月ごとの気温・風・海流・雨
 #pragma once
 #include "mesh.h"
 

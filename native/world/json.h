@@ -1,4 +1,4 @@
-// JSON の読み書き。Python の dict と同じく、入れた順を保つ
+// JSON の読み書き。入れた順を保つ
 #pragma once
 #include <concepts>
 #include <cstdint>

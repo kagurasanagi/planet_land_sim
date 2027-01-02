@@ -41,7 +41,7 @@ template <class F, class V> auto sum_if(int64_t n, F on, V value) {
         if (on(c)) v.push_back(value(c));
     return np_sum(v);
 }
-// となりの番号。5つしかないマスの6つ目は、もとの計算（Python の a[-1]）と同じく、最後のマス（南極）とみなす
+// となりの番号。5つしかないマスの6つ目は、最後のマス（南極）とみなす
 int32_t beside(const Mesh& m, int64_t c, int k) { int32_t q = m.nb[c * 6 + k]; return q < 0 ? (int32_t)m.n - 1 : q; }
 
 // 始まりのマス（from が真）から、となりをたどった距離。steps 回でとどかない所は FAR

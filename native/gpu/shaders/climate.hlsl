@@ -1,4 +1,4 @@
-// 気候の計算。planet/climate.py のカーネルと同じ（k_smooth は k_air_smooth）
+// 気候の計算（k_smooth は k_air_smooth）
 #include "common.hlsli"
 
 static const float R_M = 6371000.0;

@@ -1,4 +1,4 @@
-// numpy の .npz（np.savez）を読み書きする。段階の間の受け渡しと、Python の答えとの比較に使う
+// numpy の .npz（np.savez）を読み書きする。段階の間の受け渡しに使う
 #pragma once
 #include "store.h"
 

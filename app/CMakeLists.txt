@@ -1,12 +1,12 @@
 cmake_minimum_required(VERSION 3.20)
 project(PlanetAtlas C CXX RC)
 
-# バージョンは pyproject.toml の version だけに書く。exe のプロパティと画面の表示は、ここから作る
-set(PYPROJECT ${CMAKE_CURRENT_SOURCE_DIR}/../pyproject.toml)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${PYPROJECT})
-file(STRINGS ${PYPROJECT} line REGEX "^version = " LIMIT_COUNT 1)
-if(NOT line MATCHES "\"(([0-9]+)\\.([0-9]+)\\.([0-9]+)[^\"]*)\"")
-  message(FATAL_ERROR "pyproject.toml の version を読めません: ${line}")
+# バージョンは VERSION だけに書く。exe のプロパティと画面の表示は、ここから作る
+set(VERSION_FILE ${CMAKE_CURRENT_SOURCE_DIR}/../VERSION)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${VERSION_FILE})
+file(STRINGS ${VERSION_FILE} line LIMIT_COUNT 1)
+if(NOT line MATCHES "^(([0-9]+)\\.([0-9]+)\\.([0-9]+).*)$")
+  message(FATAL_ERROR "VERSION を読めません: ${line}")
 endif()
 set(APP_VERSION ${CMAKE_MATCH_1})
 set(V1 ${CMAKE_MATCH_2})

@@ -1,4 +1,4 @@
-// 国の歴史のはじめの状態を、地形・農耕の始まり・民族の分布から作る。planet/nations.py などの __init__ と同じ計算
+// 国の歴史のはじめの状態を、地形・農耕の始まり・民族の分布から作る
 //
 // 入力（国の格子の点ごとの値。n は点の数）:
 //   nb（n×6、ないところは -1）, pos（n×3）, land, crop, biome, walk, relief, elev, wet, sea_near, q（川の流量）, dens, area, landf
@@ -259,7 +259,7 @@ std::unique_ptr<State> nations::begin(const Store& in) {
     seasons(w, T.data(), P.data());
     seats(w);
     wealth(w, in, cell);
-    if (auto r = in.find("risk"); r != in.end())                   // 地震の起きやすさと、境目の種類（planet/quake.py の hazard）
+    if (auto r = in.find("risk"); r != in.end())                   // 地震の起きやすさと、境目の種類
         for (int64_t c = 0; c < K; c++) w.quake_rate[c] = r->second.at(cell[c]), w.quake_kind[c] = (int8_t)in.at("shake").at(cell[c]);
     std::partial_sum(w.quake_rate, w.quake_rate + K, w.quake_sum);
     peoples(w, in, cell);

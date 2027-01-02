@@ -79,7 +79,7 @@ std::string say(const std::string& kind, const std::string& text) {
 std::pair<tongues::Table, std::map<int64_t, std::string>> assign(const tongues::Tree& tree, const tongues::Table& tongues, const std::vector<double>& speak, uint64_t seed) {
     const auto& T = table();
     Rng g({seed, 31});
-    std::map<int64_t, std::vector<int64_t>> fams;                 // 語族 → 言語。話し手を足す順も、Python と同じにする
+    std::map<int64_t, std::vector<int64_t>> fams;                 // 語族 → 言語
     for (auto& [k, t] : tongues.items) fams[tree.root[k]].push_back(k);
     std::map<int64_t, double> many;
     std::vector<int64_t> order;

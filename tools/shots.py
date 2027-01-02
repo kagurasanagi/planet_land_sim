@@ -1,8 +1,12 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy", "pillow"]
+# ///
 """説明用の画像を、惑星ファイルから同じ構図で撮り直す。
 
-  uv run python tools/shots.py out/惑星.planet                 docs/images に全部の画像を作る
-  uv run python tools/shots.py out/惑星.planet --only map      名前に map を含むものだけ
-  uv run python tools/shots.py out/惑星.planet --facts         その惑星の数字と出来事を書き出す（動画の台本用）
+  uv run tools/shots.py out/惑星.planet                 docs/images に全部の画像を作る
+  uv run tools/shots.py out/惑星.planet --only map      名前に map を含むものだけ
+  uv run tools/shots.py out/惑星.planet --facts         その惑星の数字と出来事を書き出す（動画の台本用）
 
 場所（一番大きな国など）と時代は、ファイルの中身から選ぶ。アプリ（app/build/planet.exe）の --shot を使う。
 """
@@ -20,12 +24,11 @@ import numpy as np
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
 EXE = ROOT / "app" / "build" / "planet.exe"
 
 
 class Planet:
-    """惑星ファイルの読み取り。形は planet/engine.py の Writer と同じ。"""
+    """惑星ファイルの読み取り。書き方は native/world/writer.h。"""
 
     def __init__(self, path: Path):
         self.path, self.part = path, {}
@@ -53,10 +56,14 @@ class Planet:
 
     def land_center(self, t: float) -> tuple[float, float]:
         """その時刻の陸の重心の経度・緯度。"""
-        from planet.mesh import get_mesh
         part = self.part["FRAM"]
         i = min(range(len(part)), key=lambda k: abs(part[k][0]["t"] - t))
-        p = get_mesh(self.meta["f"]).pos_np[self.array("FRAM", "z", i) > 0].sum(0)
+        n = self.part["GRID"][0][0]["cube"]                                 # 立方体の6つの面の画素ごとに、一番近い格子の点がある
+        v, u = np.meshgrid(*[(np.arange(n) + 0.5) / n * 2 - 1] * 2, indexing="ij")
+        one, l = np.ones_like(u), np.sqrt(1 + u * u + v * v)
+        face = ((one, -v, -u), (-one, -v, u), (u, one, v), (u, -one, -v), (u, -v, one), (-u, -v, -one))      # native/world/cube.cpp の cube_points と同じ
+        way = np.concatenate([np.stack(q, -1).reshape(-1, 3) for q in face]) / np.tile(l.ravel(), 6)[:, None] ** 4      # 向き × 画素の広さ（1/l³）
+        p = way[self.array("FRAM", "z", i)[self.array("GRID", "a")] > 0].sum(0)
         return float(np.degrees(np.arctan2(p[1], p[0]))), float(np.degrees(np.arcsin(p[2] / np.linalg.norm(p)))) * 0.6
 
     def events(self) -> list[dict]:

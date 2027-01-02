@@ -1,4 +1,4 @@
-// プレートの計算のうち、粒子を動かすもの。planet/tectonics.py のカーネルと同じ（k_spread は k_claim）
+// プレートの計算のうち、粒子を動かすもの（k_spread は k_claim）
 #include "common.hlsli"
 
 static const int NP = 64, KB = 6, NEW_LAND = 255;

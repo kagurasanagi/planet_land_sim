@@ -1,4 +1,4 @@
-// 人類の拡散・農耕・言語・国・国境・都市（planet/people.py）。自然環境が決まったあとに計算する（自然には影響しない）
+// 人類の拡散・農耕・言語・国・国境・都市。自然環境が決まったあとに計算する（自然には影響しない）
 //
 //   1. 土地の評価 : 通りにくさ（山・砂漠・氷・密林・湿地・海）、農耕の向き、養える人口
 //   2. 人類の拡散 : 6万年前に1か所から、一番早い道で広がる。氷期の陸の橋も使う。海を渡るのは後の時代
@@ -24,7 +24,7 @@ struct Fine {
     const float *z, *ice, *q, *lake, *acc;
     const uint8_t *biome, *wet, *sea, *salt;
     const int32_t* rec;
-    std::vector<const float*> bio;                 // 0 平均気温、4 暖かさの合計、6 乾き具合、7 植物の育つ量 など（world.py）
+    std::vector<const float*> bio;                 // 0 平均気温、4 暖かさの合計、6 乾き具合、7 植物の育つ量 など
     double drop;                                   // 氷期に海面が下がる深さ m
     std::vector<float> crop, dens;                 // 農耕の向き（0〜1）と、人口密度（人/km2、産業化より前）
     explicit Fine(const Store& world);

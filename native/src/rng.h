@@ -13,7 +13,6 @@ class Rng {
 public:
     Rng(std::initializer_list<uint64_t> seed);                    // default_rng([a, b, ...])。数が1つなら default_rng(a) と同じ
     explicit Rng(const std::vector<uint64_t>& seed);
-    explicit Rng(bitgen* g);                                       // Python の Generator が持つ状態を、そのまま使う
     Rng(Rng&&) noexcept;
     Rng& operator=(Rng&&) noexcept;
     ~Rng();

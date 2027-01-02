@@ -1,4 +1,4 @@
-// 年表: 国の計算が終わった後で、言語・民族・国・君主・町に名を付け、アプリと地図で使う形にまとめる（planet/chronicle.py）
+// 年表: 国の計算が終わった後で、言語・民族・国・君主・町に名を付け、アプリと地図で使う形にまとめる
 //
 // 乱数は (種, 種類, 番号) から作る。だから、名前の付け方を変えても、歴史の計算は変わらない。
 // 年は、すべて「国の計算の始まり（5000年前）からの年数」。町やマスの番号 k は、国の計算のマス（State の 0〜K-1）。
@@ -15,7 +15,7 @@
 extern const char* const SUFFIX[12];                              // 政体の番号 → 国の名の後ろに付ける語（forms.h の Form の順）
 namespace samurai { struct Maker; }
 
-// 国の格子の陸のデータ（people.py の Land）のうち、ここで使うもの。Chronicle を使い終わるまで消さないこと
+// 国の格子の陸のデータ（people.h の Land）のうち、ここで使うもの。Chronicle を使い終わるまで消さないこと
 struct Ground {
     std::span<const double> pos;                                  // n×3。格子の点の向き（Mesh の pos）
     std::span<const double> relief, elev;                         // 土地の起伏と標高 m

@@ -1,4 +1,4 @@
-// つながった領域の番号付け。planet/label.py のカーネルと同じ（k_jump は k_label_jump）
+// つながった領域の番号付け（k_jump は k_label_jump）
 #include "common.hlsli"
 
 #ifdef k_init

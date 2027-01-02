@@ -1,4 +1,4 @@
-// 細かい地形づくり（planet/refine.py）
+// 細かい地形づくり
 #include "gold.h"
 #include "npz.h"
 #include "refine.h"

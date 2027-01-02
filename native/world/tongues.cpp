@@ -337,7 +337,7 @@ Assigned assign(Tree tree, const std::vector<int64_t>& folk_tongue, const std::v
     std::stable_sort(roots.begin(), roots.end(), [&](int64_t a, int64_t b) { return speak[a] > speak[b]; });
     std::map<std::string, Texts> earth;
     for (auto& [name, d] : data.langs.items) earth[d.family].push_back(name);
-    Texts ef;                                                     // 言語の多い順。UTF-8 の順は、Python の文字列の順と同じ
+    Texts ef;                                                     // 言語の多い順
     for (auto& [f, names] : earth) ef.push_back(f);
     std::stable_sort(ef.begin(), ef.end(), [&](auto& a, auto& b) { return earth[a].size() > earth[b].size(); });
     // 語族どうしの組: 言語の数と古さが近いほど良い。必ず出す語族は、上位12の中

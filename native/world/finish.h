@@ -1,4 +1,4 @@
-// できあがった世界を、惑星ファイルの形にまとめる（planet/engine.py の world と、pipeline.py の run_people）
+// できあがった世界を、惑星ファイルの形にまとめる
 #pragma once
 #include "people.h"
 #include "writer.h"

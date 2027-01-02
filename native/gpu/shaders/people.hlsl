@@ -1,4 +1,4 @@
-// 人の計算。planet/people.py のカーネルと同じ順の引数
+// 人の計算
 #include "common.hlsli"
 
 // 種のマスから、手間の少ない順に広げて番号をぬる1歩

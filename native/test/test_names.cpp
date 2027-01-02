@@ -37,7 +37,7 @@ struct Toy {
         for (int64_t i = 0; i < n; i++) {
             const double* x = &m.pos[i * 3];
             area[i] = m.area[i] * R_KM * R_KM;
-            const double lat = std::asin(clip(x[2], -1, 1)), south = lat < 0 ? -1 : 1;      // 気候は、緯度だけで決める（planet/season.py の guess）
+            const double lat = std::asin(clip(x[2], -1, 1)), south = lat < 0 ? -1 : 1;      // 気候は、緯度だけで決める
             for (int k = 0; k < 12; k++) {
                 const double c = std::cos((k - 0.7) / 12 * 2 * M_PI);
                 T[k * n + i] = 28 - 42 * std::pow(std::abs(std::sin(lat)), 1.6) - 16 * std::sin(lat) * c, P[k * n + i] = 2.5 * (1 - 0.5 * south * std::min(std::abs(lat) / 0.3, 1.) * c);

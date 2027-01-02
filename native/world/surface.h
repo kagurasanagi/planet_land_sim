@@ -1,4 +1,4 @@
-// 侵食と堆積（planet/surface.py）
+// 侵食と堆積
 #pragma once
 #include "flow.h"
 

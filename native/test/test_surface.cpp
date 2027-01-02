@@ -1,4 +1,4 @@
-// 侵食と堆積（planet/surface.py）。土砂の量の保存と、格子の細かさによらないこと
+// 侵食と堆積。土砂の量の保存と、格子の細かさによらないこと
 #include "gold.h"
 #include "npz.h"
 #include "surface.h"

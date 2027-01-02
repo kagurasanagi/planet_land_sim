@@ -1,4 +1,4 @@
-// 地殻変動の出来事が、なぜ起きたか。起きた時点の計算の値から、短い文にする（planet/why.py）。
+// 地殻変動の出来事が、なぜ起きたか。起きた時点の計算の値から、短い文にする。
 // 理由は計算の中での理由で、地球で同じことが起きるときの原因がこれだけという意味ではない
 #pragma once
 #include <optional>
@@ -45,4 +45,4 @@ struct Era {
 };
 std::string climate(const Era& now, const Era& old);
 }  // namespace why
-double rounded(double x, int digits);                // Python の round(x, digits)
+double rounded(double x, int digits);                // 小数点から digits 桁に丸める。ちょうど真ん中なら、偶数のほう

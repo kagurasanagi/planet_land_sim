@@ -30,7 +30,7 @@ struct Shot { int ch = CH_NOW; float pos = 0; int layer = LIVING; Camera cam; Lo
 struct Label { V3 d; std::string text; int kind; float size, pri; float bp = 0; std::vector<std::pair<float, std::string>> was; int cell = -1; };     // kind 0: 地形、1: 水、2: 国、3: 都、4: 民族。size: 広がり（ラジアン）。was: 名前の移り変わり（年前、名前）
 struct EventStyle { const char* icon; uint32_t color; int rank; };
 const EventStyle* eventStyle(const std::string& kind);
-struct Cause { std::string text; int luck = -1; bool own = false; std::string then; };     // 出来事の理由。luck: planet/why.py の番号、own: ファイルの記録か（違えば、種類ごとの一般的な説明）、then: その後の影響
+struct Cause { std::string text; int luck = -1; bool own = false; std::string then; };     // 出来事の理由。luck: 0 条件がそろえば必ず、1 条件と乱数、2 乱数、own: ファイルの記録か（違えば、種類ごとの一般的な説明）、then: その後の影響
 Cause causeOf(const Json& event);
 std::string causeText(const Cause& c);                       // 〔条件＋乱数〕理由（改行）影響: …
 struct Mark { const Json* e; const EventStyle* st; V3 at; float old; };      // 地図の上の、最近の出来事。old: 何百万年前か

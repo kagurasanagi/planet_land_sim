@@ -1,4 +1,4 @@
-// 今の地球のプレートと地形を入れて、力の釣り合いの式が実際の速さと向きを、川の侵食が実際の土砂の量を出せるかを確かめる（planet/earth_plates.py）。
+// 今の地球のプレートと地形を入れて、力の釣り合いの式が実際の速さと向きを、川の侵食が実際の土砂の量を出せるかを確かめる。
 //
 // data/earth_plates.npz の中身と出どころ:
 //   plate, code  プレートの形（Bird 2003, PB2002。https://github.com/fraxen/tectonicplates ）

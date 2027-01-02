@@ -1,4 +1,4 @@
-// 細かい地形の計算。planet/refine.py のカーネルと同じ
+// 細かい地形の計算
 #include "common.hlsli"
 
 #ifdef k_up

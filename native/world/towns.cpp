@@ -1,4 +1,4 @@
-// 都市と、いまの国のまとめ（planet/people.py の cities, countries_now, run）
+// 都市と、いまの国のまとめ
 #include <chrono>
 
 #include "chronicle.h"

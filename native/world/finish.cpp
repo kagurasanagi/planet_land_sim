@@ -11,7 +11,7 @@
 namespace {
 constexpr int CUBE_W = 2048, CUBE_C = 512;            // 立方体の1面の画素数: 地図と、気候
 
-// 地図の上の小数を短く書く（Python の round と同じ）
+// 地図の上の小数を短く書く（ちょうど真ん中なら、偶数のほう）
 double digits(double v, int n) {
     char s[64];
     snprintf(s, sizeof s, "%.*f", n, v);

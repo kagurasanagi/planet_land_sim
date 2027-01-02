@@ -1,4 +1,4 @@
-// プレートの計算のうち、格子の上のもの。planet/tectonics.py と planet/pipeline.py のカーネルと同じ
+// プレートの計算のうち、格子の上のもの
 #include "common.hlsli"
 
 static const int NP = 64;
@@ -321,7 +321,7 @@ PARAMS()
 KERNEL { TID(c); a[c] = a[c] + h[c] - h0[c]; }
 #endif
 
-// ---- 侵食（planet/pipeline.py） ----
+// ---- 侵食 ----
 // 標高の変化を堆積物（km）と基盤（km）に分ける。削るときは堆積物から
 #ifdef k_split
 BUF(float, dz, 0); BUF(float, dep, 1); BUF(float, sed, 2); BUF(float, dsed, 3); BUF(float, dbase, 4);

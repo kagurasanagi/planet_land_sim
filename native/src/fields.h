@@ -1,12 +1,45 @@
-// 国の歴史の状態のうち、配列と数の一覧。Python（planet/state.py の pack）と、名前、型、大きさをそろえる
+// 国の歴史の状態のうち、配列と数の一覧
 //
-// 配列を足すときは、ここに1行足す。見本の保存と読みこみ、答え合わせは、この表から自動で行われる。
+// 配列を足すときは、ここに1行足す。途中の状態の保存と読みこみは、この表から自動で行われる。
 // 大きさ: K = マス、S = 国の席、E = となり合うマスの組、N = 海ごしの組、FOLKS = 民族、CREEDS = 宗教、WARS = 戦争
+//
+// 名前だけでは分かりにくいものの意味:
+//   own      マスの持ち主。-1 = 国がない、0〜S-1 = 国の席、S+マス = 都市国家
+//   occ, occw, held    占領している国の席、その戦争、占領している国の uid
+//   host     どのマスの持ち主の土地とみなすか。だれも住めない荒れ地は、420km以内で一番近い、人の住める所。なければ -1
+//   chg, prev          マスの持ち主が最後に変わった月と、前の持ち主
+//   U, M     制度の形質と、軍事技術（ビットの並び）
+//   wet, cap0          湿地の割合、工業化より前の、いっぱいまで増えた人口
+//   leg, unrest, hand  君主と王朝の正統性、国の不穏、最後に君主が代わった時刻（年）
+//   dist, way          都からの距離と、街道で近くなる分を入れた道のり km
+//   made     席が何度目に使われているか（予定の相手が、まだ同じ国かを見る）
+//   strain   cs の並びのマスごとの、都から離れようとする力（breakup で決まり、その年の離反で使う）
+//   eco_when 発明の年（5000年前からの年数）    eco_has  青銅・鉄・馬が手に入るか
+//   eco_land, eco_trade, eco_mine, eco_army, eco_pay    歳入の内訳、軍費、貢納・賠償・略奪の出入り
+//   folk_up, folk_born, folk_dead, folk_rep    分かれる前の民族、生まれた年、消えた年、最後に多数派が替わってから移住で入れ替わった割合
+//   court_id 人の番号。-1 = 空席               court_kin  君主の家と婚姻で結ばれているか
+//   court_risk, court_danger, court_arm        家臣に位を奪われやすさ（平均して1）、一番あぶない家臣の席、将軍による戦いの強さ（平均0）
+//   court_base, court_even                     あぶなさの中央と、率の平均。ゆっくり追いかける
+//   rulers_ab, rulers_eff                      君主の本人の能力と性格（統治・軍事・外交・野心・寛容・ぜいたく）、摂政・老い・議会を入れて実際に効く値
+//   rulers_fell                                先代が廃位された
+//   wars_truce, wars_side                      休戦の終わる時刻、戦争ごとの国の側（1 攻めた側、2 守った側、0 関係なし）
+//   wars_old_n, wars_grow                      30年ごとの国の広さと、その間の広がり方
+//   wars_lost, wars_lost_y                     前の持ち主（uid）と、失った年
+//   wars_sea                                   海ごしに近い国の組（小さい席 × S + 大きい席）
+//   faith_sf, faith_odd, faith_rift            国教（0 = なし）、マスごとの国教との食い違い、国ごとのその平均
+//   roads_keep, roads_eid, roads_hub, roads_km  手入れをする道、となりの並びごとの道の番号、マスを通る道の一番よい具合、国の中の街道の長さ
+//   roads_ease, roads_of                       都からの道のりの短くなり方と、それを求めたときの国
+//   armies_field, armies_home                  遠征に出ている兵、国に残っている兵の割合
+//   armies_fall_in, armies_store, armies_pace  拠点が落ちたとき、まわりの土地が1つずつ従う割合、囲まれた都の蓄えがもつ月数、1マスを落とすのにいる兵の大きさ
+//   unions_unit, unions_force, unions_since    州の番号（-1 = 分かれていない）、中央の力（州に分かれていない国は1）、連合王国・連邦になった年
+//   church_seat, church_land, church_rival     教皇の座のあるマス、教皇領の uid、もう1人の教皇がいる国の uid。どれも -1 = なし
+//   season_speed, season_ease                  行軍のしやすさ（よい季節の平地で1）、1年の平均を1にしたもの
+//   season_reap, season_twice, season_food     おもな収穫の月、1年に2度とれる土地か、蓄え（その土地の人が食べる1年ぶんを1とする）
 #pragma once
 
-// 大きさの決まった配列:  型、C++ の名前、Python の名前、形
+// 大きさの決まった配列:  型、名前、保存するときの名前、形
 #define FIELDS(F)                                    \
-    /* 国（nations.py） */                              \
+    /* 国 */                                          \
     F(int64_t, cell, "cell", K)                      \
     F(int64_t, nb, "nb", K, 6)                       \
     F(double, pos, "pos", K, 3)                      \
@@ -237,7 +270,7 @@
     F(int8_t, season_reap, "season.reap", K)         \
     F(bool, season_twice, "season.twice", K)         \
     F(float, season_food, "season.food", K)          \
-    /* 年の初めの値。出来事の理由を書くため（cause.py の snap） */        \
+    /* 年の初めの値。出来事の理由を書くため */        \
     F(double, cause_leg, "cause.b.leg", S)           \
     F(double, cause_unrest, "cause.b.unrest", S)     \
     F(int64_t, cause_civ, "cause.b.civ", S)          \
@@ -263,7 +296,7 @@
     F(double, cause_rift, "cause.b.rift", S)         \
     F(double, cause_x, "cause.b.x", K)
 
-// 長さの変わる配列:  型、C++ の名前、Python の名前。真偽は uint8_t で持つ（vector<bool> は1ビットずつになるため）
+// 長さの変わる配列:  型、名前、保存するときの名前。真偽は uint8_t で持つ（vector<bool> は1ビットずつになるため）
 #define LISTS(F)                                 \
     F(int64_t, back, "back")                     \
     F(int64_t, queue, "queue")                   \
@@ -284,7 +317,7 @@
     F(int64_t, wars_A, "wars.A")                 \
     F(int64_t, wars_B, "wars.B")
 
-// 1つの数:  型、C++ の名前、Python の名前
+// 1つの数:  型、名前、保存するときの名前
 #define NUMBERS(F)                              \
     F(int64_t, seed, "seed")                    \
     F(int64_t, start, "start")                  \
@@ -318,7 +351,7 @@
     F(double, par_war, "par.war")               \
     F(bool, on_nomads, "on.nomads")
 
-// 乱数。部品ごとに別の列を引く:  C++ の名前、Python の名前
+// 乱数。部品ごとに別の列を引く:  名前、保存するときの名前
 #define RNGS(F)                 \
     F(rng, "rng")               \
     F(eco_rng, "eco.rng")       \

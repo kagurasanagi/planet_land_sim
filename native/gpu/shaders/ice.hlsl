@@ -1,4 +1,4 @@
-// 氷床。planet/ice.py のカーネルと同じ（k_sum は k_ice_top。時間の幅などは、配列 now の代わりに数で渡す）
+// 氷床（k_sum は k_ice_top。時間の幅などは、配列 now の代わりに数で渡す）
 #include "common.hlsli"
 
 static const float R_M = 6371000.0, LAPSE = 6.0;      // LAPSE は ice.h と同じ

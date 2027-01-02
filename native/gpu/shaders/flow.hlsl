@@ -1,4 +1,4 @@
-// 川と湖の計算。planet/flow.py のカーネルと同じ（k_jump は k_flow_jump。k_saddle は、64ビットの整数の最小値を使わずに、2回に分けて求める）
+// 川と湖の計算（k_jump は k_flow_jump。k_saddle は、64ビットの整数の最小値を使わずに、2回に分けて求める）
 // 水と土砂の量は、2^20 倍した64ビットの整数で足す。足す順番によらず、毎回同じ答えになる
 #include "common.hlsli"
 
