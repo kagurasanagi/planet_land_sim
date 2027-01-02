@@ -1,17 +1,12 @@
-// 氷床・植生・川・湖・湿地（planet/world.py と lakes.py）。見本は tools/golden_c.py world
-#include <chrono>
-
-#include "diff.h"
+// 氷床・植生・川・湖・湿地（planet/world.py と lakes.py）
+#include "gold.h"
 #include "npz.h"
-#define Say WorldSay                  // gold.h にも Say があるので、world/say.h のほうの名前を変えて読む
 #include "world.h"
-#undef Say
 #include "lakes.h"
 #include "rng.h"
 #include "setting.h"
 
 using namespace biomes;
-static double now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 static void yes(Check& c, const std::string& what, bool ok) {
     c.seen++;
     if (!ok) c.bad++, printf("    違い: %s\n", what.c_str());
@@ -148,90 +143,4 @@ static Test edge("world.edge", [](Check& c) {
         if (m.lat[i] > 1.25f || m.lat[i] < 0.95f) yes(c, "縁から離れた所", v[i] == (m.lat[i] > 1.25f));
     }
     c.number("広さ", got / want, 1, 0.02), yes(c, "谷と尾根", on[0] / n[0] > on[1] / n[1] + 0.3);
-});
-
-// ---- Python の答えとの比較 ----
-static Test balance_("lakes.gold", [](Check& c) {
-    for (auto& f : files("world_")) {
-        Store g = load_npz(f);
-        const Mesh& m = get_mesh((int)g["w_f"].at(0));
-        const double t = now();
-        auto b = balance(m, as_list<float>(g["b_z"]), as_list<uint8_t>(g["b_sea"]), as_list<int32_t>(g["b_rec"]), as_list<double>(g["b_src"]), as_list<double>(g["b_need"]));
-        printf("    %.2f 秒、川の終わる盆地 %zu、あふれる湖のマス %zu\n", now() - t, b.ends.size(), b.full.size());
-        std::vector<int32_t> pit, len, cells;
-        std::vector<double> water;
-        for (auto& e : b.ends) pit.push_back(e.pit), len.push_back((int32_t)e.cells.size()), water.push_back(e.water), cells.insert(cells.end(), e.cells.begin(), e.cells.end());
-        c.same("底", pit.data(), pit.size(), "i4", g["b_pit"]), c.same("水", water.data(), water.size(), "f8", g["b_water"]), c.same("広さ", len.data(), len.size(), "i4", g["b_len"]);
-        c.same("マス", cells.data(), cells.size(), "i4", g["b_cells"]), c.same("あふれる湖", b.full.data(), b.full.size(), "i4", g["b_full"]);
-    }
-});
-
-// 通しの計算を、答えの npz と比べる。氷の縁や植生の境目、川の道すじは、気候のわずかな差で1マス動くので、一致した割合と、広さや合計で比べる
-static void compare(Check& c, const Built& b, const Store& w, const Store& cl) {
-    for (const char* k : {"T_sl", "P", "U", "slp"}) diff(c, k, as_list<float>(b.climate.at(k)), cl.at(k), k[0] == 'T' ? 0.2 : 3, k[0] == 'T' ? 0.01 : 0.05);
-    const Mesh& m = get_mesh((int)w.at("f").at(0));
-    auto land = as_list<uint8_t>(w.at("sea"));
-    for (auto& v : land) v = !v;
-    double all = 0;
-    for (int64_t i = 0; i < m.n; i++) all += land[i] ? m.area[i] : 0;
-    auto share = [&](const char* k, auto on, double tol) {                // 陸のうち、答えが同じ所の割合と、広さの比
-        auto &x = b.world.at(k), &y = w.at(k);
-        double same = 0, a = 0, e = 0;
-        for (int64_t i = 0; i < m.n; i++) {
-            const bool p = on(x.at(i)), q = on(y.at(i));
-            if (land[i]) same += p == q ? m.area[i] : 0, a += p ? m.area[i] : 0, e += q ? m.area[i] : 0;
-        }
-        printf("    %-8s 一致 %.4f%%、広さ %.3f / %.3f 百万km2\n", k, same / all * 100, a * R_KM * R_KM / 1e6, e * R_KM * R_KM / 1e6);
-        c.number(std::string(k) + " の一致", same / all, 1, tol), c.number(std::string(k) + " の広さ", a / all, e / all, tol);
-    };
-    auto some = [](double v) { return v > 0; };
-    share("ice", some, 2e-3), share("sea", some, 0), share("lake", some, 1e-2), share("salt", some, 1e-2), share("wet", some, 1e-2);
-    double same = 0;
-    for (int64_t i = 0; i < m.n; i++) same += land[i] && b.world.at("biome").at(i) == w.at("biome").at(i) ? m.area[i] : 0;
-    printf("    植生の一致 %.4f%%\n", same / all * 100), c.number("植生の一致", same / all, 1, 3e-3);
-    for (int k = 0; k < COUNT; k++) {
-        double x = 0, y = 0;
-        for (int64_t i = 0; i < m.n; i++) x += b.world.at("biome").at(i) == k ? m.area[i] : 0, y += w.at("biome").at(i) == k ? m.area[i] : 0;
-        c.number(std::string(NAME[k]) + "の広さ", x / all, y / all, 2e-3);
-    }
-    for (int k = 0; k < 10; k++) {                                         // 指標ごとの、陸の平均
-        double x = 0, y = 0;
-        for (int64_t i = 0; i < m.n; i++)
-            if (land[i]) x += b.world.at("bio").at(k * m.n + i) * m.area[i], y += w.at("bio").at(k * m.n + i) * m.area[i];
-        printf("    指標%d の陸の平均 %.6g / %.6g\n", k, x / all, y / all), c.number("指標の平均", x / all, y / all, 1e-3);
-    }
-    for (const char* k : {"z", "runoff", "q"}) {                           // 平均と、上から決まった順位の値
-        auto x = as_list<float>(b.world.at(k)), y = as_list<float>(w.at(k));
-        double sx = 0, sy = 0, near = 0;
-        for (int64_t i = 0; i < m.n; i++) sx += x[i], sy += y[i], near += std::abs(x[i] - y[i]) <= 0.01f * std::max(1.0f, std::abs(y[i]));
-        std::sort(x.begin(), x.end()), std::sort(y.begin(), y.end());
-        printf("    %-8s 平均 %.6g / %.6g、差が1%%以内のマス %.3f%%、最大 %.6g / %.6g\n", k, sx / m.n, sy / m.n, near / m.n * 100, x.back(), y.back());
-        c.number(std::string(k) + " の平均", sx / m.n, sy / m.n, 5e-3);
-        for (double p : {0.5, 0.9, 0.99, 0.999, 1.0}) c.number(std::string(k) + " の順位", x[(size_t)(p * (m.n - 1))], y[(size_t)(p * (m.n - 1))], 0.02);
-    }
-}
-
-static Test gold_("world.gold", [](Check& c) {
-    for (auto& f : files("world_")) {
-        Store g = load_npz(f), w, cl;
-        for (auto& [k, a] : g)
-            if (k.starts_with("w_")) w[k.substr(2)] = a;
-            else if (k.starts_with("c_")) cl[k.substr(2)] = a;
-        HERE = {};
-        const double t = now();
-        auto b = run_world({{"f", g["w_f"]}, {"z", g["terrain"]}, {"co2", g["co2"]}}, [&](const std::string& s) { printf("    [%3.0f秒] %s\n", now() - t, s.c_str()); });
-        compare(c, b, w, cl);
-    }
-});
-
-// 計算ずみの惑星（PLANET_STAR のフォルダー）の terrain.npz から通しで計算して、その world.npz と climate.npz に比べる。大きいので、ふだんは動かさない
-static Test star("world.star", [](Check& c) {
-    const wchar_t* p = _wgetenv(L"PLANET_STAR");
-    if (!p) return (void)printf("    PLANET_STAR がないので、飛ばす\n");
-    const std::filesystem::path dir = p;
-    HERE = {};
-    const double t = now();
-    auto b = run_world(load_npz(dir / "terrain.npz"), [&](const std::string& s) { printf("    [%3.0f秒] %s\n", now() - t, s.c_str()), fflush(stdout); });
-    printf("    %.0f 秒\n", now() - t);
-    compare(c, b, load_npz(dir / "world.npz"), load_npz(dir / "climate.npz"));
 });
