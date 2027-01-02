@@ -3,7 +3,7 @@
 #include <set>
 
 #include "geology.h"
-#include "gold.h"
+#include "check.h"
 #include "npz.h"
 #include "people.h"
 #include "roadmap.h"

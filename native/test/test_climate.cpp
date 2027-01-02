@@ -1,7 +1,7 @@
 // 気候の部品: 補間の式と、連立一次方程式の残り。気候そのものは、judge climate で地球と比べる
 #include "climate.h"
 #include "curve.h"
-#include "gold.h"
+#include "check.h"
 #include "sparse.h"
 
 static Test math("climate.math", [](Check& c) {

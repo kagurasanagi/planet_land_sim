@@ -1,5 +1,5 @@
 // 細かい地形づくり
-#include "gold.h"
+#include "check.h"
 #include "npz.h"
 #include "refine.h"
 #include "setting.h"

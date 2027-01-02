@@ -1,5 +1,5 @@
-// 氷床・植生・川・湖・湿地（planet/world.py と lakes.py）
-#include "gold.h"
+// 氷床・植生・川・湖・湿地
+#include "check.h"
 #include "npz.h"
 #include "world.h"
 #include "lakes.h"

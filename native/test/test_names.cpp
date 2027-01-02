@@ -1,4 +1,4 @@
-// 名前の決まり（tests/test_people.py の、名前の試験）。作りものの世界（toy.h）で調べるので、見本はいらない
+// 名前の決まり。作りものの世界（toy.h）で調べる
 #include <format>
 #include <set>
 
@@ -57,7 +57,7 @@ Test follow("names", [](Check& c) {
     auto& w = toy_history();
     Chronicle C(w, toy_ground(), 1);
     ok(w.states.size() > 200 && w.rulers_reign.size() > 2000, "歴史が短すぎる");
-    no_twins(ok, C, w, 0, {1500, 3000, 4500}), no_twins(ok, C, w, 3, CENTURIES);                                        // この方式では、3マスに届かなかった小さな国の名と重なることがある（Python も同じ）
+    no_twins(ok, C, w, 0, CENTURIES);
     for (auto& x : texts(C)) ok(legal(x) && !names::AVOID.count(x), "国の名 " + x);
     for (auto& r : C.rname) ok(legal(r.name) && !names::FAMOUS.count(r.name), "君主の名 " + r.name);
     int moved = 0;
@@ -257,7 +257,7 @@ Test direction("nouns.compass", [](Check& c) {
         ok(with == way, a.n->text), seen += with;
     }
     ok(seen > 0, "方角の付いた名がない");
-    auto& P = toy_ground().pos;
+    const std::vector<double> P(w.pos, w.pos + w.K * 3);
     auto at = [&](double lon, double lat) {                       // 経度と緯度から、一番近いマス
         lon *= M_PI / 180, lat *= M_PI / 180;
         const double q[3] = {std::cos(lat) * std::cos(lon), std::cos(lat) * std::sin(lon), std::sin(lat)};
@@ -266,9 +266,9 @@ Test direction("nouns.compass", [](Check& c) {
             if (dot3(&P[i * 3], q) > dot3(&P[best * 3], q)) best = i;
         return best;
     };
-    const int64_t o = at(105, 6);
-    ok(C.compass(at(125, 6), {o})[0] == "東:ひがし" && C.compass(at(85, 6), {o})[0] == "西:にし" && C.compass(at(105, -14), {o})[0] == "南:みなみ" && C.compass(at(105, 26), {o})[0] == "北:きた", "東西南北");
-    const Ints three = {at(90, 0), at(105, 1), at(120, 0)};
+    const int64_t o = at(0, 6);
+    ok(C.compass(at(20, 6), {o})[0] == "東:ひがし" && C.compass(at(-20, 6), {o})[0] == "西:にし" && C.compass(at(0, -14), {o})[0] == "南:みなみ" && C.compass(at(0, 26), {o})[0] == "北:きた", "東西南北");
+    const Ints three = {at(-15, 0), at(0, 1), at(15, 0)};
     ok(C.compass(three[0], three)[0] == "西:にし" && C.compass(three[1], three)[0] == "中央:ちゅうおう" && C.compass(three[2], three)[0] == "東:ひがし", "3つの国");
 });
 

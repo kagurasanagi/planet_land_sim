@@ -2,7 +2,7 @@
 #include <chrono>
 #include <map>
 
-#include "gold.h"
+#include "check.h"
 #include "history.h"
 #include "motion.h"
 

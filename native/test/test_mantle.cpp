@@ -3,7 +3,7 @@
 #include <map>
 
 #include "biota.h"
-#include "gold.h"
+#include "check.h"
 #include "mantle.h"
 #include "peril.h"
 #include "why.h"
@@ -192,7 +192,7 @@ static Test deaths("peril.rules", [](Check& c) {
     ok(c, "同じ種なら同じ空", list(5) == list(5) && list(5) != list(6));
 });
 
-static Test words("why", [](Check& c) {                                 // 理由の文。答えは、前の版（Python）の計算で出したもの
+static Test words("why", [](Check& c) {                                 // 理由の文。答えは、前の版（0.4.0）の計算で出したもの
     using namespace why;
     auto is = [&](const std::string& got, const char* want) {
         if (c.seen++; got != want) c.bad++, printf("    %s\n    （正しくは %s）\n", got.c_str(), want);

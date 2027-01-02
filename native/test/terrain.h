@@ -1,4 +1,4 @@
-// 試験に使う、なめらかな起伏と細かいがたつきのある地形（tests/test_flow.py の terrain と同じ値）
+// 試験に使う、なめらかな起伏と細かいがたつきのある地形
 #pragma once
 #include "mesh.h"
 #include "rng.h"

@@ -1,7 +1,7 @@
 // つながった領域、格子の変換、川の流れと侵食
 #include <queue>
 
-#include "gold.h"
+#include "check.h"
 #include "npz.h"
 #include "terrain.h"
 #include "label.h"

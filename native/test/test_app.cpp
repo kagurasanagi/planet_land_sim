@@ -1,4 +1,4 @@
-// アプリに渡す表（Chronicle の pack）の、中身のつながり（tests/test_people.py の reach_the_app などの試験）。見本はいらない
+// アプリに渡す表（Chronicle の pack）の、中身のつながり
 #include <set>
 
 #include "nouns.h"

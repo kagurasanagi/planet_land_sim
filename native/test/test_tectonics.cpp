@@ -3,7 +3,7 @@
 #include <map>
 #include <numeric>
 
-#include "gold.h"
+#include "check.h"
 #include "tectonics.h"
 
 namespace {

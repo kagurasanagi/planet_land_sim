@@ -1,5 +1,5 @@
-// 言語の音と単語の性質（tests/test_language.py）
-#include "gold.h"
+// 言語の音と単語の性質
+#include "check.h"
 #include "language.h"
 #include "tongues.h"
 

@@ -235,7 +235,7 @@ void Chronicle::faith_names() {
 
 // ---- 国 ----
 Texts Chronicle::compass(int64_t k, const std::vector<int64_t>& others) const {
-    const double* P = L.pos.data();                               // マスの番号で引くので、本当は st.pos を使うべき所（Python と同じ動きにしてある）
+    const double* P = st.pos;
     std::array<double, 3> c{};
     for (int64_t q : others)
         for (int a = 0; a < 3; a++) c[a] += P[q * 3 + a];
@@ -350,7 +350,7 @@ void Chronicle::state_names() {
             names::Founding f;
             f.folk = &fname[e], f.town = &town_at(k, y);
             f.living = [&](const std::string& x) { auto i = until.find(x); return i != until.end() && i->second > y - 100; };
-            f.used = top >= 3 || plain ? in(used) : f.living;
+            f.used = [&](const std::string& x) { return (top >= 3 || plain) && used.count(x) || f.living(x); };
             f.kin = kin, f.folks = in(folks), f.side = crowd(kin, u, k, y);
             const Name n = N->land(speech(e), g, f);
             Name base = n;
@@ -1101,7 +1101,7 @@ std::vector<uint8_t> Chronicle::creed_colors() const {
             kids[k] = {h, 0};
         } else {
             const int i = ++kids.at(r).second;
-            h = kids[r].first + std::floor(0.22 * (i + 1) / 2) * (i % 2 ? -1 : 1);      // 切り捨てのため、8つめまで色あいは動かない（Python と同じ動きにしてある）
+            h = kids[r].first + 0.22 * ((i + 1) / 2) * (i % 2 ? -1 : 1);
             L = std::array{0.52, 0.78, 0.60, 0.72}[i % 4];
         }
         paint(out, k, oklab(L, 0.125, h));

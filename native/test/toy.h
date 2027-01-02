@@ -1,6 +1,6 @@
 // 作りものの小さな世界: 平らな丸い大陸に、語族8つ、言語40の人々が住んでいる。見本のファイルがなくても、国の歴史を確かめられる
 #pragma once
-#include "gold.h"
+#include "check.h"
 #include "mesh.h"
 #include "npz.h"
 

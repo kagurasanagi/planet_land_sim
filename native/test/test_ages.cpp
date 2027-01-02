@@ -3,7 +3,7 @@
 #include "biota.h"
 #include "curve.h"
 #include "globe.h"
-#include "gold.h"
+#include "check.h"
 
 static void range(Check& c, const std::string& what, double v, double lo, double hi) {
     c.seen++;

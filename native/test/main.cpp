@@ -1,34 +1,21 @@
-// core_test [-g 見本のフォルダー] [部品の名前 ...]   名前を書かなければ全部
+// core_test [名前 ...]   名前を書かなければ全部。「history」と書くと、history.whole なども動く
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
-#include <functional>
 
-#include "gold.h"
+#include "check.h"
 
 #include <windows.h>      // near などの名前を変えてしまうので、最後に読む
 
-std::filesystem::path gold_dir;
-
-
 int main(int argc, char** argv) {
     SetConsoleOutputCP(CP_UTF8);
-    std::vector<std::pair<std::string, std::function<void(Check&)>>> all;
-    for (auto& [name, run] : Test::all()) all.push_back({name, run});
-    wchar_t exe[1024];
-    GetModuleFileNameW(nullptr, exe, 1024);
-    gold_dir = std::filesystem::path(exe).parent_path() / "../../out/golden";
-    std::vector<std::string> want;
-    for (int i = 1; i < argc; i++) {
-        if (std::string(argv[i]) == "-g" && i + 1 < argc)
-            gold_dir = argv[++i];
-        else
-            want.push_back(argv[i]);
-    }
+    const std::vector<std::string> want(argv + 1, argv + argc);
+    auto fits = [](const std::string& name, const std::string& w) { return name == w || name.starts_with(w + "."); };
     for (auto& w : want)
-        if (std::none_of(all.begin(), all.end(), [&](auto& a) { return a.first == w; })) return printf("知らない部品: %s\n", w.c_str()), 2;
+        if (std::none_of(Test::all().begin(), Test::all().end(), [&](auto& a) { return fits(a.first, w); })) return printf("知らない試験: %s\n", w.c_str()), 2;
     int bad = 0;
-    for (auto& [name, f] : all) {
-        if (!want.empty() && std::find(want.begin(), want.end(), name) == want.end()) continue;
+    for (auto& [name, f] : Test::all()) {
+        if (!want.empty() && std::none_of(want.begin(), want.end(), [&](auto& w) { return fits(name, w); })) continue;
         Check c;
         auto t = std::chrono::steady_clock::now();
         try {
@@ -38,7 +25,7 @@ int main(int argc, char** argv) {
             c.bad++;
         }
         double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count();
-        printf("%-12s %s  %lld 個を比べた。違い %d、小数の誤差は最大 %.1e、%.2f 秒\n", name.c_str(), c.bad ? "失敗" : "合格", (long long)c.seen, c.bad, c.worst, s);
+        printf("%-16s %s  %lld 個を確かめた。違い %d、小数の誤差は最大 %.1e、%.2f 秒\n", name.c_str(), c.bad ? "失敗" : "合格", (long long)c.seen, c.bad, c.worst, s);
         bad += c.bad > 0;
     }
     return bad > 0;
