@@ -39,7 +39,7 @@ def state(T):
     d |= {k: np.array(getattr(T, k)) for k in "w pol young since born size csize stat hot_pos hot_flux hot_age hot_life hot_head t step_no sea old_ocean ice_km3 share gather super tpw tpw_rate".split()}
     d |= dict(loss=T.loss if hasattr(T, "loss") else np.zeros((NP, NP), np.int32), rng=rng_state(T.rng), rng_lip=rng_state(T.rng_lip))
     d |= {"m_" + k: np.array(getattr(M, k)) for k in "R hot warm I I_slab I_hot lag".split()}
-    d |= dict(m_fossil=np.zeros((0, 3)) if M.fossil is None else M.fossil, m_slab_t=np.array([t for t, _ in M.slab]), m_slab=np.array([w for _, w in M.slab]).reshape(-1, M.m.n),
+    d |= dict(m_fossil=np.zeros((0, 3)) if M.fossil is None else M.fossil.copy(), m_slab_t=np.array([t for t, _ in M.slab]), m_slab=np.array([w for _, w in M.slab]).reshape(-1, M.m.n),
               m_track_t=np.array([t for t, _ in M.track]), m_track=np.array([n for _, n in M.track]).reshape(-1, 3))
     d |= dict(pull_t=np.array([e[0] for e in T.pull_log]), pull=np.array([[a, b] for _, a, b in T.pull_log]).reshape(-1, 2, 3, 3))
     on, old = T.tpw_from is not None, T.tpw_old or (0.0, np.zeros((3, 3)), np.zeros((3, 3)))

@@ -42,8 +42,8 @@ static Test whole("story", [](Check& c) {
                 mine += (k ? "\n" : "") + s.obj[k].first;
                 const double v = s.obj[k].second.number(), w = g[in + "stats"].at((int64_t)k), e = std::abs(v - w) / std::max(1e-9, std::max(std::abs(v), std::abs(w)));
                 c.seen++;
-                if (e > 2e-3 || std::getenv("SHOW")) printf("      %d %-10s %.8g  Python %.8g%s\n", i, s.obj[k].first.c_str(), v, w, e > 0.01 ? "  ←" : "");
-                c.bad += e > 0.01;
+                if (e > 2e-3 || std::getenv("SHOW")) printf("      %d %-10s %.8g  Python %.8g%s\n", i, s.obj[k].first.c_str(), v, w, e > 0.02 ? "  ←" : "");
+                c.bad += e > 0.02;               // 海溝の長さは、1マスで1%くらい変わる
             }
             c.bad += mine != names;
             fetch(T.plate, T.kind, T.btype, T.prov, T.hc, T.sed, T.age, T.z);

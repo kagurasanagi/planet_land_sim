@@ -47,6 +47,8 @@ struct Peek {                                                          // Tecton
         const Array& w = get("tp");
         T.tp_ = {w.at(0) != 0, w.at(1), w.at(2), w.at(3), w.at(4) < 0 ? nullptr : &T.events[(size_t)w.at(4)], {get("tp_why").bytes.begin(), get("tp_why").bytes.end()}, {w.at(5), {mat(get("tp_old"), 0), mat(get("tp_old"), 1)}}};
     }
+    // 出た後の、格子に写した値のほかの状態。次のステップへ持ちこすもの全部
+    void rest(Check& c, const Store& g, const std::string& out);
     static std::vector<Vec3> vec(const Array& a) {
         std::vector<Vec3> r(a.size() / 3);
         for (size_t i = 0; i < r.size(); i++) r[i] = {a.at(i * 3), a.at(i * 3 + 1), a.at(i * 3 + 2)};
@@ -67,13 +69,14 @@ template <class T> void cells(Check& c, const std::string& what, const std::vect
     c.bad += !ok;
     if (!ok || show) printf("    %-8s 違うマス %5lld / %lld（許す差 %g）、差の中央 %.2e、99%% %.2e、最大 %.2e%s\n", what.c_str(), (long long)bad, (long long)n, tol, e[n / 2], e[n * 99 / 100], e[n - 1], ok ? "" : "  ←");
 }
+std::vector<double> flat(const std::vector<Vec3>& v) { return {&v.data()->x, &v.data()->x + v.size() * 3}; }
+std::vector<double> flat(const Mat3& m) { return {&m.a[0][0], &m.a[0][0] + 9}; }
 void compare(Check& c, Tectonics& T, const Store& g, const std::string& out, double part, bool show) {
     auto get = [&](const char* k) -> const Array& { return g.at(out + k); };
     fetch(T.plate, T.kind, T.btype, T.prov, T.hc, T.sed, T.age, T.hard, T.orog, T.vn, T.z);
     cells(c, "plate", T.plate.cpu, get("plate"), 0, part, show), cells(c, "kind", T.kind.cpu, get("kind"), 0, part, show), cells(c, "btype", T.btype.cpu, get("btype"), 0, part * 2, show), cells(c, "prov", T.prov.cpu, get("prov"), 0, part, show);
     cells(c, "hc", T.hc.cpu, get("hc"), 1e-2, part, show), cells(c, "sed", T.sed.cpu, get("sed"), 1e-3, part, show), cells(c, "age", T.age.cpu, get("age"), 1e-2, part, show), cells(c, "hard", T.hard.cpu, get("hard"), 1e-4, part, show), cells(c, "orog", T.orog.cpu, get("orog"), 1e-3, part, show);
     cells(c, "vn", T.vn.cpu, get("vn"), 0.05, part * 3, show), cells(c, "z", T.z.cpu, get("z"), 1, part * 2, show);
-    auto flat = [](const std::vector<Vec3>& v) { return std::vector<double>(&v.data()->x, &v.data()->x + v.size() * 3); };
     cells(c, "w", flat(T.w), get("w"), 2e-5, 0, show), cells(c, "pol", T.pol, get("pol"), 0, 0.001, show), cells(c, "loss", T.loss, get("loss"), 2, 0.001, false), cells(c, "since", T.since, get("since"), 1e-4, 0.001, false), cells(c, "young", T.young, get("young"), 1e-5, 0.001, false), cells(c, "born", T.born, get("born"), 0, 0, false);
     cells(c, "size", T.size, get("size"), 4, 0, show), cells(c, "hot_pos", flat(T.hot_pos), get("hot_pos"), 1e-6, 0, show), cells(c, "hot_age", T.hot_age, get("hot_age"), 1e-9, 0, false), cells(c, "slab_t", T.mantle.warm, get("m_warm"), 1e-6, 0, show), cells(c, "hot", T.mantle.hot, get("m_hot"), 1e-6, 0, show);
     c.number("海面", T.sea, get("sea").at(0), 1e-3);
@@ -87,6 +90,28 @@ void compare(Check& c, Tectonics& T, const Store& g, const std::string& out, dou
     T.rng.save(r);
     for (int i = 0; i < 4; i++) c.seen++, c.bad += r[i] != get("rng").as<uint64_t>()[i];
 }
+}  // namespace
+void Peek::rest(Check& c, const Store& g, const std::string& out) {
+    auto get = [&](const char* k) -> const Array& { return g.at(out + k); };
+    const bool show = std::getenv("SHOW") != nullptr;
+    const double part = 0.005;
+    auto& p = T.p;
+    for (auto& [k, b] : std::map<const char*, Gpu::Buf>{{"p_cell", p.cell}, {"p_plate", p.plate}, {"p_kind", p.kind}, {"p_prov", p.prov}, {"own", T.own}, {"g_pol", T.g_pol_}}) cells(c, k, gpu().list<int32_t>(b), get(k), 0, part, show);
+    for (auto& [k, b] : std::map<const char*, Gpu::Buf>{{"p_pos", p.pos}, {"p_hc", p.hc}, {"p_sed", p.sed}, {"p_age", p.age}, {"p_orog", p.orog}, {"p_orogt", p.orogt}, {"p_hard", p.hard}, {"p_fdir", p.fdir}, {"tow", T.tow_}, {"nrm", T.nrm_}, {"g_w", T.g_w_}, {"g_young", T.g_young_}}) cells(c, k, gpu().list<float>(b), get(k), 1e-2, part, show);
+    for (auto& [k, b] : std::map<const char*, Gpu::Buf>{{"slab", T.slab_}, {"left", T.left_}}) cells(c, k, gpu().list<int64_t>(b), get(k), 16777, part, show);
+    const Mantle& M = T.mantle;
+    std::vector<double> t, kg, at, pt, pull;
+    for (auto& s : M.slab) t.push_back(s.t), kg.insert(kg.end(), s.kg.begin(), s.kg.end());
+    for (auto& [a, x] : M.track) at.insert(at.end(), {x.x, x.y, x.z});
+    for (auto& e : T.pull_log_)
+        for (auto& I : {e.I.slab, e.I.hot})
+            for (double v : flat(I)) pull.push_back(v);
+    cells(c, "m_slab_t", t, get("m_slab_t"), 0, 0, show), cells(c, "m_slab", kg, get("m_slab"), 1e14, 0.001, show), cells(c, "m_track", at, get("m_track"), 1e-9, 0, show), cells(c, "pull", pull, get("pull"), 1e-12, 0, show);
+    cells(c, "m_R", flat(M.R), get("m_R"), 1e-9, 0, show), cells(c, "m_I", flat(M.I), get("m_I"), 1e-12, 0, show), cells(c, "m_lag", flat(M.lag), get("m_lag"), 1e-9, 0, show), cells(c, "m_fossil", M.fossil ? flat(*M.fossil) : std::vector<double>(), get("m_fossil"), 1e-9, 0, show);
+    cells(c, "heat", T.heat, get("heat"), 1e-5, 0, show), cells(c, "warm", T.warm, get("warm"), 1e-5, 0, show), cells(c, "csize", T.csize, get("csize"), 4, 0, show), cells(c, "hot_life", T.hot_life, get("hot_life"), 1e-9, 0, show), cells(c, "hot_flux", T.hot_flux, get("hot_flux"), 1e-9, 0, show), cells(c, "hot_head", T.hot_head, get("hot_head"), 1e-9, 0, show);
+    c.number("old_ocean", T.old_ocean_, get("old_ocean").at(0), 1e-3), c.number("share", T.share, get("share").at(0), 1e-3), c.number("gather", T.gather, get("gather").at(0), 1e-3), c.number("tpw_rate", T.tpw_rate, get("tpw_rate").at(0), 1e-6);
+}
+namespace {
 const bool show = std::getenv("SHOW") != nullptr;                        // 違いの表を全部出す
 }  // namespace
 
@@ -104,7 +129,7 @@ static Test one("tect.step", [](Check& c) {
         Tectonics T({.f = (int)g["f"].at(0), .seed = (uint64_t)g["seed"].at(0)});
         Peek{T}.load(g, "in/");
         T.step();
-        compare(c, T, g, "out/", 0.005, show);
+        compare(c, T, g, "out/", 0.005, show), Peek{T}.rest(c, g, "out/");
     }
 });
 static Test speed("tect.speed", [](Check&) {                             // 速さ。F で格子を変える。名前を書いたときだけでなく、いつも短く測る
@@ -149,5 +174,19 @@ static Test lasting("tect.long", [](Check& c) {                          // 長�
         for (auto& [k, v] : n) printf("  %s %d/%d", k.c_str(), v.first, v.second);
         printf("\n");
         c.seen += (int64_t)names.size();
+    }
+});
+static Test go_on("tect.goon", [](Check& c) {                            // はじめから続けて計算し、Python とのずれの広がり方を見る
+    for (auto& f : files("tect_step_064_0")) {
+        Store g = load_store(f);
+        Tectonics T({.f = 64, .seed = (uint64_t)g["seed"].at(0)});
+        const int n = (int)g["in/step_no"].at(0);
+        while (T.step_no < n) T.step();
+        printf("    %d ステップ\n", n);
+        if (n < 10) compare(c, T, g, "in/", 0.02, show), Peek{T}.rest(c, g, "in/");
+        else {
+            Check loose;
+            compare(loose, T, g, "in/", 1, true);
+        }
     }
 });
