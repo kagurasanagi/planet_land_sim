@@ -220,7 +220,7 @@ void Tectonics::init_world() {
     // 大陸は縁が薄く、奥が厚い（CRUST1.0 で集計した、大陸の縁からの距離ごとの平均。堆積物の 0.5km を除く）
     const auto into = reach(m, (int)(2600 / m.dx_km), [&](int64_t c) { return !cont(c); });
     const auto rough = fbm(pts, rng, 4.0, 5);
-    const double KM[] = {0, 75, 225, 450, 800, 1250, 2200}, THICK[] = {17.0, 21.4, 29.7, 34.6, 36.5, 38.8, 42.3};
+    const std::vector<double> KM{0, 75, 225, 450, 800, 1250, 2200}, THICK{17.0, 21.4, 29.7, 34.6, 36.5, 38.8, 42.3};
     std::vector<double> h(n, 7.0), v(n);
     for (int64_t c = 0; c < n; c++)
         if (cont(c)) h[c] = clip(interp(into[c], KM, THICK) + 3.5f * rough[c], 7, 50);
