@@ -5,12 +5,12 @@
 #include "parts.h"
 
 // 引数や戻り値を、数の並びと文の並びにしたもの。Python の側は tools/golden.py の Say。一覧は長さを先に書き、None は NaN
-struct Say {
+struct Told {
     std::vector<double> num;
     std::vector<std::string> text;
 
-    Say() = default;
-    template <class... T> explicit Say(const T&... v) { (put(v), ...); }
+    Told() = default;
+    template <class... T> explicit Told(const T&... v) { (put(v), ...); }
     template <class T> requires std::is_arithmetic_v<T> void put(T v) { num.push_back((double)v); }
     void put(const std::string& v) { text.push_back(v); }
     void put(const char* v) { text.push_back(v); }
@@ -73,10 +73,10 @@ struct Check {
 };
 
 // 国の歴史の部品の確かめ。見本の入る前の状態から run を計算し、出た後の状態の全部と比べる
-//   static Part p("roads.year", [](State& w, Say& a) { return roads::year(w, a.i()), Say(); });
-// と書けば、core_test roads.year で動く。見本は tools/golden.py に同じ名前を渡して取る。a: 引数（Python の順に a.i() a.f() a.s() a.list() で読む）、戻り値: Say(Python の関数の戻り値)
+//   static Part p("roads.year", [](State& w, Told& a) { return roads::year(w, a.i()), Told(); });
+// と書けば、core_test roads.year で動く。見本は tools/golden.py に同じ名前を渡して取る。a: 引数（Python の順に a.i() a.f() a.s() a.list() で読む）、戻り値: Told(Python の関数の戻り値)
 struct Part {
-    using Run = std::function<Say(State&, Say&)>;
+    using Run = std::function<Told(State&, Told&)>;
     Part(const char* name, Run run);
     static std::vector<std::pair<std::string, Run>>& all();
 };

@@ -1,6 +1,6 @@
 // 軍（armies.cpp）の確かめ
 //
-// 大きな内側の関数（muster から下）の見本では、引数の軍は「番号1つの一覧」で書いてある（tools/golden.py の Say）。
+// 大きな内側の関数（muster から下）の見本では、引数の軍は「番号1つの一覧」で書いてある（tools/golden.py の Told）。
 #include <stdexcept>
 
 #include "gold.h"
@@ -22,46 +22,46 @@ static std::shared_ptr<Host> host(State& w, double id) {
     throw std::runtime_error("見本の軍が、状態の中にない");
 }
 // 後ろから数えた引数。軍と月のあいだに、戦争の記録や軍の一覧がはさまるため
-static double last(const Say& a, size_t k) { return a.num.at(a.num.size() - k); }
+static double last(const Told& a, size_t k) { return a.num.at(a.num.size() - k); }
 
-static Part start_year("armies.start_year", [](State& w, Say& a) { return armies::start_year(w, a.i()), Say(); });
-static Part raise_("armies.raise_", [](State& w, Say& a) { return armies::raise_(w, a.i()), Say(); });
-static Part month("armies.month", [](State& w, Say& a) {
+static Part start_year("armies.start_year", [](State& w, Told& a) { return armies::start_year(w, a.i()), Told(); });
+static Part raise_("armies.raise_", [](State& w, Told& a) { return armies::raise_(w, a.i()), Told(); });
+static Part month("armies.month", [](State& w, Told& a) {
     int64_t y = a.i();
-    return armies::month(w, y, a.i()), Say();
+    return armies::month(w, y, a.i()), Told();
 });
-static Part drop("armies.drop", [](State& w, Say& a) {
+static Part drop("armies.drop", [](State& w, Told& a) {
     int64_t war = a.i();
-    return armies::drop(w, war, a.i()), Say();
+    return armies::drop(w, war, a.i()), Told();
 });
-static Part leave("armies.leave", [](State& w, Say& a) {
+static Part leave("armies.leave", [](State& w, Told& a) {
     int64_t war = a.i();
-    return armies::leave(w, war, a.i()), Say();
+    return armies::leave(w, war, a.i()), Told();
 });
-static Part tell("armies.tell", [](State& w, Say& a) { return Say(armies::tell(w, a.i())); });
-static Part turned("armies.turned", [](State& w, Say& a) {
+static Part tell("armies.tell", [](State& w, Told& a) { return Told(armies::tell(w, a.i())); });
+static Part turned("armies.turned", [](State& w, Told& a) {
     int64_t s = a.i(), lead = a.i(), war = a.i();
-    return armies::turned(w, s, lead, war, a.i()), Say();
+    return armies::turned(w, s, lead, war, a.i()), Told();
 });
-static Part slain("armies.slain", [](State& w, Say& a) {
+static Part slain("armies.slain", [](State& w, Told& a) {
     int64_t s = a.i(), u = a.i(), row = a.i();
-    return armies::slain(w, s, u, row, a.i()), Say();
+    return armies::slain(w, s, u, row, a.i()), Told();
 });
-static Part desert("armies.desert", [](State& w, Say& a) {
+static Part desert("armies.desert", [](State& w, Told& a) {
     int64_t t = a.i(), l = a.i();
-    return armies::desert(w, t, l, a.i()), Say();
+    return armies::desert(w, t, l, a.i()), Told();
 });
 
-static Part muster("armies.muster", [](State& w, Say& a) {
+static Part muster("armies.muster", [](State& w, Told& a) {
     int64_t war = a.i(), side = a.i(), s = a.i();
-    return armies::muster(w, war, side, s, a.i()), Say();
+    return armies::muster(w, war, side, s, a.i()), Told();
 });
-static Part take("armies.take", [](State& w, Say& a) { return armies::take(w, *host(w, a.num.at(1)), (int64_t)last(a, 1)), Say(); });
-static Part feed("armies.feed", [](State& w, Say& a) { return armies::feed(w, *host(w, a.num.at(1)), (int64_t)last(a, 1)), Say(); });
-static Part contact("armies.contact", [](State& w, Say& a) {
-    return armies::contact(w, a.i(), (int64_t)last(a, 2), (int64_t)last(a, 1)), Say();
+static Part take("armies.take", [](State& w, Told& a) { return armies::take(w, *host(w, a.num.at(1)), (int64_t)last(a, 1)), Told(); });
+static Part feed("armies.feed", [](State& w, Told& a) { return armies::feed(w, *host(w, a.num.at(1)), (int64_t)last(a, 1)), Told(); });
+static Part contact("armies.contact", [](State& w, Told& a) {
+    return armies::contact(w, a.i(), (int64_t)last(a, 2), (int64_t)last(a, 1)), Told();
 });
-static Part battle("armies.battle", [](State& w, Say& a) {
-    return armies::battle(w, a.i(), host(w, last(a, 7)), host(w, last(a, 5)), (int64_t)last(a, 4), (int64_t)last(a, 3), (int64_t)last(a, 2), (int64_t)last(a, 1)), Say();
+static Part battle("armies.battle", [](State& w, Told& a) {
+    return armies::battle(w, a.i(), host(w, last(a, 7)), host(w, last(a, 5)), (int64_t)last(a, 4), (int64_t)last(a, 3), (int64_t)last(a, 2), (int64_t)last(a, 1)), Told();
 });
-static Part guard("armies.guard", [](State& w, Say& a) { return armies::guard(w, a.i()), Say(); });
+static Part guard("armies.guard", [](State& w, Told& a) { return armies::guard(w, a.i()), Told(); });

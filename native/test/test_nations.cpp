@@ -14,8 +14,8 @@ static Store part(const Store& g, const std::string& head) {
     return r;
 }
 static std::string text(const Array& a) { return {a.bytes.begin(), a.bytes.end()}; }
-static Say say(const Store& g, const std::string& name) {
-    Say r;
+static Told say(const Store& g, const std::string& name) {
+    Told r;
     r.num = g.at(name).list<double>();
     std::string t = text(g.at(name + ".t"));
     for (size_t i = 0; i < t.size();) {
@@ -24,7 +24,7 @@ static Say say(const Store& g, const std::string& name) {
     }
     return r;
 }
-static void same(Check& c, const std::string& what, const Say& got, const Say& want) {
+static void same(Check& c, const std::string& what, const Told& got, const Told& want) {
     c.number(what + " の数の個数", got.num.size(), want.num.size(), 0);
     for (size_t i = 0; i < std::min(got.num.size(), want.num.size()); i++) c.number(what + "[" + std::to_string(i) + "]", got.num[i], want.num[i]);
     c.number(what + " の文の個数", got.text.size(), want.text.size(), 0);
@@ -47,8 +47,8 @@ void test_part(Check& c, const std::string& part_name, const Part::Run& run) {
         State w(want);
         for (auto& [k, a] : part(g, "out/")) want[k] = a;               // out/ には、変わった項目だけが入っている
         auto t = std::chrono::steady_clock::now();
-        Say args = say(g, "args");
-        Say r = run(w, args);
+        Told args = say(g, "args");
+        Told r = run(w, args);
         ms += ms_since(t), n++;
         c.states(name_of(f), w.save(), want);
         same(c, name_of(f) + " 戻り値", r, say(g, "ret"));
@@ -90,14 +90,14 @@ void test_state(Check& c) {
     }
 }
 
-static Part roads_year("roads.year", [](State& w, Say& a) { return roads::year(w, a.i()), Say(); });
-static Part roads_opened("roads.opened", [](State& w, Say& a) {
+static Part roads_year("roads.year", [](State& w, Told& a) { return roads::year(w, a.i()), Told(); });
+static Part roads_opened("roads.opened", [](State& w, Told& a) {
     int64_t s = a.i(), c = a.i();
     double km = a.f();
     int64_t n = a.i(), why = a.i();
-    return roads::opened(w, s, c, km, n, why, a.i()), Say();
+    return roads::opened(w, s, c, km, n, why, a.i()), Told();
 });
-static Part season_quarter("season.quarter", [](State& w, Say& a) { return season::quarter(w, a.i()), Say(); });
+static Part season_quarter("season.quarter", [](State& w, Told& a) { return season::quarter(w, a.i()), Told(); });
 
 void test_way(Check& c) {
     double ms = 0, asked = 0;

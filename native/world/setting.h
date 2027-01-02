@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <string>
 
+#include "json.h"
+
 struct Setting {
     std::string name, seed;          // 惑星の名前、好きな文字や数字（空でもよい）。UTF-8
     double total = 1000;             // 大地の歴史の長さ 百万年
@@ -18,6 +20,7 @@ struct Setting {
     int people = 0;                  // 人名の付け方。0 = 国や町と同じ、1 = 戦国武将風（これも、歴史は変わらない）
 
     static Setting of(const std::string& json);      // 1段の JSON から作る。範囲の外の値は、範囲の端にそろえる
+    Json json() const;
     uint32_t number() const;         // 名前とシードから決まる、乱数の種。同じ名前と同じシードなら、いつも同じ惑星になる
 };
 extern Setting HERE;                 // いま計算している惑星

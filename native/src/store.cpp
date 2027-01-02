@@ -9,6 +9,7 @@ double read_as_double(const std::string& t, const char* b, int64_t i) {
     if (t == "i8") return (double)((const int64_t*)b)[i];
     if (t == "i4") return ((const int32_t*)b)[i];
     if (t == "i2") return ((const int16_t*)b)[i];
+    if (t == "u4") return ((const uint32_t*)b)[i];
     if (t == "u2") return ((const uint16_t*)b)[i];
     if (t == "u8") return (double)((const uint64_t*)b)[i];
     if (t == "i1" || t == "b1") return ((const int8_t*)b)[i];
