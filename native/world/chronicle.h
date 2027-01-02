@@ -13,7 +13,7 @@
 #include "state.h"
 
 extern const char* const SUFFIX[12];                              // 政体の番号 → 国の名の後ろに付ける語（forms.h の Form の順）
-namespace samurai { struct People; }
+namespace samurai { struct Maker; }
 
 // 国の格子の陸のデータ（people.py の Land）のうち、ここで使うもの。Chronicle を使い終わるまで消さないこと
 struct Ground {
@@ -27,7 +27,7 @@ public:
     using Name = names::Name;
     struct Crowned { std::string name, house; };                  // 君主の名と、王朝の名。家臣では、名と家名
 
-    // st は計算が終わった状態（nations::finish の後）。HERE の naming と people で、名の付け方を選ぶ。st と land は、使い終わるまで消さないこと
+    // st は計算が終わった状態（nations::close の後）。HERE の naming と people で、名の付け方を選ぶ。st と land は、使い終わるまで消さないこと
     Chronicle(const State& st, const Ground& land, uint64_t seed, const std::function<void(const std::string&)>& say = {});
     ~Chronicle();
 
@@ -60,7 +60,8 @@ public:
 
 private:
     struct Event;
-    friend struct samurai::People;
+    struct Packer;
+    friend struct samurai::Maker;
     const State& st;
     const Ground L;
     const uint64_t seed;
@@ -91,11 +92,15 @@ private:
     const std::string& house(int64_t h);
     int64_t form_at(int64_t u, int64_t y) const;
     std::string told(const std::string& why) const;
-    std::vector<Event> events() const;
-    std::vector<Event> all_events();
-    void pack_armies(struct Packer& P);
-    void pack_unions(struct Packer& P);
+    std::vector<Event> events();
+    void pack_rulers(Packer& P, const std::vector<int64_t>& order);
+    void pack_series(Packer& P) const;
+    void pack_armies(Packer& P);
+    void pack_unions(Packer& P);
+    void pack_past(Store& A) const;
     void pack_places(Store& A) const;
+    void pack_faiths(Packer& P) const;
+    Json pack_folks(Packer& P) const;                             // 戻り値: 言語と語族の一覧
     std::vector<uint8_t> creed_colors() const;
-    std::pair<std::vector<uint8_t>, std::vector<uint8_t>> colors(const std::vector<int64_t>& fam, int64_t families) const;
+    std::pair<std::vector<uint8_t>, std::vector<uint8_t>> colors(const std::vector<int64_t>& fam, int64_t families) const;      // 民族の色と、語族の色
 };
