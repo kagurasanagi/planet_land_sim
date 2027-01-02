@@ -3,6 +3,8 @@
 #include <cstring>
 #include <set>
 
+namespace atlas {
+
 std::string fmt(const char* f, ...);
 std::string manText(double v);
 
@@ -308,3 +310,4 @@ int Story::reword(const std::map<std::string, std::string>& words) {
     column(ev_c, events, [&](int i) { const int k = ev_kind[i]; return k >= 0 && k < (int)kinds.size() && MAN.count(kinds[k]) > 0; });
     return (int)other.size();
 }
+}  // namespace atlas

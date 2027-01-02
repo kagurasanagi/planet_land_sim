@@ -83,3 +83,8 @@ add_library(world STATIC ${WORLD} ${DATA_CPP})
 target_include_directories(world PUBLIC world)
 target_link_libraries(world PUBLIC corelib coregpu miniz PRIVATE bcrypt normaliz)
 target_link_libraries(core_test PRIVATE world)
+
+# 判定: できあがった惑星や地球の地形で計算し、目標の範囲と比べる（tools/judge.cpp）
+file(GLOB JUDGE CONFIGURE_DEPENDS tools/*.cpp)
+add_executable(judge ${JUDGE})
+target_link_libraries(judge PRIVATE world)

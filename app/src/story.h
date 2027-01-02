@@ -5,6 +5,8 @@
 #include <memory>
 #include "planet.h"
 
+namespace atlas {
+
 class Story {
 public:
     struct Tongue { std::string name, words, seat; int family = 0, up = -1; float age = 0; double speakers = 0; };
@@ -116,3 +118,4 @@ private:
     static const std::vector<int>& list(const std::vector<std::vector<int>>& v, int u) { static const std::vector<int> none; return u > 0 && u < (int)v.size() ? v[u] : none; }
     static int last(Span s, const int32_t* y, int at);                    // at 年までの、最後の行。なければ最初の行
 };
+}  // namespace atlas

@@ -6,6 +6,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -86,6 +87,7 @@ struct State {
 
     // ---- ほかの値から作るもの（保存しない） ----
     std::vector<std::vector<std::pair<int32_t, double>>> sea;      // マスごとの、近い海ごしの岸（4つまで）と距離 km
+    std::function<void(const Host&, int64_t from, int64_t mode, const Ints& path)> watch;      // 試験が、軍の1か月の動きを見るためのもの。ふだんは空
 
     State(int64_t cells, int64_t seats, int64_t edges, int64_t seas);
     explicit State(const Store& d);                    // Python の pack（または save）の中身から作る

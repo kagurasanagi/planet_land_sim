@@ -4,6 +4,8 @@
 #include <cstdarg>
 #include "imgui.h"
 
+namespace atlas {
+
 const char* CHAPTER_NAME[CH_COUNT] = {"地殻変動", "氷期", "人類拡散", "国家変遷", "生成結果", "惑星形成"};
 const int CHAPTER_ORDER[CH_COUNT] = {CH_BIRTH, CH_EARTH, CH_ICE, CH_PEOPLE, CH_NATION, CH_NOW};
 const char* LAYER_NAME[LAYER_COUNT] = {"地表", "標高", "プレート", "海底年齢", "地殻厚", "大陸の起源", "マントル", "植生", "国家", "言語", "人口密度", "気温", "降水量", "到達時期", "民族・言語", "政体", "宗教", "主従と連合", "守備の兵"};
@@ -89,7 +91,6 @@ std::string NewPlanet::json() const {
 // 国の歴史と名前に約4分、氷期と細かい地形などに残りがかかる。国のマスは画質によらず同じなので、どちらにも同じだけ入る
 float NewPlanet::minutes() const { return quality ? 7 + (total + 150) * 0.85f / 60 : 5 + (total + 150) * 0.55f / 60; }
 bool App::create(const NewPlanet& n) {
-    if (root.empty()) { say("計算プログラムが見つかりません（planet フォルダーが必要）", 8); return false; }
     std::string base = n.name[0] ? n.name : "惑星";
     if (n.seed[0]) base += std::string("-") + n.seed;
     std::wstring w = wide(base), p;
@@ -104,7 +105,7 @@ bool App::create(const NewPlanet& n) {
     if (h == INVALID_HANDLE_VALUE) { say("ファイルを作成できません: " + narrow(p), 8); return false; }
     CloseHandle(h);
     std::string err;
-    if (!E.start(root, p, n.json(), err)) { say(err, 8); return false; }
+    if (!E.start(p, n.json(), err)) { say(err, 8); return false; }
     P.open(p);
     ch = CH_BIRTH; playing = chain = true; follow = true;
     return true;
@@ -882,3 +883,4 @@ void App::endMovie(bool cancel) {
     if (cancel) { DeleteFileW(plan.path.c_str()); say("動画の書き出しを中止しました"); }
     else say(ok ? fmt("動画を保存（%d秒、処理時間 %.0f秒）: ", (int)std::lround((float)filmCount / plan.fps), nowSec() - filmFrom) + narrow(plan.path) : "動画の書き出しに失敗しました: " + M.error, 12);
 }
+}  // namespace atlas

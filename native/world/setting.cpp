@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <stdexcept>
 
-#include "json.h"
 
 Setting HERE;
 
@@ -25,6 +24,13 @@ Setting Setting::of(const std::string& json) {
     num("total", s.total, 50, 3000), num("plates", s.plates, 5, 30), num("continents", s.continents, 0.10, 0.70), num("water", s.water, 0.2, 2.0), num("hotspots", s.hotspots, 4, 80), num("erosion", s.erosion, 0.1, 5.0);
     num("stiff", s.stiff, 1.0, 100.0), num("star", s.star, 0.85, 1.15), num("tilt", s.tilt, 0.0, 60.0), num("naming", s.naming, 0, 1), num("people", s.people, 0, 1);
     return s;
+}
+
+Json Setting::json() const {
+    Json j = Json::object();
+    j["name"] = name, j["seed"] = seed, j["total"] = total, j["plates"] = plates, j["continents"] = continents, j["water"] = water, j["hotspots"] = hotspots, j["erosion"] = erosion;
+    j["stiff"] = stiff, j["star"] = star, j["tilt"] = tilt, j["naming"] = naming, j["people"] = people;
+    return j;
 }
 
 // 全角と半角などの書き方の違いをそろえ、両はしの空白を除く（unicodedata.normalize("NFKC", v).strip()）

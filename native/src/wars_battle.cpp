@@ -418,7 +418,7 @@ void wars::finish(State& w, int64_t k, int64_t y, double score, int64_t gone) {
 
 // 計算の終わり。続いている盟約と戦争を、ここまでとして記録する
 void wars::close(State& w, int64_t y) {
-    for (auto& [k, from] : w.wars_open.items) w.wars_pacts.add({k[0], k[1], k[2], from, (double)y});
+    for (auto& [k, from] : w.wars_open.items) w.wars_pacts.add({k[0], k[1], k[2], from, std::max(from, (double)y)});
     w.wars_open.clear();
     std::set<int64_t> on;
     for (auto& [k, r] : w.wars_id.items) on.insert(k);

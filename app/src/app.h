@@ -7,6 +7,8 @@
 struct ImDrawList;
 struct ImFont;
 
+namespace atlas {
+
 Birth birthAt(float t);                                      // 誕生の場面の、進み具合 t（0〜1）のようす
 const char* birthText(float t);
 
@@ -57,7 +59,7 @@ extern const int CHAPTER_ORDER[CH_COUNT];
 class App {
 public:
     Renderer R; Planet P; Engine E; Movie M;
-    std::wstring root, outDir;
+    std::wstring outDir;
     Story S;
     int sel = 0; bool showState = false;                     // 選んだ国、その詳細を開く合図
     int tab = -1;                                            // 試験用: 開く欄
@@ -177,3 +179,4 @@ const int PEOPLE_FROM = 62000;                               // 人類拡散の�
 std::string agoText(float my);                               // 百万年 → 「3億4200万年前」
 std::string manText(double v);                               // 大きな数 → 「4億7062万」
 double nowSec();
+}  // namespace atlas

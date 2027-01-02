@@ -1,6 +1,8 @@
 #include "util.h"
 #include <windows.h>
 
+namespace atlas {
+
 M4 inverse(const M4& a) {
     double v[4][8] = {};
     for (int i = 0; i < 4; i++) { for (int j = 0; j < 4; j++) v[i][j] = a.m[i][j]; v[i][4 + i] = 1; }
@@ -206,3 +208,4 @@ std::string narrow(const std::wstring& w) {
     WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), s.data(), n, nullptr, nullptr);
     return s;
 }
+}  // namespace atlas

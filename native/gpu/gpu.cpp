@@ -127,7 +127,7 @@ struct Gpu::Impl {
     VkPipelineLayout layout = nullptr;
     std::map<std::string, VkPipeline> pipes;
     std::vector<std::shared_ptr<void>> keep;         // まだ終わっていない計算が使っているもの
-    std::shared_ptr<Mem> ring;
+    std::shared_ptr<Mem> ring, back;                 // back は、読み出しの置き場所
     uint64_t at = 0, step = 256, load = 0;
     std::string name;
 
@@ -144,7 +144,11 @@ struct Gpu::Impl {
         VkCommandBufferBeginInfo b{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr, VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
         ok(d->vkBeginCommandBuffer(cmd, &b), "命令の記録");
     }
-    void barrier() {                                 // 前の書きこみが終わってから、次を始める
+    void between() {                                 // 計算と次の計算の間。写しも含む barrier より速いので、小さな計算のくり返しに効く
+        VkMemoryBarrier b{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT};
+        d->vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &b, 0, nullptr, 0, nullptr);
+    }
+    void barrier() {                                 // 前の書きこみが終わってから、次を始める。写しの前と後に使う
         VkMemoryBarrier b{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
                           VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_HOST_READ_BIT};
         auto s = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
@@ -313,7 +317,7 @@ void Gpu::run(const std::string& k, uint32_t n, const std::vector<Buf>& bufs, co
     m.d->vkCmdPushDescriptorSetKHR(m.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m.layout, 0, c, w);
     const uint32_t groups = (n + 63) / 64;
     m.d->vkCmdDispatch(m.cmd, std::min(groups, ROW), (groups + ROW - 1) / ROW, 1);
-    m.barrier();
+    m.between();
 }
 
 void Gpu::copy(const Buf& to, const Buf& from) {
@@ -321,6 +325,7 @@ void Gpu::copy(const Buf& to, const Buf& from) {
     if (!to.bytes || to.hold == from.hold) return;
     auto& m = *m_;
     VkBufferCopy c{0, 0, mem(to).size};
+    m.barrier();
     m.d->vkCmdCopyBuffer(m.cmd, mem(from).buf, mem(to).buf, 1, &c);
     m.barrier();
     m.keep.push_back(to.hold), m.keep.push_back(from.hold);
@@ -328,6 +333,7 @@ void Gpu::copy(const Buf& to, const Buf& from) {
 
 void Gpu::fill(const Buf& b, uint32_t word) {
     auto& m = *m_;
+    m.barrier();
     m.d->vkCmdFillBuffer(m.cmd, mem(b).buf, 0, VK_WHOLE_SIZE, word);
     m.barrier();
     m.keep.push_back(b.hold);
@@ -339,6 +345,7 @@ void Gpu::write(const Buf& b, const void* data) {
     auto up = make(m.d, b.bytes, HOST);
     memcpy(up->map, data, b.bytes);
     VkBufferCopy c{0, 0, up->size};
+    m.barrier();
     m.d->vkCmdCopyBuffer(m.cmd, up->buf, mem(b).buf, 1, &c);
     m.barrier();
     m.keep.push_back(up), m.keep.push_back(b.hold);
@@ -350,12 +357,23 @@ Gpu& gpu() {
 }
 
 void Gpu::read(const Buf& b, void* out) {
-    if (!b.bytes) return;
+    if (b.bytes) read({{b, out}});
+}
+void Gpu::read(const std::vector<std::pair<Buf, void*>>& list) {
     auto& m = *m_;
-    auto r = make(m.d, b.bytes, HOST, VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
-    VkBufferCopy c{0, 0, r->size};
-    m.d->vkCmdCopyBuffer(m.cmd, mem(b).buf, r->buf, 1, &c);
+    uint64_t all = 0;
+    for (auto& [b, out] : list) all += mem(b).size;
+    if (!m.back || m.back->size < all) m.back = make(m.d, all, HOST, VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+    uint64_t at = 0;
+    m.barrier();
+    for (auto& [b, out] : list) {
+        VkBufferCopy c{0, at, mem(b).size};
+        m.d->vkCmdCopyBuffer(m.cmd, mem(b).buf, m.back->buf, 1, &c);
+        m.keep.push_back(b.hold);
+        at += mem(b).size;
+    }
     m.barrier();
     m.wait();
-    memcpy(out, r->map, b.bytes);
+    at = 0;
+    for (auto& [b, out] : list) memcpy(out, m.back->map + at, b.bytes), at += mem(b).size;
 }

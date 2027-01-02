@@ -18,6 +18,8 @@
 #include <iterator>
 #include "imgui.h"
 
+namespace atlas {
+
 static float smooth(float x) { x = clampf(x, 0, 1); return x * x * (3 - 2 * x); }
 static float shown(float t, const Json& e, float in = 0.5f, float out = 0.4f) { return smooth((t - e["a"].f()) / in) * (1 - smooth((t - e["b"].f(1e9f) + out) / out)); }
 
@@ -321,3 +323,4 @@ bool App::sceneSheet(const std::wstring& path, int w, int h, int cols) {
     }
     return Renderer::savePng(path, out, W, H);
 }
+}  // namespace atlas

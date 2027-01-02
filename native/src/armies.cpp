@@ -868,7 +868,11 @@ void month(State& w, int64_t y, int64_t m) {
             for (auto& h : Hosts(host_side(w, war, side))) {
                 check_people(w, *h);
                 order(w, *h, *w.wars_id.find(war), m);
-                if (h->mode != GONE) march(w, *h, m);
+                if (h->mode == GONE) continue;
+                const int64_t from = h->c, mode = h->mode;
+                const Ints path = w.watch ? h->path : Ints();
+                march(w, *h, m);
+                if (w.watch) w.watch(*h, from, mode, path);
             }
         if (!host_side(w, war, 1).empty() && !host_side(w, war, 2).empty()) contact(w, war, y, m);
         for (int side : {1, 2})

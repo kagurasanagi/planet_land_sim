@@ -9,6 +9,8 @@
 #include <algorithm>
 using Microsoft::WRL::ComPtr;
 
+namespace atlas {
+
 // RGB → NV12（BT.709、16〜235）。色の成分は2×2画素の平均
 static void toNV12(const uint8_t* s, int w, int h, uint8_t* d) {
     auto rows = [=](int y0, int y1) {
@@ -133,3 +135,4 @@ void Movie::work() {
     MFShutdown();
     CoUninitialize();
 }
+}  // namespace atlas

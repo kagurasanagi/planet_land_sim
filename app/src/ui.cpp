@@ -7,6 +7,8 @@
 #include <ctime>
 #include "imgui.h"
 #include "imgui_internal.h"
+
+namespace atlas {
 using namespace ImGui;
 
 static const ImVec4 SUB{0.60f, 0.67f, 0.77f, 1}, WARN{1, 0.72f, 0.45f, 1};
@@ -334,8 +336,7 @@ static void newForm(App& A) {
     PushTextWrapPos(0);
     TextColored(SUB, "推定計算時間 約%.0f分（計算中も閲覧可）", n.minutes());
     PopTextWrapPos();
-    if (A.root.empty()) TextColored(WARN, "計算プログラムなし。生成済みの惑星のみ閲覧可");
-    if (pill("生成開始", true, !A.root.empty(), {-FLT_MIN, 40 * K})) { A.create(n); A.wantNew = false; }
+    if (pill("生成開始", true, true, {-FLT_MIN, 40 * K})) { A.create(n); A.wantNew = false; }
 }
 struct Item { std::wstring path; std::string name, sub; uint64_t time; };
 static std::vector<Item> items; static double listed = -100;
@@ -713,3 +714,4 @@ void App::ui() {
         }
     }
 }
+}  // namespace atlas

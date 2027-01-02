@@ -133,10 +133,11 @@ Mesh::Spot Mesh::locate(const std::vector<F3>& pts) const {
     const int64_t m = pts.size();
     auto p = gpu().array(pts), tri = gpu().buffer(m * 12), wt = gpu().buffer(m * 12);
     for (int64_t at = 0; at < m; at += 1 << 20) {                          // 少しずつ送る
+        if (at) gpu().wait();
         gpu().run("k_locate", (uint32_t)std::min<int64_t>(m - at, 1 << 20), {p, g_seed_, g_seed_id_, g_pos, g_nb, tri, wt}, {(int32_t)seed_.size(), (int32_t)at});
-        gpu().wait();
     }
-    r.tri = gpu().list<int32_t>(tri), r.wt = gpu().list<F3>(wt);
+    r.tri.resize(m * 3), r.wt.resize(m);
+    gpu().read({{tri, r.tri.data()}, {wt, r.wt.data()}});
     return r;
 }
 std::vector<int32_t> Mesh::Spot::near() const {
