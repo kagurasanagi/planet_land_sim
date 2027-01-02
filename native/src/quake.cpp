@@ -9,6 +9,9 @@ constexpr const char* KIND[] = {"", "沈み込む境目", "大陸どうしが押
 constexpr double TOP[] = {0.0, 9.3, 8.6, 8.0, 7.2};                         // マグニチュードの上限
 constexpr double LEAST = 6.5;                                               // 数えるマグニチュードの下限
 
+}  // namespace
+
+namespace quake {
 // マス c の地震。harsh: 被害の出やすさ（地盤、家のつくり、時刻）、wave: 津波が起きるかを決める数
 void strike(State& w, int64_t y, int64_t c, double M, double harsh, double wave, int mon) {
     const double area = std::pow(10.0, M - 3.4);                            // 強く揺れる広さ km2（M7 で4000、M8 で4万）
@@ -52,9 +55,8 @@ void strike(State& w, int64_t y, int64_t c, double M, double harsh, double wave,
     nations::event(w, y, "地震", {.a = s, .cell = c, .val = dead, .size = (int64_t)(8 + dead / 300),
                                 .hint = std::string(KIND[w.quake_kind[c]]) + "の近くで起きた、マグニチュード" + size + "の地震" + (sea ? "。津波が海岸をおそった" : "") + (seat ? "。都も大きな被害を受けた" : ""), .mon = mon});
 }
-}  // namespace
 
-void quake::year(State& w, int64_t y) {
+void year(State& w, int64_t y) {
     Rng& g = w.quake_rng;
     const double* sum = w.quake_sum;
     if (!w.K || sum[w.K - 1] <= 0) return;
@@ -66,3 +68,4 @@ void quake::year(State& w, int64_t y) {
         strike(w, y, c, M, harsh, wave, (int)g.integers(12));
     }
 }
+}  // namespace quake
