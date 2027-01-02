@@ -156,6 +156,7 @@ public:
     struct Edges { std::vector<int32_t> cell; std::vector<double> kg; };
     Edges slab_edges(const std::vector<int32_t>& plate, int a = -1, int b = -1);
     void velocities(std::optional<double> relax = {});
+    void pull_under();                               // マントルが、いまのプレートの底に及ぼす力と熱を写し取る
     Gpu::Buf relax(const Gpu::Buf& h, Gpu::Buf h0, Gpu::Buf h1);             // 1ステップぶん、地殻の厚さの凸凹をならした厚さ。h0, h1: 作業用の配列
     // 海のプレートに乗ってきた小さな大陸のかけらを、ぶつかった大陸に付け加える。移したら true
     bool dock(std::vector<int32_t>& plate);
@@ -190,7 +191,6 @@ private:
     void watch_continents();
     void wander(double dt);
     void wander_log(double t, double run);
-    void pull_under();
     void create();
     void tectonic_growth();
     void hotspots(double dt);
