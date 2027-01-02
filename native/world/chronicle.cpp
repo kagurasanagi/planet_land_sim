@@ -1101,7 +1101,7 @@ std::vector<uint8_t> Chronicle::creed_colors() const {
             kids[k] = {h, 0};
         } else {
             const int i = ++kids.at(r).second;
-            h = kids[r].first + std::floor(0.22 * (i + 1) / 2) * (i % 2 ? -1 : 1);      // 切り捨てのため、9つめまで色あいは動かない（Python と同じ動きにしてある）
+            h = kids[r].first + std::floor(0.22 * (i + 1) / 2) * (i % 2 ? -1 : 1);      // 切り捨てのため、8つめまで色あいは動かない（Python と同じ動きにしてある）
             L = std::array{0.52, 0.78, 0.60, 0.72}[i % 4];
         }
         paint(out, k, oklab(L, 0.125, h));

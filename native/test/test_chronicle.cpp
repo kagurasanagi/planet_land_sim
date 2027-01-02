@@ -6,6 +6,7 @@
 #include "forms.h"
 #include "gold.h"
 #include "nouns.h"
+#include "samurai.h"
 #include "setting.h"
 
 namespace {
@@ -31,6 +32,39 @@ template <class... T> std::string row(const T&... v) {            // 「|」で�
     };
     (put(v), ...);
     r.pop_back();
+    return r;
+}
+
+// 名づけの関数を、でたらめな言語の移り変わりで呼ぶ。歴史の中ではめったに通らない所も確かめるため（tools/golden_d.py の mix）
+Texts mix(Chronicle& C) {
+    Texts r;
+    Ints ts;
+    Set used;
+    std::vector<names::Name> old;
+    for (auto& x : C.tongues.items) ts.push_back(x.first);
+    for (int i = 0; i < 3000; i++) {
+        Rng g = C.N->rng({90, i});
+        auto& a = *C.tongues.find(pick(g, ts));
+        auto& b = *C.tongues.find(pick(g, ts));
+        std::vector<names::Spoken> way;
+        for (int q = 0; q < 4; q++) way.push_back({q * 100, pick(g, ts), g.random(), g.random()});
+        const std::string kind = split("港 川 山 野")[g.integers(4)];
+        const double stay = 2 * g.random() - 1;
+        auto h = C.N->history(way, [&](const tongues::Tongue& t, Rng& g) { return C.N->town(t, g, kind, in(used)); }, stay, g);
+        used.insert(h[0].n.text);
+        const names::Name folk = C.N->folk(b, g, in(used));
+        names::Founding f;
+        f.folk = &folk, f.town = &h.back().n, f.used = in(used);
+        f.living = [](const std::string&) { return false; }, f.folks = [&](const std::string& x) { return x == folk.text; };
+        if (!old.empty())
+            for (int64_t n = g.integers(3); n--;) f.kin.push_back(pick(g, old));
+        if (!f.kin.empty() && g.random() < 0.5) f.side[f.kin[0].text] = {"東:ひがし", "西:にし"};
+        old.push_back(C.N->land(b, g, f));
+        for (auto& [y, n, how] : h) r.push_back(row(y, how, line(n)));
+        r.push_back(line(folk)), r.push_back(line(old.back()));
+        const auto x = C.N->person(b, g), y = C.N->person(b, g, true), z = C.N->faith(a, g, i % 2);
+        r.push_back(row(x.first, x.second, y.first, y.second, z.first, z.second));
+    }
     return r;
 }
 
@@ -67,6 +101,7 @@ std::map<std::string, Texts> dump(Chronicle& C, const State& w, const Json& meta
         for (auto& [y, n, how] : C.N->history(C.line(i), make, stay == names::STAY.end() ? -1.8 : stay->second, g)) r["place"].push_back(row(i, y, how, names::label(n, S[q]), line(n)));
     }
     r["meta"] = {meta.dump()};
+    r["mix"] = mix(C);
     return r;
 }
 
@@ -130,6 +165,16 @@ void gold(Check& c) {
     }
 }
 Test chronicle("chronicle", gold);
+
+// 使わない名の一覧。見本の世界では、たまたま当たらない語もあるので、中身を直に比べる
+Test tables("tables", [](Check& c) {
+    const Store g = load_store(files("tables_")[0]);
+    for (auto [k, v] : {std::pair("AVOID", &names::AVOID), {"SECTS", &names::SECTS}, {"FAMOUS", &names::FAMOUS}, {"CLANS", &samurai::CLANS}, {"GIVEN", &samurai::GIVEN}, {"REAL", &samurai::REAL}}) {
+        Texts t(v->begin(), v->end());
+        std::sort(t.begin(), t.end());
+        same_lines(c, k, t, g.at(k));
+    }
+});
 
 // 費用の合計が一番小さい組。費用の同じ組があるときの選び方も、scipy と同じか
 Test match("match", [](Check& c) {
