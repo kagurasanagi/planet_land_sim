@@ -514,6 +514,10 @@ void People::inputs() {
     put("aet", S.bio[6]), put("heat", S.bio[0]), put("farm", far), put("par", node_parent), put("age", node_age), put("tongue", u);
     put("seed", Ints{(int64_t)seed}), put("start", Ints{5000}), put("seats", Ints{768});         // seats: 同時にある国の上限（マス2つ以上）
 }
+const Store& People::before_states() {
+    disperse(), farming(), languages(), inputs();
+    return given_;
+}
 void People::states() {
     inputs();
     st = nations::begin(given_);

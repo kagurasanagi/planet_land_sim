@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <chrono>
 
+namespace atlas {
+
 bool Planet::read(uint64_t at, void* p, size_t n) const {
     auto* q = (uint8_t*)p;
     while (n) {
@@ -220,3 +222,4 @@ std::shared_ptr<History> Planet::history(int i, bool wait) {
         cv.wait_for(l, std::chrono::milliseconds(200), [&] { return cache.count(i) > 0; });
     }
 }
+}  // namespace atlas

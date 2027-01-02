@@ -7,6 +7,8 @@
 #include <thread>
 #include <vector>
 
+namespace atlas {
+
 class Movie {
 public:
     ~Movie() { close(); }
@@ -25,3 +27,4 @@ private:
     std::deque<std::vector<uint8_t>> q;
     bool finish = false, ready = false, failed = false;
 };
+}  // namespace atlas

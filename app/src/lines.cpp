@@ -6,6 +6,8 @@
 #include <thread>
 #include <unordered_map>
 
+namespace atlas {
+
 static float packed(V3 u) { const uint32_t z = (uint32_t)(uint8_t)(int8_t)std::lround(u.x * 127) | (uint32_t)(uint8_t)(int8_t)std::lround(u.y * 127) << 8 | (uint32_t)(uint8_t)(int8_t)std::lround(u.z * 127) << 16; float f; memcpy(&f, &z, 4); return f; }
 static V3 hermite(V3 p, V3 m, V3 q, V3 n, float x) { const float x2 = x * x, x3 = x2 * x; return p * (2 * x3 - 3 * x2 + 1) + m * (x3 - 2 * x2 + x) + q * (3 * x2 - 2 * x3) + n * (x3 - x2); }
 static V3 slope(V3 p, V3 m, V3 q, V3 n, float x) { const float x2 = x * x; return (q - p) * (6 * x - 6 * x2) + m * (3 * x2 - 4 * x + 1) + n * (3 * x2 - 2 * x); }
@@ -191,3 +193,4 @@ void RoadNet::rate(const std::vector<uint8_t>& level, const std::vector<uint16_t
     drain(pass);
     for (int e = 0; e < n; e++) rank[e] = !level[e] ? NO_ROAD : level[e] == 1 ? RUIN : load[e] >= 1.5e6f ? TRUNK : load[e] >= 3e5f ? ROAD : LANE;
 }
+}  // namespace atlas

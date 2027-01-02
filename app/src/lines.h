@@ -4,6 +4,8 @@
 #include "util.h"
 #include <vector>
 
+namespace atlas {
+
 class Story;
 const int LINE = 9, BEND = 6;                                                 // 線分1つの数の個数、川の1区間（rivers の1行）を分ける数
 
@@ -23,3 +25,4 @@ private:
     std::vector<int> cell;                                                    // 節 → 領域
     std::vector<float> km;
 };
+}  // namespace atlas

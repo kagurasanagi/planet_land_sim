@@ -8,6 +8,8 @@
 #include <thread>
 #include "util.h"
 
+namespace atlas {
+
 struct Array {
     std::string type;
     size_t n = 0;
@@ -61,3 +63,4 @@ private:
     std::map<int, std::pair<std::shared_ptr<History>, uint64_t>> cache;
     uint64_t tick = 0;
 };
+}  // namespace atlas

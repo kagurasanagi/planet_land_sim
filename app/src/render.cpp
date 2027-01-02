@@ -20,6 +20,8 @@
 #include "sh_compute_slope.h"
 #include "sh_compute_young.h"
 
+namespace atlas {
+
 static const int GRID = 64, SAMPLES = 4;
 struct JobCB { UINT n, aux; float s, pad; };
 
@@ -938,3 +940,4 @@ bool Renderer::capture(Canvas& c, const std::wstring& path) {
     std::vector<uint8_t> px; int w = 0, h = 0;
     return pixels(c, px, w, h) && savePng(path, px, w, h);
 }
+}  // namespace atlas

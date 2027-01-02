@@ -3,6 +3,8 @@
 #include "app.h"
 #include <algorithm>
 
+namespace atlas {
+
 static const float MEN[4] = {3000, 10000, 30000, 100000}, BIG[5] = {0.58f, 0.78f, 1.04f, 1.38f, 1.85f};      // 段階の境目の人数と、段階ごとの大きさ
 static float bigness(float men) { int r = 0; while (r < 4 && men >= MEN[r]) r++; return BIG[r]; }
 static float ease(float x) { x = clampf(x, 0, 1); return x * x * (3 - 2 * x); }
@@ -405,3 +407,4 @@ void App::muster(const Shot& s, View& v, int h, float k) {
         if (!c.in.empty()) { const Unit& h3 = units[c.in[0]]; pieces.push_back({h3.i, h3.a, h3.mode, own, d, up, rs, c.shut, months, true}); }
     }
 }
+}  // namespace atlas

@@ -94,6 +94,7 @@ public:
     // geology: 地質の図（tect.npz）。資源と地震の場所に使う。climate: 月ごとの気候（climate.npz）。tick(y): 国の計算の途中の呼び出し
     People(const Fine& w, uint32_t seed, const Store& geology, const Store& climate, Say say, std::function<void(int64_t)> tick);
     void run();
+    const Store& before_states();                  // 国の計算の前までを求め、国の計算（nations::begin）に渡すものを返す
 
 private:
     Say say_;
