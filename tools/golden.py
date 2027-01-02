@@ -330,7 +330,7 @@ def nations(out, parts, world="", seed=3, years=600, every=50, most=24, first=0,
 
 
 # ---- GPU ---------------------------------------------------------------------
-GPU = ("k_move", "k_bucket", "k_own", "k_overlap", "k_remove", "k_trap")
+GPU = ("k_bucket", "k_own", "k_overlap", "k_remove", "k_trap")
 
 
 @contextlib.contextmanager
