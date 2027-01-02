@@ -1,9 +1,11 @@
-// 3次元のベクトルと行列、小さな連立一次方程式（numpy の代わり）
+// 3次元のベクトルと行列、小さな連立一次方程式、折れ線（numpy の代わり）
 #pragma once
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <vector>
+
+#include "curve.h"
 
 struct Vec3 {
     double x = 0, y = 0, z = 0;
@@ -86,11 +88,4 @@ inline std::vector<double> solve(std::vector<double> A, std::vector<double> b) {
     }
     return b;
 }
-
-// 折れ線（numpy.interp）。外側は、端の値のまま
-template <class X, class Y> double interp(double x, const X& xp, const Y& fp) {
-    const size_t n = std::size(xp), j = std::upper_bound(std::begin(xp), std::end(xp), x) - std::begin(xp);
-    if (j == 0) return fp[0];
-    if (j == n) return fp[n - 1];
-    return ((double)fp[j] - fp[j - 1]) / ((double)xp[j] - xp[j - 1]) * (x - xp[j - 1]) + fp[j - 1];
-}
+using curve::interp;

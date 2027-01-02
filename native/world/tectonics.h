@@ -164,7 +164,6 @@ public:
     void upload_plates();
 
 private:
-    friend struct Peek;                              // 試験で、途中の状態を読み書きする（native/test/test_tectonics.cpp）
     Gpu::Buf cnt_, own2_, gap_, slot_, bucket_, dist_, lose_, dead_, dscan_, free_, nrm_, coll_, accr_, thin_, slab_, lostv_, loss_, tow_, left_, er_, tab_, ones_, hang_, torque_, pair_, stat_, hist_, sums_, flag_, turn_, g_w_, g_pol_, g_young_;
     std::vector<Gpu::Buf> tmp_, tmp2_, scan_;
     std::vector<int32_t> s_;                         // NP×NP×5。境界の統計（k_torque の stat）
