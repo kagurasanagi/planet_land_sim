@@ -6,16 +6,16 @@
 #include "toy_story.h"
 
 namespace {
-struct Told_ {                                                    // ふつうの名の付け方での、年表と表。1度だけ作る
+struct Packed {                                                    // ふつうの名の付け方での、年表と表。1度だけ作る
     std::unique_ptr<Chronicle> C;
     Json meta;
     Store A;
     Texts text;
 };
-const Told_& plain() {
-    static const Told_ t = [] {
+const Packed& plain() {
+    static const Packed t = [] {
         Naming n(0, 0);
-        Told_ r;
+        Packed r;
         r.C = std::make_unique<Chronicle>(toy_history(), toy_ground(), 1);
         std::tie(r.meta, r.A) = r.C->pack(order(*r.C));
         r.text = strings(r.A);
