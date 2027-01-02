@@ -127,7 +127,7 @@ struct Gpu::Impl {
     VkPipelineLayout layout = nullptr;
     std::map<std::string, VkPipeline> pipes;
     std::vector<std::shared_ptr<void>> keep;         // まだ終わっていない計算が使っているもの
-    std::shared_ptr<Mem> ring;
+    std::shared_ptr<Mem> ring, back;                 // back は、読み出しの置き場所
     uint64_t at = 0, step = 256, load = 0;
     std::string name;
 
@@ -357,13 +357,23 @@ Gpu& gpu() {
 }
 
 void Gpu::read(const Buf& b, void* out) {
-    if (!b.bytes) return;
+    if (b.bytes) read({{b, out}});
+}
+void Gpu::read(const std::vector<std::pair<Buf, void*>>& list) {
     auto& m = *m_;
-    auto r = make(m.d, b.bytes, HOST, VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
-    VkBufferCopy c{0, 0, r->size};
+    uint64_t all = 0;
+    for (auto& [b, out] : list) all += mem(b).size;
+    if (!m.back || m.back->size < all) m.back = make(m.d, all, HOST, VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+    uint64_t at = 0;
     m.barrier();
-    m.d->vkCmdCopyBuffer(m.cmd, mem(b).buf, r->buf, 1, &c);
+    for (auto& [b, out] : list) {
+        VkBufferCopy c{0, at, mem(b).size};
+        m.d->vkCmdCopyBuffer(m.cmd, mem(b).buf, m.back->buf, 1, &c);
+        m.keep.push_back(b.hold);
+        at += mem(b).size;
+    }
     m.barrier();
     m.wait();
-    memcpy(out, r->map, b.bytes);
+    at = 0;
+    for (auto& [b, out] : list) memcpy(out, m.back->map + at, b.bytes), at += mem(b).size;
 }
