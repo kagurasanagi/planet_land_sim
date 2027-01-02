@@ -41,8 +41,8 @@ template <class F, class V> auto sum_if(int64_t n, F on, V value) {
         if (on(c)) v.push_back(value(c));
     return np_sum(v);
 }
-// となりの番号。5つしかないマスの6つ目は、最後のマス（南極）とみなす
-int32_t beside(const Mesh& m, int64_t c, int k) { int32_t q = m.nb[c * 6 + k]; return q < 0 ? (int32_t)m.n - 1 : q; }
+// となりの番号。5つしかないマスの6つ目は、自分とみなす
+int32_t beside(const Mesh& m, int64_t c, int k) { int32_t q = m.nb[c * 6 + k]; return q < 0 ? (int32_t)c : q; }
 
 // 始まりのマス（from が真）から、となりをたどった距離。steps 回でとどかない所は FAR
 template <class F> std::vector<double> reach(const Mesh& m, int steps, F from) {
@@ -135,7 +135,7 @@ double biggest(std::vector<float> land, int f) {
     std::vector<int32_t> k(m.n);
     for (int64_t c = 0; c < m.n; c++) {
         k[c] = land[c] > 0.5f;
-        for (int j = 0; j < 6; j++) k[c] &= land[std::max(m.nb[c * 6 + j], 0)] > 0.5f;
+        for (int j = 0; j < 6; j++) k[c] &= land[beside(m, c, j)] > 0.5f;
     }
     const auto lab = connected(m, k);
     std::vector<double> a(*std::max_element(lab.begin(), lab.end()) + 1);

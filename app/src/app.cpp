@@ -88,8 +88,8 @@ std::string NewPlanet::json() const {
            fmt(",\"total\":%g,\"plates\":%d,\"continents\":%g,\"water\":%g,\"hotspots\":%d,\"erosion\":%g,\"stiff\":%g,\"star\":%g,\"tilt\":%g,\"naming\":%d,\"people\":%d,\"f\":%d,\"fine\":%d,\"every\":%d}", total, plates, continents, water, hotspots, erosion,
                stiff, star, tilt, naming, people, quality ? 256 : 128, quality ? 1024 : 512, quality ? 4 : 2);
 }
-// 国の歴史と名前に約4分、氷期と細かい地形などに残りがかかる。国のマスは画質によらず同じなので、どちらにも同じだけ入る
-float NewPlanet::minutes() const { return quality ? 7 + (total + 150) * 0.85f / 60 : 5 + (total + 150) * 0.55f / 60; }
+// 大地の歴史は、はじめの慣らしの150百万年を入れて、100万年ごとに0.32秒か0.22秒。残りは氷期、細かい地形、国の歴史（約2分）など（RTX 3060 で測った値）
+float NewPlanet::minutes() const { return quality ? 4 + (total + 150) * 0.32f / 60 : 3 + (total + 150) * 0.22f / 60; }
 bool App::create(const NewPlanet& n) {
     std::string base = n.name[0] ? n.name : "惑星";
     if (n.seed[0]) base += std::string("-") + n.seed;
