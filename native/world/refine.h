@@ -1,5 +1,7 @@
 // 最後の時代の地形を細かくする（planet/refine.py）
 #pragma once
+#include <map>
+
 #include "say.h"
 #include "store.h"
 #include "surface.h"
@@ -7,6 +9,8 @@
 class Transfer {                                  // GPU の上の、格子の変換（float）
 public:
     Gpu::Buf up(Gpu::Buf a, int f, int f2), down(Gpu::Buf a, int f, int f2);
+private:
+    std::map<int, Gpu::Buf> par_, idx_;
 };
 Gpu::Buf smooth(const Mesh& m, const Gpu::Buf& a, int n);
 
