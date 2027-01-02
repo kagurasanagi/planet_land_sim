@@ -17,7 +17,7 @@ namespace {
 constexpr int BIG = 40;                                // 大きな国: 約50万km²
 
 struct Goal { const char* name; double lo, hi; };
-constexpr Goal GOALS[] = {{"寿命の平均", 180, 260}, {"寿命の中央値", 100, 170}, {"寿命のばらつき", 0.8, 1.1}, {"在位の平均", 12, 17}, {"戦争の長さ", 2.5, 5}};
+constexpr Goal GOALS[] = {{"寿命の平均", 180, 260}, {"寿命の中央値", 100, 170}, {"寿命のばらつき", 0.8, 1.1}, {"在位の平均", 12, 17}, {"戦争の長さ", 2.5, 5}, {"帝国の数", 4, 12}};
 
 struct Mean {                                          // 平均を求める
     double s = 0, n = 0;
@@ -151,7 +151,7 @@ int judge_nations(const Job& o) {
     int out = 0;
     Json all = Json::object();
     for (const std::string& k : names) {
-        const Goal* g = std::find_if(std::begin(GOALS), std::end(GOALS), [&](const Goal& x) { return k == x.name; });
+        const Goal* g = std::find_if(std::begin(GOALS), std::end(GOALS), [&](const Goal& x) { return k == x.name || k.starts_with(std::string(x.name) + "/"); });
         const bool goal = g != std::end(GOALS);
         std::string line = k + (goal ? "（目標 " : "");
         char s[80];
