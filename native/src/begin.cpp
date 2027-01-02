@@ -4,7 +4,10 @@
 //   nb（n×6、ないところは -1）, pos（n×3）, land, crop, biome, walk, relief, elev, wet, sea_near, q（川の流量）, dens, area, landf
 //   aet（実蒸発散）, T, P（月ごとの気温と降水、12×n）, farm（農耕の始まり。何年前か）, E, X（民族の番号と割合、n×4）
 //   par, age, tongue（言語の系統樹の親と年代、民族ごとの言語）, res（資源、n×7）。res がなければ、heat（気温）も使って代わりを作る
+//   risk, shake（地震の起きやすさ 回/年 と境目の種類。なくてもよい）
 //   seed, start, seats
+#include <numeric>
+
 #include "near.h"
 #include "num.h"
 #include "parts.h"
@@ -217,7 +220,7 @@ std::unique_ptr<State> nations::begin(const Store& in) {
     w.seed = seed, w.start = start, w.next = n, w.quiet = 6, w.cause_at = -1;
     w.par_attack = 0.25, w.par_secede = 0.080, w.par_collapse = 0.023, w.par_renew = 0.19, w.par_spread = 0.02, w.par_war = -5.0, w.on_nomads = true;
     w.armies_fall_in = 0.6, w.armies_pace = 8.0, w.armies_store = 12;
-    uint64_t part[] = {1, 2, 3, 8, 5, 4, 7, 15, 12, 13, 14}, *k = part;      // 乱数の列の番号。並びは fields.h の RNGS と同じ
+    uint64_t part[] = {1, 2, 3, 8, 5, 4, 7, 15, 12, 13, 14, 16}, *k = part;      // 乱数の列の番号。並びは fields.h の RNGS と同じ
 #define F(name, path) w.name = Rng{(uint64_t)seed, *k++};
     RNGS(F)
 #undef F
@@ -256,6 +259,9 @@ std::unique_ptr<State> nations::begin(const Store& in) {
     seasons(w, T.data(), P.data());
     seats(w);
     wealth(w, in, cell);
+    if (auto r = in.find("risk"); r != in.end())                   // 地震の起きやすさと、境目の種類（planet/quake.py の hazard）
+        for (int64_t c = 0; c < K; c++) w.quake_rate[c] = r->second.at(cell[c]), w.quake_kind[c] = (int8_t)in.at("shake").at(cell[c]);
+    std::partial_sum(w.quake_rate, w.quake_rate + K, w.quake_sum);
     peoples(w, in, cell);
     roads_(w);
     sea_links(w);

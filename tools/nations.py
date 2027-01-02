@@ -44,8 +44,8 @@ def prepare(out: Path) -> Path:
     class Catch(Exception):
         pass
 
-    def stop(S, farm, E, X, tree, seed, res=None, **k):
-        got.update(f=S.f, L={k: np.asarray(getattr(S, k)) for k in KEEP if hasattr(S, k)}, farm=farm, E=E, X=X, tree=tree, res=res, season=getattr(S, "season", None))
+    def stop(S, farm, E, X, tree, seed, res=None, risk=None, **k):
+        got.update(f=S.f, L={k: np.asarray(getattr(S, k)) for k in KEEP if hasattr(S, k)}, farm=farm, E=E, X=X, tree=tree, res=res, risk=risk, season=getattr(S, "season", None))
         raise Catch
     real, people.Nations = people.Nations, stop
     try:
@@ -109,7 +109,7 @@ def one(a):
     from planet.nations import KINDS, Nations
     L, d = load(p)
     t = time.time()
-    W = Nations(L, d["farm"], d["E"], d["X"], d["tree"], seed, d["res"], **par)
+    W = Nations(L, d["farm"], d["E"], d["X"], d["tree"], seed, d["res"], risk=d.get("risk"), **par)
     W.run(None, years)
     r = measure(W)
     r["出来事"] = {KINDS[i]: int(c) for i, c in enumerate(np.bincount([e[1] for e in W.events], minlength=len(KINDS)))}

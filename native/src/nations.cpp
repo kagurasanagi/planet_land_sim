@@ -854,6 +854,7 @@ void step(State& w, int64_t y) {
     tally(w, y);
     cause::snap(w);
     economy::year(w, y);
+    quake::year(w, y);
     roads::year(w, y);
     court::year(w, y);
     rulers::year(w, y);

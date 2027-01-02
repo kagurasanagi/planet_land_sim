@@ -237,19 +237,19 @@ def nations(out, parts, world="", seed=3, years=600, every=50, most=24, first=0,
     from planet.nations import Nations
     given, init = {}, Nations.__init__
 
-    def keep(self, L, farm, E, X, tree, seed, res=None, start=5000, **kw):
+    def keep(self, L, farm, E, X, tree, seed, res=None, start=5000, risk=None, **kw):
         """Nations に渡したものを、C++ の begin（native/src/begin.cpp）の入力の形でも残す。"""
         from planet.season import guess
         T, P = L.season if getattr(L, "season", None) is not None else guess(L.m.pos_np)
         given.update({k: getattr(L, k) for k in "land crop biome walk relief elev wet sea_near q dens area landf".split()}, nb=L.m.nb_np, pos=L.m.pos_np, aet=L.bio[6], heat=L.bio[0], T=T, P=P,
-                     farm=farm, E=E, X=X, par=tree[0], age=tree[1], tongue=tree[2], seed=[seed], start=[start], seats=[self.S], **({} if res is None else {"res": res}))
-        init(self, L, farm, E, X, tree, seed, res, start, **kw)
+                     farm=farm, E=E, X=X, par=tree[0], age=tree[1], tongue=tree[2], seed=[seed], start=[start], seats=[self.S], **({} if res is None else {"res": res}), **({} if risk is None else {"risk": risk[0], "shake": risk[1]}))
+        init(self, L, farm, E, X, tree, seed, res, start, risk, **kw)
     Nations.__init__ = keep
     if world:
         sys.path.insert(0, str(ROOT / "tools"))
         from nations import load, prepare
         L, d = load(prepare(Path(world)))
-        W = Nations(L, d["farm"], d["E"], d["X"], d["tree"], seed, d["res"])
+        W = Nations(L, d["farm"], d["E"], d["X"], d["tree"], seed, d["res"], risk=d.get("risk"))
         pack_state.CHECK = False
     else:
         import test_people as T
@@ -261,7 +261,9 @@ def nations(out, parts, world="", seed=3, years=600, every=50, most=24, first=0,
             L.walk = 1 + 3 * np.random.default_rng(seed).random(L.m.n)
             return L, g
         T.toy, Nations.S = uneven, SEATS
-        W, _ = T.world(seed)
+        g = np.random.default_rng(seed)
+        n = uneven(32, seed)[0].m.n
+        W, _ = T.world(seed, risk=(np.where(g.random(n) < 0.1, 0.02, 0.0), g.integers(1, 5, n).astype(np.int8)))
         T.toy, Nations.S = real, seats
         W.S = SEATS
     Nations.__init__ = init

@@ -40,7 +40,7 @@ from .mesh import R_KM
 KINDS = ["建国", "滅亡", "即位", "幼君", "女王", "王朝交代", "共和制", "断絶", "暗殺", "戦死", "継承法", "継承戦争", "称帝", "政体", "遷都", "離反", "独立", "崩壊", "分割相続",
          "宣戦", "参戦", "講和", "首都陥落", "同盟", "朝貢", "属国", "併合", "合同", "連合", "破綻", "飢饉", "疫病", "冷害", "技術", "大移動", "民族分岐", "言語交替",
          "言語消滅", "宮廷語", "改名", "議会", "侵入", "鎮圧", "離脱", "内乱終結", "革命", "開教", "国教", "分派", "正当化", "断念", "会戦", "引き分け", "寝返り", "占領",
-         "封土", "連合王国", "連邦", "加盟", "脱退", "教皇", "寄進", "戴冠", "不承認", "破門", "仲裁", "聖戦の呼びかけ", "対立教皇", "教皇の合一", "街道", "降伏", "捕虜の帰国", "捕虜の奴隷化"]
+         "封土", "連合王国", "連邦", "加盟", "脱退", "教皇", "寄進", "戴冠", "不承認", "破門", "仲裁", "聖戦の呼びかけ", "対立教皇", "教皇の合一", "街道", "降伏", "捕虜の帰国", "捕虜の奴隷化", "地震"]
 KIND = {k: i for i, k in enumerate(KINDS)}
 
 CROWN = 120                                              # 皇帝を名のれる広さ（マス。約150万km2）。3分の1より小さくなると、王国に戻ることがある
@@ -64,13 +64,14 @@ def by_sea(L, a, b, d):
 class Nations:
     S = 768                                                                  # 同時にある国の上限（マス2つ以上）
 
-    def __init__(self, L, farm, E, X, tree, seed, res=None, start=5000, on=("nomads",), **par):
+    def __init__(self, L, farm, E, X, tree, seed, res=None, start=5000, risk=None, on=("nomads",), **par):
         from .armies import Armies
         from .church import Church
         from .court import Court
         from .economy import Economy
         from .faith import Faith
         from .folk import Folk
+        from .quake import Quake
         from .roads import Roads
         from .rulers import Rulers
         from .season import Season
@@ -161,6 +162,7 @@ class Nations:
         self.queue = order[np.argsort(-self.farm[order], kind="stable")]
         self.qat = 0
         self.eco, self.folk = Economy(self, res), Folk(self, E, X, tree)
+        self.quake = Quake(self, risk)
         self.court = Court(self)
         self.rulers, self.wars, self.faith = Rulers(self), Wars(self), Faith(self)
         self.roads = Roads(self)
@@ -811,6 +813,7 @@ class Nations:
         self.tally(y)
         self.cause.snap()
         self.eco.year(y)
+        self.quake.year(y)
         self.roads.year(y)
         self.court.year(y)
         self.rulers.year(y)

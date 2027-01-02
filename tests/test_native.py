@@ -48,7 +48,10 @@ def test_history_is_the_same_in_cpp(seed, monkeypatch):
         L.walk = 1 + 3 * np.random.default_rng(seed).random(L.m.n)
         return L, g
     monkeypatch.setattr(test_people, "toy", uneven)
-    (A, _), (B, _) = world(seed), world(seed)
+    g = np.random.default_rng(seed)
+    n = flat()[0].m.n
+    risk = np.where(g.random(n) < 0.1, 0.02, 0.0), g.integers(1, 5, n).astype(np.int8)      # 地震の起きやすさ
+    (A, _), (B, _) = world(seed, risk=risk), world(seed, risk=risk)
     h = native.History(B)
     for y in range(301):
         A.step(y)

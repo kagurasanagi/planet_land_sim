@@ -102,6 +102,9 @@
     F(double, eco_B, "eco.B", K, 24)                 \
     F(double, eco_long, "eco.long", 24)              \
     F(float, eco_vary, "eco.vary", K)                \
+    F(double, quake_rate, "quake.rate", K)           \
+    F(double, quake_sum, "quake.sum", K)             \
+    F(int8_t, quake_kind, "quake.kind", K)           \
     F(bool, eco_sick, "eco.sick", K)                 \
     F(float, eco_sus, "eco.sus", K)                  \
     F(double, eco_harvest, "eco.harvest", K)         \
@@ -327,4 +330,5 @@
     F(roads_rng, "roads.rng")   \
     F(armies_rng, "armies.rng") \
     F(unions_rng, "unions.rng") \
-    F(church_rng, "church.rng")
+    F(church_rng, "church.rng") \
+    F(quake_rng, "quake.rng")

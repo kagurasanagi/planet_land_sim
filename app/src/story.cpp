@@ -150,7 +150,7 @@ bool Story::load(Planet& p) {
         {"封土", {"♜", 0xff6ed8ff, 0}}, {"街道", {"≡", 0xffe0d0a0, 0}}, {"連合王国", {"♛", 0xffe6b8f0, 0}}, {"連邦", {"★", 0xffe8c890, 0}}, {"加盟", {"●", 0xffe8c890, 0}}, {"脱退", {"✹", 0xff5e9cf0, 0}},
         {"教皇", {"◎", 0xffffffff, 5}}, {"寄進", {"◎", 0xff6ed8ff, 5}}, {"戴冠", {"♛", 0xffffffff, 5}}, {"不承認", {"♔", 0xff5e9cf0, 5}}, {"破門", {"✕", 0xff5e7ff0, 5}}, {"聖戦の呼びかけ", {"⚔", 0xffffffff, 5}}, {"対立教皇", {"◎", 0xff5e7ff0, 5}}, {"教皇の合一", {"◎", 0xff9be08c, 5}},
         {"大移動", {"➤", 0xfff0b464, 3}}, {"侵入", {"➤", 0xfff0b464, 3}}, {"民族分岐", {"↔", 0xfff0b464, 3}}, {"言語消滅", {"✕", 0xfff0b464, 3}}, {"宮廷語", {"✎", 0xfff0b464, 3}}, {"地名", {"✎", 0xfff0b464, 3}},
-        {"破綻", {"▼", 0xff5e9cf0, 4}}, {"飢饉", {"▼", 0xff5e9cf0, 4}}, {"疫病", {"☠", 0xff9be08c, 4}}, {"冷害", {"❄", 0xffffc18f, 4}}, {"技術", {"✦", 0xff6ed8ff, 4}}, {"磁気嵐", {"✺", 0xffa090ff, 4}}, {"客星", {"★", 0xffffe8c8, 4}},
+        {"破綻", {"▼", 0xff5e9cf0, 4}}, {"飢饉", {"▼", 0xff5e9cf0, 4}}, {"疫病", {"☠", 0xff9be08c, 4}}, {"冷害", {"❄", 0xffffc18f, 4}}, {"技術", {"✦", 0xff6ed8ff, 4}}, {"地震", {"✹", 0xff6ec0ff, 4}}, {"磁気嵐", {"✺", 0xffa090ff, 4}}, {"客星", {"★", 0xffffe8c8, 4}},
         {"開教", {"◎", 0xffe6b8f0, 5}}, {"国教", {"◎", 0xffc8d2e0, 5}}, {"分派", {"◎", 0xfff0b464, 5}}};
     for (auto& k : kinds) { auto i = look.find(k); style.push_back(i == look.end() ? Kind{"●", 0xffc8d2e0, 0} : i->second); }
     for (int i = 0; i < events; i++) if (ev_kind[i] < 0 || ev_kind[i] >= (int)std::min(kinds.size(), says.size())) events = i;

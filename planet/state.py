@@ -13,9 +13,9 @@ from operator import attrgetter
 
 import numpy as np
 
-PARTS = ("", "eco", "folk", "court", "rulers", "wars", "faith", "roads", "armies", "unions", "church", "cause", "season")
+PARTS = ("", "eco", "folk", "court", "rulers", "wars", "faith", "roads", "armies", "unions", "church", "cause", "season", "quake")
 # ほかの値から作り直せるもの、入力、ほかの部品
-SKIP = {"L", "time", "clocks", "_core", "season", "eco", "folk", "court", "rulers", "wars", "faith", "roads", "armies", "unions", "church", "cause",
+SKIP = {"L", "time", "clocks", "_core", "season", "eco", "folk", "court", "rulers", "wars", "faith", "roads", "armies", "unions", "church", "cause", "quake",
         "folk.gmap", "folk.belts", "roads.fast", "wars.armies", "armies.P3", "armies.nb", "armies.rough", "armies.speed", "armies.sea"}
 
 

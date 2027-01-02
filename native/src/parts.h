@@ -136,6 +136,7 @@ void year(State& w, int64_t y);
 std::vector<double> arms(const State& w);
 void skills(State& w, int64_t y);                                          // 技術から、軍の強さと収容力を求める
 }
+namespace quake { void year(State& w, int64_t y); }
 namespace folk {
 void year(State& w, int64_t y);
 void roots(State& w);                                                      // 言語ごとの、系統樹の根

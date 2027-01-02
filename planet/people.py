@@ -22,6 +22,7 @@ from scipy.spatial import cKDTree
 from .mesh import DEV, R_KM, get_mesh, nearest_cell
 from .economy import resources
 from .nations import Nations
+from .quake import hazard
 
 wp.set_module_options({"enable_backward": False})
 FL, FS = 128, 64                       # 言語の格子（約60km）と、国の格子（約120km。論文のマスは100km）
@@ -286,6 +287,7 @@ class People:
         self.f, self.fine = int(w["f"]), get_mesh(int(w["f"]))
         self.L, self.S = Land(w, FL), Land(w, FS)
         self.res = resources(geology, self.S, self.seed) if geology is not None else None
+        self.risk = hazard(geology, self.S) if geology is not None else None
         self.S.season = monthly(climate, self.S) if climate is not None else None
         self.pop_total = float((w["dens"] * self.fine.area_np).sum() * R_KM ** 2)
         say(f"土地の評価。農耕に向く陸 {(self.fine.area_np * (w['crop'] > .2)).sum() / self.fine.area_np[~w['sea']].sum():.0%}、人口 {self.pop_total / 1e6:.0f} 百万人")
@@ -452,7 +454,7 @@ class People:
         E[c[q], rank[q]], X[c[q], rank[q]] = r[q], n[o][q]
         k = np.flatnonzero((E[:, 0] < 0) & S.land & (self.lang[sub] >= 0))
         E[k, 0], X[k, 0] = np.searchsorted(u, self.lang[sub][k]), 1
-        self.st = st = Nations(S, farm, E, X, (self.node_parent, self.node_age, u), self.seed, self.res).run(self.say, tick=self.tick)
+        self.st = st = Nations(S, farm, E, X, (self.node_parent, self.node_age, u), self.seed, self.res, risk=self.risk).run(self.say, tick=self.tick)
         n = np.sort(st.n[st.alive])[::-1]
         self.say(f"国 {len(n)}、都市国家 {(st.own >= st.S).sum()}。大きい順の面積（百万km2）: {np.round(n[:8] * S.area.mean() / 1e6, 2)}")
 
