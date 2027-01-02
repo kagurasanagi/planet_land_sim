@@ -1,76 +1,16 @@
-// 名前の決まり（tests/test_people.py の、名前の試験）。小さな世界の1500年を C++ だけで計算して調べるので、見本はいらない
+// 名前の決まり（tests/test_people.py の、名前の試験）。作りものの世界（toy.h）で調べるので、見本はいらない
 #include <format>
 #include <set>
 
-#include "chronicle.h"
 #include "forms.h"
-#include "gold.h"
-#include "mesh.h"
 #include "nouns.h"
-#include "npz.h"
 #include "samurai.h"
-#include "setting.h"
+#include "toy_story.h"
 
 namespace {
 constexpr int64_t EVER = 1 << 30;
+const Ints CENTURIES = {0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1100, 1200, 1300, 1400, 1500};
 
-// 平らな丸い大陸に、語族8つ・言語40の人々が住んでいる世界
-struct Toy {
-    std::vector<double> relief, elev;
-    std::vector<uint8_t> land;
-    std::unique_ptr<State> w;
-    Ground ground;
-
-    Toy() {
-        const Mesh& m = get_mesh(32);
-        const int64_t n = m.n;
-        constexpr int TONGUES = 40;
-        Rng g{1};
-        Ints cells, biome(n), E(n * 4, -1), par(TONGUES, -1), tongue(TONGUES);
-        std::vector<double> zero(n), walk(n, 1), crop(n), farm(n, -1), X(n * 4), dens(n), area(n), T(n * 12), P(n * 12), age(TONGUES, 7000);
-        std::vector<uint8_t> sea_near(n);
-        relief = elev = zero, land.resize(n);
-        for (int64_t i = 0; i < n; i++)
-            if ((land[i] = m.pos[i * 3] > 0.45)) cells.push_back(i), crop[i] = 0.6, farm[i] = 9000, dens[i] = 5, biome[i] = 5;
-        std::vector<const double*> home;                          // 言語ごとの、はじめの土地
-        for (int64_t i : g.pick(cells.size(), TONGUES)) home.push_back(&m.pos[cells[i] * 3]);
-        for (int64_t i = 0; i < n; i++) {
-            const double* x = &m.pos[i * 3];
-            area[i] = m.area[i] * R_KM * R_KM;
-            const double lat = std::asin(clip(x[2], -1, 1)), south = lat < 0 ? -1 : 1;      // 気候は、緯度だけで決める（planet/season.py の guess）
-            for (int k = 0; k < 12; k++) {
-                const double c = std::cos((k - 0.7) / 12 * 2 * M_PI);
-                T[k * n + i] = 28 - 42 * std::pow(std::abs(std::sin(lat)), 1.6) - 16 * std::sin(lat) * c, P[k * n + i] = 2.5 * (1 - 0.5 * south * std::min(std::abs(lat) / 0.3, 1.) * c);
-            }
-            if (!land[i]) continue;
-            for (int k = 0; k < 6; k++) sea_near[i] |= m.nb[i * 6 + k] >= 0 && m.pos[m.nb[i * 6 + k] * 3] <= 0.45;
-            E[i * 4] = std::max_element(home.begin(), home.end(), [&](auto a, auto b) { return dot3(a, x) < dot3(b, x); }) - home.begin(), X[i * 4] = 1;
-        }
-        for (int i = 0; i < TONGUES; i++) {
-            tongue[i] = i;
-            if (i >= 8) par[i] = (i - 8) % 8, age[i] = 5200 + 1600. * (i - 8) / (TONGUES - 9);
-        }
-        Store in;
-        for (auto [k, v] : {std::pair("relief", &relief), {"elev", &elev}, {"wet", &zero}, {"q", &zero}, {"aet", &zero}, {"heat", &zero}, {"walk", &walk}, {"crop", &crop}, {"farm", &farm}, {"dens", &dens}, {"area", &area}, {"age", &age}})
-            in[k] = make_array(*v);
-        in["pos"] = make_array(m.pos, {n, 3}), in["nb"] = make_array(m.nb, {n, 6}), in["land"] = in["landf"] = make_array(land), in["sea_near"] = make_array(sea_near), in["biome"] = make_array(biome);
-        in["T"] = make_array(T, {12, n}), in["P"] = make_array(P, {12, n}), in["E"] = make_array(E, {n, 4}), in["X"] = make_array(X, {n, 4}), in["par"] = make_array(par), in["tongue"] = make_array(tongue);
-        in["seed"] = make_scalar<int64_t>(1), in["start"] = make_scalar<int64_t>(1500), in["seats"] = make_scalar<int64_t>(256);
-        w = nations::begin(in);
-        for (int y = 0; y <= 1500; y++) nations::step(*w, y);
-        nations::close(*w, 1500);
-        ground = {m.pos, relief, elev, land};
-    }
-};
-const Toy& toy() {
-    static const Toy t;
-    return t;
-}
-struct Naming {                                                   // 名の付け方を変える。終わったら元に戻す
-    Setting was = HERE;
-    Naming(int naming, int people) { HERE.naming = naming, HERE.people = people; }
-    ~Naming() { HERE = was; }
-};
 struct Ask {
     Check& c;
     void operator()(bool ok, const std::string& what) {
@@ -90,19 +30,20 @@ bool legal(const std::string& s) {                                // 名に使�
 bool hira(const std::string& s) {
     return each(s, [](const std::string& q) { return q >= "ぁ" && q <= "ん" || q == "ー"; });
 }
-Ints order(const Chronicle& C) {
-    Ints r;
-    for (auto& x : C.sname) r.push_back(x.first);
-    return r;
-}
 Set texts(const Chronicle& C) {                                   // 国の名の全部
     Set r;
     for (auto& [u, h] : C.sname)
         for (auto& x : h) r.insert(x.second.text);
     return r;
 }
-void no_twins(Ask& ok, const Chronicle& C, const State& w, int64_t least) {      // 同じ時代に、同じ名の国はない。least: 調べる国の、最大の広さ（マス）
-    for (int64_t y = 0; y <= 1500; y += 100) {
+bool same_states(const Chronicle& a, const Chronicle& b) {        // 国の名が、読みや意味まで全部同じか
+    auto same = [](const names::Name& x, const names::Name& y) { return std::tie(x.text, x.yomi, x.mean, x.roman, x.mod, x.head, x.lang) == std::tie(y.text, y.yomi, y.mean, y.roman, y.mod, y.head, y.lang); };
+    return std::equal(a.sname.begin(), a.sname.end(), b.sname.begin(), b.sname.end(), [&](auto& p, auto& q) {
+        return p.first == q.first && std::equal(p.second.begin(), p.second.end(), q.second.begin(), q.second.end(), [&](auto& x, auto& y) { return x.first == y.first && same(x.second, y.second); });
+    });
+}
+void no_twins(Ask& ok, const Chronicle& C, const State& w, int64_t least, const Ints& years) {      // 同じ時代に、同じ名の国はない。least: 調べる国の、最大の広さ（マス）。years: 調べる年
+    for (int64_t y : years) {
         std::set<std::string> seen;
         for (auto& [u, r] : w.states.items)
             if (r.top >= least && r.from <= y && (r.to < 0 || r.to > y)) ok(seen.insert(C.name_at(u, y)->text).second, std::to_string(y) + "年に同じ名の国: " + C.name_at(u, y)->text);
@@ -113,10 +54,10 @@ void no_twins(Ask& ok, const Chronicle& C, const State& w, int64_t least) {     
 Test follow("names", [](Check& c) {
     Ask ok{c};
     Naming n(0, 0);
-    auto& w = *toy().w;
-    Chronicle C(w, toy().ground, 1);
+    auto& w = toy_history();
+    Chronicle C(w, toy_ground(), 1);
     ok(w.states.size() > 200 && w.rulers_reign.size() > 2000, "歴史が短すぎる");
-    no_twins(ok, C, w, 3);                                        // この方式では、3マスに届かなかった小さな国の名と重なることがある（Python も同じ）
+    no_twins(ok, C, w, 0, {1500, 3000, 4500}), no_twins(ok, C, w, 3, CENTURIES);                                        // この方式では、3マスに届かなかった小さな国の名と重なることがある（Python も同じ）
     for (auto& x : texts(C)) ok(legal(x) && !names::AVOID.count(x), "国の名 " + x);
     for (auto& r : C.rname) ok(legal(r.name) && !names::FAMOUS.count(r.name), "君主の名 " + r.name);
     int moved = 0;
@@ -143,6 +84,7 @@ Test follow("names", [](Check& c) {
     }
     const auto y = A.at("ev_y").list<int32_t>(), kind = A.at("ev_kind").list<int32_t>(), name = A.at("nm_text").list<int32_t>();
     ok(std::is_sorted(y.begin(), y.end()) && *std::max_element(kind.begin(), kind.end()) < (int64_t)meta["says"].arr.size() && *std::max_element(name.begin(), name.end()) < strings, "出来事の並び");
+    for (auto& t : meta["tongues"].arr) ok(t.find("family")->i >= 0 && t.find("family")->i < (int64_t)meta["families"].arr.size(), "語族の番号");
     std::set<std::string> fams;
     for (auto& f : meta["families"].arr) fams.insert(f.s);
     for (const char* f : {"日本語族", "シナ・チベット語族", "朝鮮語族", "ドラヴィダ語族"}) ok(fams.count(f) > 0, std::string("話されていない: ") + f);      // 地球の言語も、この惑星で話される
@@ -164,7 +106,8 @@ Test table("nouns.table", [](Check& c) {
             for (auto& [a, y] : v) {
                 bool has = false;
                 each(a, [&](const std::string& q) { return has |= kanji(q), true; });
-                ok(all.insert(a).second && legal(swap_all(a, "ヶ", "ケ")) && has == !y.empty() && (y.empty() || hira(y)), a + " " + y);
+                const bool word = each(a, [](const std::string& q) { return q >= "ァ" && q <= "ヶ" || q == "ー" || kanji(q) || q >= "ぁ" && q <= "ん"; });
+                ok(all.insert(a).second && word && has == !y.empty() && (y.empty() || hira(y)), a + " " + y);
                 ok(J.count(a) || !names::AVOID.count(a) && !names::FAMOUS.count(a) && !names::SECTS.count(a) && !names::AVOID.count(y) && !names::FAMOUS.count(y) && !names::SECTS.count(y), "使わない名 " + a);
             }
         }
@@ -173,22 +116,23 @@ Test table("nouns.table", [](Check& c) {
 // 一般名詞から名を付けても歴史は変わらず、同じ時代に同じ名の国はない。君主の名は、国の名とは別の分類から選ぶ
 Test noun("nouns", [](Check& c) {
     Ask ok{c};
-    auto& w = *toy().w;
+    auto& w = toy_history();
     std::pair<Json, Store> before;
     {
         Naming n(0, 0);
-        Chronicle a(w, toy().ground, 1);
+        Chronicle a(w, toy_ground(), 1);
         before = a.pack(order(a));
     }
     Naming n(1, 0);
-    Chronicle C(w, toy().ground, 1), again(w, toy().ground, 1);
+    Chronicle C(w, toy_ground(), 1), again(w, toy_ground(), 1);
     auto [meta, B] = C.pack(order(C));
     for (auto& [k, a] : before.second) {                          // 名前のほかは、同じ記録になる
         const std::string t = k.substr(0, 3);
         if (any("st_ fm_ cp_ sr_ wr_ pc_ sf_ fc_ fh_", t) || k == "rg_from" || k == "rg_to" || k == "rg_age" || k == "fk_born" || k == "fk_pop" || k == "ft_y") ok(a.bytes == B.at(k).bytes, "歴史が変わった: " + k);
     }
-    for (size_t i = 0; i < C.rname.size(); i++) ok(C.rname[i].name == again.rname[i].name, "作るたびに名が違う");
-    no_twins(ok, C, w, 0);
+    for (size_t i = 0; i < C.rname.size(); i++) ok(C.rname[i].name == again.rname[i].name && C.rname[i].house == again.rname[i].house, "作るたびに君主の名が違う");
+    ok(same_states(C, again), "作るたびに国の名が違う");
+    no_twins(ok, C, w, 0, CENTURIES);
     Set J, folk;
     for (auto& [k, v] : nouns::table().find(nouns::PLACE)->items)
         for (auto& x : v) J.insert(x.text);
@@ -238,25 +182,31 @@ Test noun("nouns", [](Check& c) {
         for (auto& x : *t.more) ok(!wide.count(x.text) && !J.count(x.text), "人名と国の名の分類が同じ " + x.text);
     }
     ok(place && local, "日本の地名を使う語族がない");             // どれか1つの語族で使う
+    const Ints kind = column(B, "ev_kind"), word = column(B, "ev_c");      // 反乱した民族の名が、文に入る
+    const Texts text = strings(B);
+    int revolt = 0;
+    for (size_t i = 0; i < kind.size(); i++)
+        if (kind[i] == kind_of(meta, "離反")) revolt++, ok(folk.count(text[word[i]]) > 0, "反乱した民族 " + text[word[i]]);
+    ok(revolt > 0, "離反がない");
     ok(before.first["people"].s == "人" && meta["people"].s == "民族" && before.first["says"].arr.size() == meta["says"].arr.size(), "言い方");
 });
 
 // 人名だけを戦国武将風にしても、歴史も国の名も変わらない。通字を受けつぎ、実在の武将の名は使わず、同じ名の人はいない
 Test warlord("samurai", [](Check& c) {
     Ask ok{c};
-    auto& w = *toy().w;
-    std::vector<std::string> plain;
-    {
-        Naming n(0, 0);
-        Chronicle a(w, toy().ground, 1);
-        for (auto& [u, h] : a.sname)
-            for (auto& x : h) plain.push_back(x.second.text);
-    }
+    auto& w = toy_history();
+    Chronicle C0 = [&] { Naming n(0, 0); return Chronicle(w, toy_ground(), 1); }();
     Naming n(0, 1);
-    Chronicle C(w, toy().ground, 1);
-    size_t at = 0;
-    for (auto& [u, h] : C.sname)
-        for (auto& x : h) ok(x.second.text == plain.at(at++), "国の名が変わった " + x.second.text);
+    Chronicle C(w, toy_ground(), 1);
+    ok(same_states(C0, C), "国の名が変わった");
+    for (size_t e = 0; e < C.fname.size(); e++) ok(C.fname[e].text == C0.fname[e].text, "民族の名が変わった " + C.fname[e].text);
+    const Store A = C0.pack(order(C0)).second, B = C.pack(order(C)).second;
+    for (auto& [k, a] : A) {                                      // 名前のほかは、同じ記録になる
+        static const Set NAMED = set_of("name house yomi text mean sect who");
+        const bool named = NAMED.count(k.substr(k.rfind('_') + 1)) > 0;
+        if (!named && any("st_ fm_ cp_ sr_ wr_ pc_ bt_ hs_ ar_ rg_ rt_", k.substr(0, 3))) ok(a.bytes == B.at(k).bytes, "歴史が変わった: " + k);
+    }
+    ok(samurai::People(C).gifts > 0, "主君から1字をもらった人がいない");
     auto& R = w.rulers_reign;
     Texts men, own;
     for (size_t i = 0; i < C.oname.size(); i++) {
@@ -289,8 +239,8 @@ Test warlord("samurai", [](Check& c) {
 Test direction("nouns.compass", [](Check& c) {
     Ask ok{c};
     Naming n(1, 0);
-    auto& w = *toy().w;
-    Chronicle C(w, toy().ground, 1);
+    auto& w = toy_history();
+    Chronicle C(w, toy_ground(), 1);
     struct Use { int64_t u, from, to; std::string base; const names::Name* n; };
     std::vector<Use> use;
     for (auto& [u, h] : C.sname)
@@ -307,7 +257,7 @@ Test direction("nouns.compass", [](Check& c) {
         ok(with == way, a.n->text), seen += with;
     }
     ok(seen > 0, "方角の付いた名がない");
-    auto& P = toy().ground.pos;
+    auto& P = toy_ground().pos;
     auto at = [&](double lon, double lat) {                       // 経度と緯度から、一番近いマス
         lon *= M_PI / 180, lat *= M_PI / 180;
         const double q[3] = {std::cos(lat) * std::cos(lon), std::cos(lat) * std::sin(lon), std::sin(lat)};
@@ -326,8 +276,8 @@ Test direction("nouns.compass", [](Check& c) {
 Test capital("nouns.capital", [](Check& c) {
     Ask ok{c};
     Naming n(1, 0);
-    auto& w = *toy().w;
-    Chronicle C(w, toy().ground, 1);
+    auto& w = toy_history();
+    Chronicle C(w, toy_ground(), 1);
     std::set<int64_t> seat;
     for (auto& [u, v] : C.caps)
         for (auto& [y, k] : v) seat.insert(k);
